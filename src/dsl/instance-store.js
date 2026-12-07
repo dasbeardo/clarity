@@ -18,6 +18,12 @@ const ScopeType = {
 /**
  * Instance store - holds all component instances and variables
  */
+// 'master' | 'play' | 'bass' -> itself; 'note_c4' -> 'note'; 'key_q' -> 'key'
+function scopeTypeOf(scopeKey) {
+  const i = scopeKey.indexOf('_');
+  return i === -1 ? scopeKey : scopeKey.slice(0, i);
+}
+
 class InstanceStore {
   constructor() {
     this.reset();
@@ -229,9 +235,7 @@ class InstanceStore {
       // Trigger scope
       if (!this.components.triggers[scopeKey]) {
         this.components.triggers[scopeKey] = {
-          type: scopeKey === 'master' ? 'master' :
-                scopeKey.startsWith('note_') ? 'note' :
-                scopeKey.startsWith('key_') ? 'key' : scope,
+          type: scopeTypeOf(scopeKey),
           components: {},
           attributes: {},
           variableOverrides: {}
@@ -549,8 +553,7 @@ class InstanceStore {
   setTriggerAttribute(scopeKey, attributeName, value) {
     if (!this.components.triggers[scopeKey]) {
       this.components.triggers[scopeKey] = {
-        type: scopeKey === 'master' ? 'master' :
-              scopeKey.startsWith('note_') ? 'note' : 'key',
+        type: scopeTypeOf(scopeKey),
         components: {
           oscillators: {},
           lfos: {},
@@ -582,8 +585,7 @@ class InstanceStore {
   setTriggerAttributeModulation(scopeKey, attributeName, modulationRef) {
     if (!this.components.triggers[scopeKey]) {
       this.components.triggers[scopeKey] = {
-        type: scopeKey === 'master' ? 'master' :
-              scopeKey.startsWith('note_') ? 'note' : 'key',
+        type: scopeTypeOf(scopeKey),
         components: {
           oscillators: {},
           lfos: {},

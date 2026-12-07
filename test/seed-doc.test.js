@@ -43,3 +43,35 @@ describe('Seed document (ships with the app)', () => {
     expect(pitch.modulation).toMatchObject({ type: 'component_ref', value: 'vibrato' });
   });
 });
+
+import { PRESETS } from '../src/presets.js';
+
+describe('Starter instruments', () => {
+  for (const preset of PRESETS) {
+    it(`"${preset.name}" parses with no errors or warnings`, () => {
+      const store = new InstanceStore();
+      const parser = new Parser(
+        { AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils },
+        store
+      );
+      const result = parser.parse(preset.doc);
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([]);
+    });
+  }
+});
+
+describe('Seed document plays chords', () => {
+  it('has chord keys and a bass part', () => {
+    const store = new InstanceStore();
+    const parser = new Parser(
+      { AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils },
+      store
+    );
+    parser.parse(SEED_DOCUMENT);
+    expect(store.getTriggerAttribute('key_1', 'chord')).toBe('major');
+    expect(store.getTriggerAttribute('key_2', 'chord')).toBe('minor');
+    expect(store.getTriggerAttribute('bass', 'mode')).toBe('root');
+    expect(store.getComponent('bass').attributes.plays).toBeTruthy();
+  });
+});

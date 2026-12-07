@@ -21,6 +21,7 @@ import { createProcessor, roleOf } from './component-factory.js';
 import { resolveNumeric } from './resolve.js';
 import { smoothSet } from './param.js';
 import { ComponentRole } from '../dsl/schemas.js';
+import { resolveChord, voiceChord, orderNotes, noteNameToMidi } from './voicing.js';
 
 const NOTE_NAMES = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
 
@@ -63,11 +64,12 @@ export class AudioEngine {
     this._handleSeq = 0;
     this.transport = null;
 
-    // Chord intervals from definitions (0 = root, included implicitly)
-    this.chordIntervals = { none: [] };
+    // Chord name -> semitones (0 = root)
+    this.chordTable = {};
     for (const chord of CHORD_DEFINITIONS) {
-      this.chordIntervals[chord.name] = chord.semitones.filter(st => st !== 0);
+      this.chordTable[chord.name] = chord.semitones;
     }
+    this._lastChord = null; // voiced MIDI notes of the last chord, for voice leading
 
     this._rebuildBus();
   }
@@ -168,27 +170,69 @@ export class AudioEngine {
   // Notes and voices
   // --------------------------------------------------------------------
 
-  _chordFrequencies(rootFrequency, noteName) {
-    let chordType = this.store.getTriggerAttribute('master', 'chord') || 'none';
+  // Held chord key > note-specific chord ('c4', then 'c') > master chord
+  _chordSpec(noteName, keyScope) {
+    const get = (scope) => this.store.getTriggerAttribute(scope, 'chord');
+    const keyChord = keyScope && get(keyScope);
+    return (keyChord && keyChord !== 'none' && keyChord)
+      || get(`note_${noteName}`)
+      || get(`note_${noteName.replace(/-?\d+$/, '')}`)
+      || get('master')
+      || 'none';
+  }
 
-    // Note-specific chord overrides the global one; exact name first
-    // ('c4'), then wildcard note class ('c')
-    let noteChord = this.store.getTriggerAttribute(`note_${noteName}`, 'chord');
-    if (!noteChord) {
-      noteChord = this.store.getTriggerAttribute(`note_${noteName.replace(/\d+$/, '')}`, 'chord');
-    }
-    if (noteChord) chordType = noteChord;
+  _num(scope, attr, fallback, scopeKey = null) {
+    return resolveNumeric(this.store, this.store.getTriggerAttribute(scope, attr), scopeKey, fallback);
+  }
 
-    let intervals;
-    if (typeof chordType === 'string' && /^[\d\s\-]+$/.test(chordType)) {
-      // Custom numeric definition, e.g. "-2 0 1 4 7"
-      intervals = chordType.split(/\s+/).map(s => parseInt(s, 10)).filter(n => !isNaN(n));
-    } else {
-      intervals = this.chordIntervals[chordType] || [];
-      if (!intervals.includes(0)) intervals = [0, ...intervals];
-    }
+  _barSeconds() {
+    const tempo = Math.max(20, this._num('master', 'tempo', 100));
+    return 240 / tempo;
+  }
 
-    return intervals.map(st => rootFrequency * Math.pow(2, st / 12));
+  _playSettings(keyScope) {
+    const get = (attr) => this.store.getTriggerAttribute('play', attr);
+    return {
+      mode: (keyScope && this.store.getTriggerAttribute(keyScope, 'mode')) || get('mode') || 'chord',
+      strum: Math.max(0, this._num('play', 'strum', 30, keyScope)) / 1000,
+      direction: get('direction') || 'up',
+      rate: Math.max(1 / 64, this._num('play', 'rate', 0.125, keyScope)),
+      octaves: Math.max(1, Math.min(4, Math.round(this._num('play', 'octaves', 1)))),
+      gate: Math.max(0.05, Math.min(1, this._num('play', 'gate', 80, keyScope) / 100)),
+    };
+  }
+
+  _bassSettings() {
+    return {
+      mode: this.store.getTriggerAttribute('bass', 'mode') || 'off',
+      octave: Math.round(this._num('bass', 'octave', -1)),
+      rhythm: Math.max(0, this._num('bass', 'rhythm', 0)),
+    };
+  }
+
+  /**
+   * The notes a key press will sound, after chord lookup and voicing.
+   * Pure with respect to audio; updates the voice-leading memory.
+   */
+  chordNotes(midiNote, keyScope = null) {
+    const noteName = midiToNoteName(midiNote);
+    const spec = this._chordSpec(noteName, keyScope);
+    const chord = resolveChord(spec, this.chordTable) || { intervals: [0], custom: false };
+    const master = (attr) => this.store.getTriggerAttribute('master', attr);
+    const notes = voiceChord(midiNote, chord.intervals, {
+      voicing: master('voicing') || 'close',
+      register: noteNameToMidi(master('register')),
+      leading: master('leading') === 'on',
+      previous: this._lastChord,
+      custom: chord.custom,
+    });
+    if (notes.length > 1) this._lastChord = notes;
+
+    const pitchClass = noteName.replace(/-?\d+$/, '');
+    const label = (spec === 'none' || !spec) ? noteName
+      : chord.custom ? `${noteName} (${spec})`
+      : `${pitchClass} ${spec}`;
+    return { notes, label };
   }
 
   _componentsForNote(noteScope, keyScope) {
@@ -232,50 +276,127 @@ export class AudioEngine {
   }
 
   /**
-   * Start a note (with chord expansion). Returns a NoteHandle.
+   * Start a note: chord lookup, voicing, play mode (chord / strum / arp)
+   * and the bass part. Returns a NoteHandle that owns every voice and
+   * every scheduled event, so off() always silences everything.
    * @param {number} midiNote - MIDI note number of the root
    */
   noteOn(midiNote, { velocity = 127, keyScope = null, when = 0 } = {}) {
     this._resumeIfNeeded();
     const t = this._time(when);
     const noteName = midiToNoteName(midiNote);
-    const rootFrequency = midiToFrequency(midiNote);
-    const frequencies = this._chordFrequencies(rootFrequency, noteName);
+    const { notes, label } = this.chordNotes(midiNote, keyScope);
+    const rootPc = ((midiNote % 12) + 12) % 12;
 
     const handle = {
       id: `h${this._handleSeq++}`,
       root: noteName,
+      label,
+      notes,
       voices: [],
+      events: [],
+      stopped: false,
       off: (opts = {}) => this.noteOff(handle, opts),
     };
 
-    frequencies.forEach((frequency, index) => {
+    // All chord voices use the played note's scope (note_c4 overrides apply)
+    const sound = (m, at, part = 'chord') => {
+      const frequency = midiToFrequency(m);
       const voiceId = this.voiceOn(noteName, frequency, {
-        velocity,
-        keyScope,
-        when: t,
-        isSynthetic: index > 0,
+        velocity, keyScope, when: at, part,
+        isSynthetic: ((m % 12) + 12) % 12 !== rootPc,
       });
-      handle.voices.push({ voiceId, frequency, isRoot: index === 0 });
-    });
+      handle.voices.push({ voiceId, frequency, isRoot: m === midiNote });
+      return voiceId;
+    };
+
+    const play = this._playSettings(keyScope);
+    const canSchedule = !!this.transport;
+
+    if (play.mode === 'arp' && canSchedule && notes.length > 0) {
+      const sequence = orderNotes(notes, play.direction, play.octaves);
+      const step = play.rate * this._barSeconds();
+      this._repeat(handle, t, step, (i, at) => {
+        const m = play.direction === 'random'
+          ? sequence[Math.floor(Math.random() * sequence.length)]
+          : sequence[i % sequence.length];
+        const id = sound(m, at);
+        this.voiceOff(id, { when: at + step * play.gate });
+      });
+    } else if (play.mode === 'strum' && notes.length > 1) {
+      const ordered = play.direction === 'random'
+        ? [...notes].sort(() => Math.random() - 0.5)
+        : orderNotes(notes, play.direction === 'down' ? 'down' : 'up', 1);
+      ordered.forEach((m, i) => sound(m, t + i * play.strum));
+    } else {
+      notes.forEach(m => sound(m, t));
+    }
+
+    this._startBass(handle, midiNote, t, sound);
 
     this.handles.set(handle.id, handle);
     return handle;
   }
 
+  _startBass(handle, midiNote, t, sound) {
+    const bass = this._bassSettings();
+    if (bass.mode === 'off') return;
+    const root = midiNote + 12 * bass.octave;
+    const pattern = bass.mode === 'fifth' ? [root, root + 7] : [root];
+
+    if (bass.rhythm <= 0 || !this.transport) {
+      pattern.forEach(m => sound(m, t, 'bass'));
+      return;
+    }
+    const step = bass.rhythm * this._barSeconds();
+    this._repeat(handle, t, step, (i, at) => {
+      const id = sound(pattern[i % pattern.length], at, 'bass');
+      this.voiceOff(id, { when: at + step * 0.9 });
+    });
+  }
+
+  /** Run fn(i, at) now and every `step` seconds until the handle stops */
+  _repeat(handle, t, step, fn) {
+    const tick = (i, at) => {
+      if (handle.stopped) return;
+      fn(i, at);
+      // Keep the handle's voice list short: finished arp notes drop off
+      if (handle.voices.length > 16) handle.voices.splice(0, handle.voices.length - 16);
+      const event = this.transport.schedule(at + step, (next) => {
+        const k = handle.events.indexOf(event);
+        if (k >= 0) handle.events.splice(k, 1);
+        tick(i + 1, next);
+      });
+      handle.events.push(event);
+    };
+    tick(0, t);
+  }
+
   noteOff(handle, { when = 0 } = {}) {
     if (!handle || !this.handles.has(handle.id)) return;
     const t = this._time(when);
-    for (const { voiceId } of handle.voices) {
-      this.voiceOff(voiceId, { when: t });
-    }
+    this._silence(handle, t);
     this.handles.delete(handle.id);
+  }
+
+  _silence(handle, t) {
+    handle.stopped = true;
+    if (this.transport) {
+      for (const event of handle.events) this.transport.cancel(event);
+    }
+    handle.events = [];
+    for (const { voiceId } of handle.voices) {
+      const voice = this.voices.get(voiceId);
+      // A strummed tone that hasn't started yet still releases after it starts
+      const at = voice && voice.startTime > t ? voice.startTime + 0.005 : t;
+      this.voiceOff(voiceId, { when: at });
+    }
   }
 
   /**
    * Start a single voice (chord-agnostic). Returns its id.
    */
-  voiceOn(noteName, frequency, { velocity = 127, keyScope = null, when = 0, isSynthetic = false } = {}) {
+  voiceOn(noteName, frequency, { velocity = 127, keyScope = null, when = 0, isSynthetic = false, part = 'chord' } = {}) {
     this._resumeIfNeeded();
     const t = this._time(when);
 
@@ -304,6 +425,7 @@ export class AudioEngine {
       components,
       scopedProcessors,
       isSynthetic,
+      part,
       onEnded: (v) => this.voices.delete(v.id),
     });
 
@@ -321,6 +443,7 @@ export class AudioEngine {
 
   allOff({ when = 0 } = {}) {
     const t = this._time(when);
+    for (const handle of this.handles.values()) this._silence(handle, t);
     for (const voice of this.voices.values()) {
       voice.release(t);
     }
@@ -333,11 +456,19 @@ export class AudioEngine {
   activeVoiceInfo() {
     const info = [];
     for (const voice of this.voices.values()) {
-      if (!voice._released) {
+      const now = this.audioContext.currentTime;
+      const sounding = voice.startTime <= now + 0.02 &&
+        (!voice._released || (voice.releaseAt ?? 0) > now);
+      if (sounding) {
         info.push({ frequency: voice.frequency, isSynthetic: voice.isSynthetic });
       }
     }
     return info.sort((a, b) => a.frequency - b.frequency);
+  }
+
+  /** Names of the chords currently held, e.g. ['d minor7'] */
+  heldChordLabels() {
+    return [...this.handles.values()].map(h => h.label);
   }
 }
 

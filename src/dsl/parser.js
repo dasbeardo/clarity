@@ -395,7 +395,8 @@ class Parser {
     }
 
     // Create scope key (generic: works for any named trigger type)
-    const scopeKey = triggerType === 'master' ? 'master' : `${triggerType}_${triggerName}`;
+    // Unnamed sections (master, play, bass) are their own scope
+    const scopeKey = triggerName ? `${triggerType}_${triggerName}` : triggerType;
 
     // Push scope
     this.context.pushScope(triggerType, scopeKey, indent);

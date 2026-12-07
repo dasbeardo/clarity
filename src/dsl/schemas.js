@@ -66,6 +66,13 @@ const COMPONENT_SCHEMAS = {
         description: 'Waveform type',
         ui: { control: 'select' }
       },
+      plays: {
+        type: AttributeType.ENUM,
+        values: ['both', 'chord', 'bass'],
+        default: 'both',
+        description: 'Which part this oscillator sounds in: the chord, the bass section, or both',
+        ui: { control: 'select' }
+      },
       octave: {
         type: AttributeType.INTEGER,
         min: -2,
@@ -646,6 +653,136 @@ const TRIGGER_SCHEMAS = {
         description: 'Global chord',
         ui: { control: 'select' },
         allowCustom: true // Allows custom numeric chord definitions
+      },
+      voicing: {
+        type: AttributeType.ENUM,
+        values: ['close', 'open', 'drop2', 'spread'],
+        default: 'close',
+        description: 'How chord tones are spaced',
+        ui: { control: 'select' }
+      },
+      leading: {
+        type: AttributeType.ENUM,
+        values: ['off', 'on'],
+        default: 'off',
+        description: 'Voice leading: each chord picks the inversion that moves least from the last one',
+        ui: { control: 'select' }
+      },
+      register: {
+        type: AttributeType.ENUM,
+        values: ['none', 'c3', 'c4', 'c5'],
+        default: 'none',
+        description: 'Note the chord is centred on (e.g. c4), whatever key you play',
+        ui: { control: 'select' },
+        allowCustom: true
+      },
+      tempo: {
+        type: AttributeType.NUMBER,
+        min: 40,
+        max: 240,
+        step: 1,
+        default: 100,
+        unit: 'bpm',
+        description: 'Tempo for arpeggios and bass rhythm',
+        ui: { control: 'slider' },
+        canReference: [AttributeType.VARIABLE_REF]
+      }
+    }
+  },
+
+  play: {
+    description: 'How a held chord is played: all at once, strummed, or arpeggiated',
+    canHaveAttributes: true,
+    canContainComponents: false,
+    canOverrideVariables: false,
+    attributes: {
+      mode: {
+        type: AttributeType.ENUM,
+        values: ['chord', 'strum', 'arp'],
+        default: 'chord',
+        description: 'chord: all tones at once; strum: one after another; arp: repeating pattern',
+        ui: { control: 'select' }
+      },
+      strum: {
+        type: AttributeType.TIME_MS,
+        min: 0,
+        max: 200,
+        step: 1,
+        default: 30,
+        description: 'Time between strummed tones',
+        ui: { control: 'slider' },
+        canReference: [AttributeType.VARIABLE_REF]
+      },
+      direction: {
+        type: AttributeType.ENUM,
+        values: ['up', 'down', 'updown', 'random'],
+        default: 'up',
+        description: 'Order of strummed or arpeggiated tones',
+        ui: { control: 'select' }
+      },
+      rate: {
+        type: AttributeType.NUMBER,
+        min: 0.03125,
+        max: 1,
+        step: 0.03125,
+        default: 0.125,
+        description: 'Arpeggio step as a fraction of a bar (1/16, 1/8, 1/4...)',
+        ui: { control: 'slider' },
+        canReference: [AttributeType.VARIABLE_REF]
+      },
+      octaves: {
+        type: AttributeType.INTEGER,
+        min: 1,
+        max: 3,
+        step: 1,
+        default: 1,
+        description: 'Octaves the arpeggio climbs through',
+        ui: { control: 'slider' }
+      },
+      gate: {
+        type: AttributeType.PERCENTAGE,
+        min: 5,
+        max: 100,
+        step: 1,
+        default: 80,
+        description: 'Arpeggio note length, as a share of the step',
+        ui: { control: 'slider' },
+        canReference: [AttributeType.VARIABLE_REF]
+      }
+    }
+  },
+
+  bass: {
+    description: 'Automatic bass line that follows the chord root',
+    canHaveAttributes: true,
+    canContainComponents: false,
+    canOverrideVariables: false,
+    attributes: {
+      mode: {
+        type: AttributeType.ENUM,
+        values: ['off', 'root', 'fifth'],
+        default: 'off',
+        description: 'root: the chord root; fifth: alternates root and fifth (held: both together)',
+        ui: { control: 'select' }
+      },
+      octave: {
+        type: AttributeType.INTEGER,
+        min: -3,
+        max: 0,
+        step: 1,
+        default: -1,
+        description: 'Octaves below the played root',
+        ui: { control: 'slider' }
+      },
+      rhythm: {
+        type: AttributeType.NUMBER,
+        min: 0,
+        max: 1,
+        step: 0.03125,
+        default: 0,
+        description: '0 holds the bass note; otherwise a fraction of a bar (1/4, 1/8...)',
+        ui: { control: 'slider' },
+        canReference: [AttributeType.VARIABLE_REF]
       }
     }
   },
@@ -700,6 +837,21 @@ const TRIGGER_SCHEMAS = {
     canContainComponents: true,
     canOverrideVariables: true,
     attributes: {
+      chord: {
+        type: AttributeType.ENUM,
+        values: ['none'], // Populated from chords.js via initializeChordValues()
+        default: undefined, // no template line: a new key isn't a chord key
+        description: 'Chord played while this key is held (a chord key plays no note itself)',
+        ui: { control: 'select' },
+        allowCustom: true
+      },
+      mode: {
+        type: AttributeType.ENUM,
+        values: ['chord', 'strum', 'arp'],
+        default: undefined,
+        description: 'Play mode while this key is held (overrides the play section)',
+        ui: { control: 'select' }
+      },
       pitch: {
         type: AttributeType.INTEGER,
         min: -1200,
@@ -831,8 +983,8 @@ function initializeChordValues() {
   const chordNames = ['none', ...CHORD_DEFINITIONS.map(c => c.name)];
   TRIGGER_SCHEMAS.master.attributes.chord.values = chordNames;
   TRIGGER_SCHEMAS.note.attributes.chord.values = chordNames;
+  TRIGGER_SCHEMAS.key.attributes.chord.values = chordNames;
 
-  console.log('Chord values initialized:', chordNames.length, 'chords');
 }
 
 export { AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, initializeChordValues };

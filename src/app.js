@@ -14,6 +14,9 @@ import { parser, initializeParser } from './dsl/parser.js';
 import { uiGenerator, initializeUIGenerator } from './ui/panel.js';
 import { waveformVisualizer, initializeVisualizer } from './ui/visualizer.js';
 import { audioEngine, initializeAudioEngine } from './engine/engine.js';
+import { Transport } from './engine/transport.js';
+import { PRESETS } from './presets.js';
+import { createLibrary } from './instruments.js';
 import { createEditor, uiEditAnnotation } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
 import { buildCommands, setupPalette } from './editor/palette.js';
@@ -34,7 +37,11 @@ function initializeNewArchitecture() {
   initializeChordValues();
   initializeParser();
   initializeUIGenerator();
-  initializeAudioEngine(audioContext, instanceStore);
+  const engine = initializeAudioEngine(audioContext, instanceStore);
+  // Arpeggios and bass rhythms schedule through the lookahead transport
+  const transport = new Transport(audioContext);
+  engine.setTransport(transport);
+  transport.start();
   console.log('New architecture initialized');
 }
 
@@ -167,6 +174,7 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
   }
 
   updateParseStatus(result);
+  markDefinedKeys();
 
   if (rebuildUI) {
     updateFocusedPanel();
@@ -219,9 +227,9 @@ function focusedContextForLine(lineNumber) {
   }
 
   if (node.kind === 'trigger') {
-    const name = node.scopeKey === 'master'
+    const name = node.scopeKey === node.type
       ? ''
-      : node.scopeKey.replace(/^(note|key)_/, '');
+      : node.scopeKey.slice(node.type.length + 1);
     return { type: 'trigger', triggerType: node.type, name };
   }
 
@@ -290,7 +298,7 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
   } else {
     const isTrigger = componentOrTrigger in TRIGGER_SCHEMAS;
     const owner = isTrigger
-      ? { kind: 'trigger', scopeKey: componentOrTrigger === 'master' ? 'master' : `${componentOrTrigger}_${name}` }
+      ? { kind: 'trigger', scopeKey: name ? `${componentOrTrigger}_${name}` : componentOrTrigger }
       : { kind: 'component', name };
     line = sourceMap.nodeToLine({ kind: 'attribute', attribute, owner });
   }
@@ -329,16 +337,22 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
 // the document while holding notes can't strand voices.
 
 const noteHandles = new Map(); // 'kb-z' | 'midi-60' -> NoteHandle
+const heldNotes = new Map();   // inputId -> { midiNote, velocity } (for re-voicing)
 
-function startNote(inputId, midiNote, { velocity = 127, keyScope = null } = {}) {
+// Arpeggios and bass rhythms change the sounding notes between key events
+setInterval(() => { if (heldNotes.size > 0) updateNoteDisplay(); }, 120);
+
+function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope() } = {}) {
   if (!audioEngine) return;
   stopNote(inputId);
+  heldNotes.set(inputId, { midiNote, velocity });
   noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope }));
   if (waveformVisualizer) waveformVisualizer.ensureConnected();
   updateNoteDisplay();
 }
 
 function stopNote(inputId) {
+  heldNotes.delete(inputId);
   const handle = noteHandles.get(inputId);
   if (handle) {
     handle.off();
@@ -350,6 +364,7 @@ function stopNote(inputId) {
 function stopAllNotes() {
   if (audioEngine) audioEngine.allOff();
   noteHandles.clear();
+  heldNotes.clear();
   updateNoteDisplay();
 }
 
@@ -376,7 +391,11 @@ function updateNoteDisplay() {
     return;
   }
 
-  noteDisplayText.innerHTML = voices.map(v => {
+  const labels = [...new Set(audioEngine.heldChordLabels())].filter(l => /\s/.test(l));
+  const prefix = labels.length
+    ? `<span style="color: var(--text);">${labels.join(', ')}</span> <span style="color: #969896;">·</span> `
+    : '';
+  noteDisplayText.innerHTML = prefix + voices.map(v => {
     const noteName = frequencyToNoteName(v.frequency);
     return v.isSynthetic
       ? `<span style="color: #969896;">${noteName}</span>`
@@ -440,6 +459,49 @@ if (navigator.requestMIDIAccess) {
 const activeKeys = new Set();
 const activeModifierKeys = new Set(); // Keys with trigger definitions act as modifiers
 
+// On-screen keys with a key section are highlighted; chord keys show
+// their chord under the key character
+const CHORD_ABBR = {
+  major: 'maj', minor: 'min', diminished: 'dim', augmented: 'aug',
+  major7: 'maj7', minor7: 'm7', dominant7: '7', minor7b5: 'm7b5',
+  diminished7: 'dim7', major6: '6', minor6: 'm6', major9: 'maj9', minor9: 'm9',
+};
+
+function markDefinedKeys() {
+  for (const el of document.querySelectorAll('.key-label[data-key]')) {
+    const scope = `key_${el.dataset.key}`;
+    const defined = !!instanceStore.components.triggers[scope];
+    el.classList.toggle('has-definition', defined);
+    const chord = instanceStore.getTriggerAttribute(scope, 'chord');
+    const mode = instanceStore.getTriggerAttribute(scope, 'mode');
+    const tag = chord ? (CHORD_ABBR[chord] || chord) : (mode || '');
+    if (tag) el.dataset.chord = tag;
+    else delete el.dataset.chord;
+    el.title = chord ? `chord ${chord}` : (mode ? `mode ${mode}` : '');
+  }
+}
+
+// The most recently pressed modifier wins (Set keeps insertion order)
+function currentModifierScope() {
+  if (activeModifierKeys.size === 0) return null;
+  return `key_${[...activeModifierKeys].at(-1)}`;
+}
+
+// A chord key (key scope with chord or play) changes what held notes sound:
+// re-voice them so pressing or releasing it acts immediately, like a chord
+// instrument where one hand picks the chord and the other the root
+function isChordKey(key) {
+  const scope = `key_${key}`;
+  const chord = instanceStore.getTriggerAttribute(scope, 'chord');
+  return !!((chord && chord !== 'none') || instanceStore.getTriggerAttribute(scope, 'mode'));
+}
+
+function revoiceHeldNotes() {
+  for (const [inputId, { midiNote, velocity }] of [...heldNotes]) {
+    startNote(inputId, midiNote, { velocity });
+  }
+}
+
 // Keyboard to MIDI note mapping - chromatic layout starting from C3
 const keyToNote = {
   'z': 48,  'x': 49,  'c': 50,  'v': 51,  'b': 52,  'n': 53,  'm': 54,  ',': 55,  '.': 56,  '/': 57,
@@ -468,17 +530,14 @@ function pressKey(key) {
   // A key with trigger definitions is a modifier: it plays no note but
   // its actions apply to notes played while it is held
   const keyScope = `key_${key}`;
-  const hasActions = instanceStore.collectActions(keyScope).length > 0;
-  if (hasActions) {
+  const isModifier = instanceStore.collectActions(keyScope).length > 0 || isChordKey(key);
+  if (isModifier) {
     activeModifierKeys.add(key);
+    if (isChordKey(key)) revoiceHeldNotes();
     return true;
   }
 
-  const activeModifier = activeModifierKeys.size > 0
-    ? `key_${activeModifierKeys.values().next().value}`
-    : null;
-
-  startNote(`kb-${key}`, midiNote, { velocity: 127, keyScope: activeModifier });
+  startNote(`kb-${key}`, midiNote, { velocity: 127 });
   return true;
 }
 
@@ -491,6 +550,7 @@ function releaseKey(key) {
 
   if (activeModifierKeys.has(key)) {
     activeModifierKeys.delete(key);
+    if (isChordKey(key)) revoiceHeldNotes();
     return;
   }
 
@@ -630,6 +690,97 @@ function stopRecording() {
   }
 }
 
+// ============================================================================
+// INSTRUMENT LIBRARY (fast save and switch) + STARTERS
+// ============================================================================
+// "Save Instrument" (Mod-s) stores the document under a name; "Open
+// Instrument: <name>" switches. Switching away saves the current named
+// instrument first, so flipping between instruments never loses edits.
+
+const library = createLibrary();
+let paletteCommands = null; // the palette's live list; instrument entries are refreshed in place
+
+function showInstrumentName() {
+  const name = library.current();
+  document.title = name ? `${name} · Clarity` : 'Clarity';
+}
+
+function replaceDocument(view, text) {
+  stopAllNotes();
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+}
+
+function saveInstrument(view, { askName = false } = {}) {
+  let name = library.current();
+  if (askName || !name) {
+    name = window.prompt('Save instrument as:', name || '');
+    if (!name || !name.trim()) return true;
+    name = name.trim();
+  }
+  library.save(name, view.state.doc.toString());
+  library.setCurrent(name);
+  showInstrumentName();
+  refreshInstrumentCommands();
+  return true;
+}
+
+function switchTo(view, name, text) {
+  const current = library.current();
+  if (current && library.get(current) !== null) {
+    library.save(current, view.state.doc.toString());
+  }
+  library.setCurrent(name);
+  replaceDocument(view, text);
+  showInstrumentName();
+}
+
+function refreshInstrumentCommands() {
+  if (!paletteCommands) return;
+  for (let i = paletteCommands.length - 1; i >= 0; i--) {
+    if (paletteCommands[i].instrument) paletteCommands.splice(i, 1);
+  }
+  for (const name of library.names()) {
+    paletteCommands.push({
+      instrument: true,
+      name: `Open Instrument: ${name}`,
+      description: 'Switch to this saved instrument (the current one is saved first)',
+      run: (view) => switchTo(view, name, library.get(name) ?? ''),
+    });
+    paletteCommands.push({
+      instrument: true,
+      name: `Delete Instrument: ${name}`,
+      description: 'Remove this instrument from the library (the open document stays)',
+      run: () => {
+        if (window.confirm(`Delete the saved instrument "${name}"?`)) {
+          library.remove(name);
+          showInstrumentName();
+          refreshInstrumentCommands();
+        }
+      },
+    });
+  }
+}
+
+function libraryCommands() {
+  return [
+    {
+      name: 'Save Instrument',
+      description: 'Save this document to your instrument library (Cmd/Ctrl-S)',
+      run: (view) => saveInstrument(view),
+    },
+    {
+      name: 'Save Instrument As…',
+      description: 'Save a copy under a new name',
+      run: (view) => saveInstrument(view, { askName: true }),
+    },
+    ...PRESETS.map(preset => ({
+      name: `Open Starter: ${preset.name}`,
+      description: preset.description,
+      run: (view) => switchTo(view, null, preset.doc),
+    })),
+  ];
+}
+
 function createAppEditor(initialDoc) {
   const host = document.getElementById('parameters');
 
@@ -648,9 +799,7 @@ function createAppEditor(initialDoc) {
         } catch (e) {
           // Storage denied — still rebuild from seed
         }
-        view.dispatch({
-          changes: { from: 0, to: view.state.doc.length, insert: SEED_DOCUMENT },
-        });
+        switchTo(view, null, SEED_DOCUMENT);
       },
     },
     {
@@ -695,7 +844,10 @@ function createAppEditor(initialDoc) {
     },
   ];
 
-  const paletteKeymap = setupPalette(() => editorView, buildCommands(appCommands));
+  paletteCommands = buildCommands([...appCommands, ...libraryCommands()]);
+  refreshInstrumentCommands();
+  showInstrumentName();
+  const paletteKeymap = setupPalette(() => editorView, paletteCommands);
 
   editorView = createEditor({
     parent: host,
@@ -707,6 +859,7 @@ function createAppEditor(initialDoc) {
       ...paletteKeymap,
       ...makeIncrementKeymap(getSourceMap),
       { key: 'Mod-k', run: focusVirtualKeyboard },
+      { key: 'Mod-s', run: (view) => saveInstrument(view), preventDefault: true },
       { key: 'Mod-=', run: (view) => { changeFontSize(view, 1); return true; } },
       { key: 'Mod--', run: (view) => { changeFontSize(view, -1); return true; } },
       { key: 'Mod-]', run: (view) => { changeLineHeight(view, 0.1); return true; } },

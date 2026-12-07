@@ -590,6 +590,15 @@ input[type="range"]::-moz-range-thumb:hover {
   font-weight: bold;
 }
 
+.key-label[data-chord]::after {
+  content: attr(data-chord);
+  display: block;
+  font-size: 9px;
+  font-weight: normal;
+  line-height: 1.1;
+  opacity: 0.85;
+}
+
 .key-label.has-definition.active {
   background: var(--accent-warm);
   color: var(--bg-deep);

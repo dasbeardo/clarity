@@ -178,6 +178,57 @@ When you press and hold the F key (highlighted in orange), it applies the vibrat
 - Apply/remove LFOs to ongoing notes dynamically
 - Multiple keys can be defined with different LFOs
 
+### Chord Keys
+
+A key with a `chord` is a chord key: hold it with one hand and play roots with the other. The most recently pressed chord key wins, and changing chord keys while holding a root re-voices the held notes straight away. The on-screen keyboard shows each chord key's chord under its letter.
+
+```
+key 1
+  chord major
+key 2
+  chord minor7
+key w
+  mode strum
+```
+
+A held key's chord overrides note and master chords. `mode` (chord, strum, arp) overrides the play section while the key is held.
+
+### Voicing
+
+Set on `master`:
+
+- `voicing` - close, open (second tone up an octave), drop2 (second-highest down an octave), spread (root down an octave)
+- `leading on` - each chord picks the inversion that moves least from the last one
+- `register c4` - keeps chords centred near this note, whatever key you play
+- `tempo 100` - beats per minute for arpeggios and bass rhythms
+
+Custom numeric chords (`chord 0 4 7 11`) are played exactly as written: no voicing applies.
+
+### Play (strum and arpeggio)
+
+```
+play
+  mode arp          # chord | strum | arp
+  strum 30          # ms between strummed tones
+  direction up      # up | down | updown | random
+  rate 1/16         # arp step, as a fraction of a bar
+  octaves 2         # octaves the arp climbs through
+  gate 80           # arp note length, % of the step
+```
+
+### Bass
+
+An automatic bass line that follows the root you play:
+
+```
+bass
+  mode root         # off | root | fifth (alternates root and fifth)
+  octave -1         # octaves below the played root
+  rhythm 1/4        # 0 holds the note; otherwise a fraction of a bar
+```
+
+Choose which oscillators sound where with `plays` on an oscillator: `chord`, `bass`, or `both` (the default).
+
 ### Variables
 
 Create reusable values:
@@ -232,6 +283,11 @@ Press `/` in the text editor to open the command palette for quick actions.
 - **New Filter** - Create a low-pass filter section
 - **New Compressor** - Create a compressor section
 - **New Global** - Create a global settings section (chord and detune)
+- **New Play** / **New Bass** - Add a play or bass section
+- **Open Starter: ...** - Open one of the starter instruments (Chord Pad, Strummed Keys, Arp Pluck, Bass and Chords, Plain Lead, Drift)
+- **Save Instrument** / **Save Instrument As…** - Save this document to your instrument library (Cmd/Ctrl + S)
+- **Open Instrument: ...** - Switch to a saved instrument; the current one is saved first
+- **Delete Instrument: ...** - Remove a saved instrument
 - **Increase/Decrease Text Size** - Adjust editor text size
 - **Increase/Decrease Line Spacing** - Adjust line spacing
 
@@ -240,6 +296,7 @@ Press `/` in the text editor to open the command palette for quick actions.
 - Cmd/Ctrl + Up/Down: Increment/decrement numeric values
 - Shift + Cmd/Ctrl + Up/Down: Increment/decrement by 10
 - Cmd/Ctrl + K: Focus virtual keyboard for playing notes
+- Cmd/Ctrl + S: Save instrument
 - Cmd/Ctrl + =: Increase text size
 - Cmd/Ctrl + -: Decrease text size
 - Cmd/Ctrl + ]: Increase line spacing

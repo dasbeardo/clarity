@@ -25,8 +25,8 @@ class UIGenerator {
     // Clear container
     container.innerHTML = '';
 
-    // Generate master section
-    this._generateMasterSection(container);
+    // Unnamed sections: master, then play and bass
+    for (const type of ['master', 'play', 'bass']) this._generateMasterSection(container, type);
 
     // Generate global components
     this._generateGlobalComponents(container);
@@ -65,9 +65,8 @@ class UIGenerator {
         }
       }
     } else if (context.type === 'trigger') {
-      if (context.triggerType === 'master') {
-        // Generate master section
-        this._generateMasterSection(container);
+      if (['master', 'play', 'bass'].includes(context.triggerType) && !context.name) {
+        this._generateMasterSection(container, context.triggerType);
       } else if (context.triggerType === 'variable') {
         // Generate variable control (single or group)
         this._generateSingleVariable(container, context);
@@ -255,22 +254,22 @@ class UIGenerator {
   /**
    * Generate master section
    */
-  _generateMasterSection(container) {
-    const masterAttrs = this.store.getTriggerAttributes('master');
+  _generateMasterSection(container, type = 'master') {
+    const masterAttrs = this.store.getTriggerAttributes(type);
 
     // Only show master section if it has attributes
     if (Object.keys(masterAttrs).length === 0) return;
 
     const section = document.createElement('div');
     section.className = 'controls-section module-card module-trigger';
-    section.id = 'master-section';
+    section.id = `${type}-section`;
 
     const header = document.createElement('h2');
-    header.textContent = 'master';
+    header.textContent = type;
     section.appendChild(header);
 
     // Generate controls for each attribute
-    const schema = this.schemas.TRIGGER_SCHEMAS.master;
+    const schema = this.schemas.TRIGGER_SCHEMAS[type];
     for (const [attrName, attrValue] of Object.entries(masterAttrs)) {
       const attrSchema = schema.attributes[attrName];
       if (!attrSchema) continue;
@@ -279,11 +278,11 @@ class UIGenerator {
         attrName,
         attrValue,
         attrSchema,
-        'master',
+        type,
         null,
         (value) => {
-          this.store.setTriggerAttribute('master', attrName, value);
-          this._updateTextFromUI('master', '', attrName, value);
+          this.store.setTriggerAttribute(type, attrName, value);
+          this._updateTextFromUI(type, '', attrName, value);
         }
       );
 

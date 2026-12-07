@@ -26,6 +26,7 @@ const SHORTCUTS = [
   ['⌘P', 'command palette, anywhere'],
   ['⌘↑ ⌘↓', 'nudge the number under the cursor (add ⇧ for ×10)'],
   ['⌘K', 'focus the playing keyboard'],
+  ['⌘S', 'save instrument'],
   ['⌘= ⌘−', 'text size'],
   ['⌘] ⌘[', 'line spacing'],
   ['⌘/', 'comment out a line'],
@@ -49,6 +50,8 @@ function content() {
     <h3>playing</h3>
     <p>Click the keyboard on the right (or press ⌘K), then play your computer keyboard: four rows,
     chromatic from C3, from <kbd>Z</kbd> up to <kbd>0</kbd>. Keys can carry their own settings with a <code>key</code> scope.
+    A key with a <code>chord</code> is a chord key: hold it and play roots with the other hand (the starter document puts chords on <kbd>1</kbd>–<kbd>8</kbd>).
+    <code>play</code> strums or arpeggiates held chords, and <code>bass</code> adds a bass line. Try the starters from the <kbd>/</kbd> palette.
     A MIDI keyboard works too, and MIDI CC can drive any variable that has a range.</p>
 
     <h3>shortcuts</h3>

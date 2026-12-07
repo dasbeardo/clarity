@@ -26,6 +26,7 @@ export class Voice {
     this.components = opts.components; // merged global+note+key, keyed by plural type
     this.scopedProcessors = opts.scopedProcessors || []; // note/key-scope processors only
     this.isSynthetic = !!opts.isSynthetic;
+    this.part = opts.part || 'chord'; // 'chord' | 'bass': which oscillators sound
     this.onEnded = opts.onEnded || (() => {});
 
     this.startTime = 0;
@@ -77,6 +78,8 @@ export class Voice {
     this.actions = this.keyScope ? this.store.collectActions(this.keyScope) : [];
 
     for (const oscComponent of Object.values(this.components.oscillators || {})) {
+      const plays = resolveAttr(this.store, oscComponent.attributes.plays, this.scopeKey).value || 'both';
+      if (plays !== 'both' && plays !== this.part) continue;
       this._buildOscillator(oscComponent, when);
     }
   }
@@ -158,6 +161,7 @@ export class Voice {
   release(when) {
     if (this._released) return this.endTime;
     this._released = true;
+    this.releaseAt = when; // may be in the future (arp gates)
 
     let endTime = this.voiceTracker.release(when, this.masterRelease);
     for (const { tracker, releaseTime } of this.oscillators) {
