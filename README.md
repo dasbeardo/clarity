@@ -288,6 +288,9 @@ Press `/` in the text editor to open the command palette for quick actions.
 - **Save Instrument** / **Save Instrument As…** - Save this document to your instrument library (Cmd/Ctrl + S)
 - **Open Instrument: ...** - Switch to a saved instrument; the current one is saved first
 - **Delete Instrument: ...** - Remove a saved instrument
+- **Toggle Top Bar** - Show or hide the bar with the wordmark and links (share, starters, themes, help, claude); hiding it brings back the pane headers
+- **Toggle Ruled Panes** - Switch between one open sheet and three panes divided by rules
+- **Theme: ...** - Pick a colour theme: thirteen two-ink risograph pairs set in Optic, or the classic dark and light. Remembered per browser; `?theme=<id>` overrides it for one visit (ids in `src/ui/themes.js`)
 - **Increase/Decrease Text Size** - Adjust editor text size
 - **Increase/Decrease Line Spacing** - Adjust line spacing
 

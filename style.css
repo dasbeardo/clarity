@@ -150,6 +150,176 @@
   }
 }
 
+/* ==========================================================================
+   Riso themes — two inks on a paper stock. src/ui/themes.js derives every
+   token above from three colours (--paper, --ink, --spot) and sets
+   data-theme="riso". The rules here add what tokens can't: the spot ink
+   overprinting (multiply on light stock, screen on dark), and Optic.
+   ========================================================================== */
+
+@font-face { font-family: 'Optic'; src: url('./fonts/Optic-Book.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Optic'; src: url('./fonts/Optic-Medium.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'Optic'; src: url('./fonts/Optic-Bold.woff2') format('woff2'); font-weight: 600 700; font-display: swap; }
+@font-face { font-family: 'Optic Condensed'; src: url('./fonts/Optic-BoldCondensed.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+@font-face { font-family: 'Optic Expanded'; src: url('./fonts/Optic-HeavyExpanded.woff2') format('woff2'); font-weight: 800; font-display: swap; }
+
+/* Overprint: a second pass of the text in spot ink, slightly off register,
+   printed on top so the overlap darkens (multiply) like real riso ink.
+   Classic themes have no --spot, so the pass is invisible there. */
+.overprint {
+  position: relative;
+  display: inline-block;
+}
+.overprint::after {
+  content: attr(data-t);
+  position: absolute;
+  inset: 0;
+  transform: translate(0.05em, 0.06em);
+  color: var(--spot, transparent);
+  mix-blend-mode: var(--spot-blend, normal);
+  pointer-events: none;
+  white-space: inherit;
+}
+
+/* Section names: big bold condensed, a bar of spot ink printed over them */
+:root[data-theme="riso"] .controls-section h2 {
+  align-items: baseline;
+  gap: var(--space-3);
+}
+:root[data-theme="riso"] .controls-section h2::before { display: none; }
+:root[data-theme="riso"] .controls-section h2 .module-name {
+  position: relative;
+  font-family: 'Optic Condensed', var(--font-ui);
+  font-weight: 700;
+  font-size: 26px;
+  line-height: 28px;
+  color: var(--ink);
+}
+:root[data-theme="riso"] .controls-section h2 .module-name::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  right: -5px;
+  top: 52%;
+  bottom: 6%;
+  background: var(--spot);
+  mix-blend-mode: var(--spot-blend);
+  pointer-events: none;
+}
+:root[data-theme="riso"] .module-card .module-card h2 .module-name { font-size: 20px; line-height: 22px; }
+:root[data-theme="riso"] .controls-section h2 .module-kind { font-size: var(--text-base); font-weight: 400; color: var(--ink); }
+
+/* Wordmark and readout in heavy expanded */
+:root[data-theme="riso"] .wordmark {
+  font-family: 'Optic Expanded', var(--font-ui);
+  font-weight: 800;
+  font-size: 30px;
+  color: var(--ink);
+}
+:root[data-theme="riso"] .note-chord {
+  font-family: 'Optic Expanded', var(--font-ui);
+  font-weight: 800;
+  font-size: 28px;
+  line-height: 1.05;
+  color: var(--ink);
+}
+:root[data-theme="riso"] .topbar { border-bottom: 2px solid var(--ink); }
+:root[data-theme="riso"] .pane-header,
+:root[data-theme="riso"] .pane-header-btn { font-weight: 700; color: var(--ink); }
+
+/* Sliders: a framed box filled with spot ink, an ink tick that pokes out */
+:root[data-theme="riso"] input[type="range"] {
+  height: 14px;
+  margin: 4px 0;
+  border: 2px solid var(--ink);
+  background: linear-gradient(
+    to right,
+    var(--spot) 0%,
+    var(--spot) var(--fill),
+    transparent var(--fill),
+    transparent 100%
+  ) content-box;
+  padding: 2px;
+}
+:root[data-theme="riso"] input[type="range"]::-webkit-slider-thumb { background: var(--ink); width: 2px; height: 22px; }
+:root[data-theme="riso"] input[type="range"]::-moz-range-thumb { background: var(--ink); width: 2px; height: 22px; }
+:root[data-theme="riso"] .slider-value { color: var(--ink); font-weight: 500; }
+:root[data-theme="riso"] .slider-container label { color: var(--ink); font-weight: 400; }
+
+/* Keys: ink edges; held keys solid ink with a spot block overprinted */
+:root[data-theme="riso"] .key-label {
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  color: var(--ink);
+}
+:root[data-theme="riso"] .key-label.has-definition {
+  background: var(--accent-warm-soft);
+  border-color: var(--ink);
+  color: var(--ink);
+}
+:root[data-theme="riso"] .key-label.active,
+:root[data-theme="riso"] .key-label.has-definition.active {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+:root[data-theme="riso"] .key-label.active::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translate(4px, 4px);
+  background: var(--spot);
+  mix-blend-mode: var(--spot-blend);
+  pointer-events: none;
+}
+
+/* Editor: keywords bold, underlined in spot ink; numbers bold ink */
+:root[data-theme="riso"] #parameters .cm-content {
+  --kw-weight: 700;
+  --kw-line: underline;
+  --num-weight: 700;
+}
+:root[data-theme="riso"] #parameters .cm-cursor { border-left-color: var(--ink); border-left-width: 2px; }
+:root[data-theme="riso"] #parameters .cm-selectionBackground,
+:root[data-theme="riso"] #parameters .cm-focused .cm-selectionBackground { background: var(--accent-soft) !important; }
+
+/* Palette: theme entries show the wordmark printed in their inks */
+.command-item.has-preview {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.command-text { min-width: 0; }
+.theme-tile {
+  flex: 0 0 104px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--tile-paper);
+  outline: 1px solid var(--border-strong);
+}
+.theme-tile-mark {
+  position: relative;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1;
+  color: var(--tile-ink);
+}
+.theme-tile.riso .theme-tile-mark {
+  font-family: 'Optic Expanded', sans-serif;
+  font-weight: 800;
+  font-size: 19px;
+}
+.theme-tile-mark::after {
+  content: attr(data-t);
+  position: absolute;
+  inset: 0;
+  transform: translate(0.06em, 0.07em);
+  color: var(--tile-spot);
+  mix-blend-mode: var(--tile-blend);
+}
 /* ========================================================================== */
 
 * {
@@ -1256,3 +1426,238 @@ input[type="range"]::-moz-range-thumb:hover {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ==========================================================================
+   Layout: top bar, open sheet, two-column panel, one-line controls,
+   readout, keyboard strip. Applies to every theme; riso styling above.
+   ========================================================================== */
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+.container {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.middle-pane,
+.right-pane {
+  height: auto;
+  min-height: 0;
+}
+
+/* Top bar */
+.topbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-5);
+  min-height: 56px;
+  background: var(--bg-deep);
+  border-bottom: 1px solid var(--edge);
+}
+.wordmark {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--text);
+}
+.tagline {
+  font-size: var(--text-base);
+  color: var(--text-muted);
+}
+.topbar-links {
+  margin-left: auto;
+  display: flex;
+  gap: var(--space-1);
+}
+.topbar-links button {
+  background: none;
+  border: 0;
+  padding: var(--space-2) var(--space-2);
+  min-height: 36px;
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  color: var(--text);
+}
+.topbar-links button:hover { text-decoration: underline; text-decoration-color: var(--spot, var(--accent)); text-decoration-thickness: 3px; text-underline-offset: 4px; }
+
+:root[data-topbar="off"] .topbar { display: none; }
+:root:not([data-topbar="off"]) .pane-header { display: none; }
+/* The top bar's "claude" link stands in for the round button */
+:root:not([data-topbar="off"]) #claude-fab { display: none; }
+
+/* Open sheet: one ground, no dividers between the columns */
+:root[data-sheet="open"] .left-pane,
+:root[data-sheet="open"] #parameters,
+:root[data-sheet="open"] #parameters::-webkit-scrollbar-track {
+  background: var(--bg-deep);
+}
+:root[data-sheet="open"] .left-pane,
+:root[data-sheet="open"] .middle-pane {
+  border-right-color: transparent;
+}
+:root[data-sheet="open"] .middle-pane #oscillators-container { padding-top: var(--space-4); }
+
+/* Panel: two columns when there is room */
+@media (min-width: 1280px) {
+  .middle-pane { width: 560px; }
+  .middle-pane #oscillators-container {
+    display: block;
+    columns: 2;
+    column-gap: var(--space-6);
+  }
+  .middle-pane #oscillators-container > .controls-section {
+    break-inside: avoid;
+    margin-bottom: var(--space-5);
+  }
+}
+
+/* Controls on one line: label | control | value */
+.slider-container {
+  display: grid;
+  grid-template-columns: minmax(0, 84px) minmax(64px, 1fr) minmax(36px, auto);
+  align-items: center;
+  column-gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.slider-container .control-head { display: contents; }
+.slider-container label {
+  grid-column: 1;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.slider-container input[type="range"] { grid-column: 2; grid-row: 1; }
+.slider-container .slider-value { grid-column: 3; grid-row: 1; max-width: 104px; line-height: 1.2; }
+.slider-container select { grid-column: 2 / -1; }
+.slider-container > :not(label):not(.control-head):not(input):not(select):not(.slider-value) { grid-column: 1 / -1; }
+
+/* Readout: "playing", then the chord big, then the notes */
+.note-display {
+  margin: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  gap: var(--space-1);
+  min-height: 110px;
+  font-size: var(--text-lg);
+  font-weight: 500;
+  color: var(--text);
+}
+.note-label {
+  font-size: var(--text-base);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+#note-display-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-family: var(--font-ui);
+}
+.note-chord {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text);
+}
+.note-list { color: var(--text); }
+.note-sep,
+.note-synthetic { color: var(--text-faint); }
+.note-played { color: var(--accent); font-weight: 700; }
+
+/* Keyboard strip along the bottom: chord keys, then every note key */
+.keyboard-strip {
+  flex-shrink: 0;
+  background: var(--bg-deep);
+  border-top: 1px solid var(--edge);
+  padding: var(--space-2) var(--space-5) var(--space-3);
+}
+#virtual-keyboard {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-3);
+  background: none;
+  border: 0;
+  padding: 0;
+}
+#virtual-keyboard:focus { background: none; }
+#virtual-keyboard:focus .keyboard-hint { color: var(--accent-warm); }
+.keyboard-hint {
+  flex: 0 0 64px;
+  margin: 0;
+  align-self: center;
+  text-align: left;
+  line-height: 1.3;
+}
+#virtual-keyboard .keyboard-layout {
+  flex: 1;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+#virtual-keyboard .key-label {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 48px;
+  padding: 4px 3px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+/* gap between the chord keys and the note keys */
+#virtual-keyboard .key-label[data-key="0"] { margin-right: var(--space-3); }
+#virtual-keyboard .key-label::after {
+  content: attr(data-note);
+  display: block;
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  opacity: 0.85;
+}
+#virtual-keyboard .key-label[data-chord]::after { content: attr(data-chord); font-weight: 700; }
+@media (max-width: 1180px) {
+  #virtual-keyboard .keyboard-layout { flex-wrap: wrap; }
+  #virtual-keyboard .key-label { flex: 1 0 calc(100% / 20 - 4px); }
+  #virtual-keyboard .key-label[data-key="0"] { margin-right: 0; }
+}
+@media (min-width: 1280px) {
+  /* In columns, rule under each module rather than over it, so no column starts with a line */
+  .middle-pane #oscillators-container > .module-card {
+    border-top: 0;
+    padding-top: 0;
+    border-bottom: 1px solid var(--border-strong);
+    padding-bottom: var(--space-4);
+  }
+}
+:root[data-theme="riso"] #virtual-keyboard .key-label { padding: 4px 2px; }
+:root[data-theme="riso"] #virtual-keyboard .key-label[data-chord]::after {
+  font-family: 'Optic Condensed', var(--font-ui);
+  font-size: 9px;
+  letter-spacing: -0.02em;
+}
+
+/* Small wordmark in the editor's pane header (shown when the top bar is hidden) */
+.pane-header-btn .wordmark-sm { font-size: 15px; }
+:root[data-theme="riso"] .pane-header-btn .wordmark-sm { font-size: 17px; }

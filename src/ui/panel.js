@@ -39,6 +39,15 @@ class UIGenerator {
 
     // Generate key-specific sections
     this._generateKeyScopes(container);
+
+    this._titleLongLabels(container);
+  }
+
+  /** Labels sit in a narrow column and may be cut short: keep the full text as a tooltip */
+  _titleLongLabels(container) {
+    for (const label of container.querySelectorAll('.slider-container label')) {
+      if (!label.title) label.title = label.textContent;
+    }
   }
 
   /**
@@ -151,7 +160,7 @@ class UIGenerator {
     section.className = 'controls-section module-card module-variable';
 
     const header = document.createElement('h2');
-    header.textContent = 'variables';
+    header.innerHTML = '<span class="module-name">variables</span>';
     section.appendChild(header);
 
     for (const { name, value, min, max } of group) {
@@ -171,7 +180,13 @@ class UIGenerator {
     section.className = 'controls-section module-card module-variable';
 
     const header = document.createElement('h2');
-    header.textContent = `variable ${varName}`;
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'module-name';
+    nameSpan.textContent = varName;
+    const kindSpan = document.createElement('span');
+    kindSpan.className = 'module-kind';
+    kindSpan.textContent = 'variable';
+    header.append(nameSpan, kindSpan);
     section.appendChild(header);
 
     const controlContainer = document.createElement('div');
@@ -265,7 +280,10 @@ class UIGenerator {
     section.id = `${type}-section`;
 
     const header = document.createElement('h2');
-    header.textContent = type;
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'module-name';
+    nameSpan.textContent = type;
+    header.appendChild(nameSpan);
     section.appendChild(header);
 
     // Generate controls for each attribute
@@ -371,7 +389,7 @@ class UIGenerator {
       section.className = 'controls-section module-card module-variable';
 
       const header = document.createElement('h2');
-      header.textContent = 'variables';
+      header.innerHTML = '<span class="module-name">variables</span>';
       section.appendChild(header);
 
       for (const { name, value, min, max } of group) {
@@ -507,12 +525,16 @@ class UIGenerator {
     section.dataset.componentName = component.name;
     section.dataset.componentType = component.type;
 
+    // Name first (big), kind after (small): "lead  oscillator"
     const header = document.createElement('h2');
-    header.textContent = `${component.type} `;
     const nameSpan = document.createElement('span');
     nameSpan.className = 'module-name';
     nameSpan.textContent = component.name;
+    const kindSpan = document.createElement('span');
+    kindSpan.className = 'module-kind';
+    kindSpan.textContent = component.type;
     header.appendChild(nameSpan);
+    header.appendChild(kindSpan);
     section.appendChild(header);
 
     // Get component schema
@@ -555,7 +577,10 @@ class UIGenerator {
     section.className = 'controls-section trigger-section module-card module-trigger';
 
     const header = document.createElement('h2');
-    header.textContent = scopeKey;
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'module-name';
+    nameSpan.textContent = scopeKey;
+    header.appendChild(nameSpan);
     section.appendChild(header);
 
     // Get trigger schema

@@ -256,7 +256,7 @@ class WaveformVisualizer {
     const { ctx, canvasWidth, canvasHeight, colors } = this;
 
     ctx.fillStyle = colors.label;
-    ctx.font = '10px "JetBrains Mono", monospace';
+    ctx.font = `10px ${this.colors.font}`;
     ctx.textAlign = 'left';
 
     ctx.fillText('waveform', 8, 15);

@@ -28,16 +28,24 @@
   <meta name="author" content="Nick Pyati">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>clarity</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Hammersmith+One&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <header class="topbar">
+    <button id="wordmark" class="wordmark overprint" data-t="clarity" title="About Clarity, help and shortcuts">clarity</button>
+    <span class="tagline">a synthesizer you write</span>
+    <nav class="topbar-links" aria-label="Clarity">
+      <button data-action="share" title="Copy a link that opens this exact instrument">share</button>
+      <button data-action="starters" title="Open a starter instrument">starters</button>
+      <button data-action="themes" title="Pick a colour theme">themes</button>
+      <button data-action="help" title="About Clarity, help and shortcuts">help</button>
+      <button data-action="claude" title="Chat with Claude about this instrument">claude</button>
+    </nav>
+  </header>
   <div class="container">
     <!-- Left Pane: Text Editor -->
     <div class="left-pane">
-      <div class="pane-header"><button id="help-trigger" class="pane-header-btn" title="About Clarity, help and shortcuts">clarity.instrument</button></div>
+      <div class="pane-header"><button id="help-trigger" class="pane-header-btn" title="About Clarity, help and shortcuts"><span class="wordmark wordmark-sm overprint" data-t="clarity">clarity</span></button></div>
       <div id="parameters"></div>
       <div id="parse-status" class="hidden"></div>
     </div>
@@ -58,70 +66,62 @@
 
       <!-- Note Display -->
       <div id="note-display" class="note-display" role="status" aria-live="polite" aria-label="Currently playing notes">
+        <span class="note-label">playing</span>
         <span id="note-display-text">--</span>
       </div>
-
-      <!-- Virtual Keyboard Panel -->
-      <div class="controls-section keyboard-panel">
-        <div id="virtual-keyboard" tabindex="0">
-          <div class="keyboard-hint">Click here, then use keyboard to play</div>
-          <div class="keyboard-layout">
-            <div class="keyboard-row">
-              <span class="key-label" data-key="1">1</span>
-              <span class="key-label" data-key="2">2</span>
-              <span class="key-label" data-key="3">3</span>
-              <span class="key-label" data-key="4">4</span>
-              <span class="key-label" data-key="5">5</span>
-              <span class="key-label" data-key="6">6</span>
-              <span class="key-label" data-key="7">7</span>
-              <span class="key-label" data-key="8">8</span>
-              <span class="key-label" data-key="9">9</span>
-              <span class="key-label" data-key="0">0</span>
-            </div>
-            <div class="keyboard-row">
-              <span class="key-label" data-key="q">Q</span>
-              <span class="key-label" data-key="w">W</span>
-              <span class="key-label" data-key="e">E</span>
-              <span class="key-label" data-key="r">R</span>
-              <span class="key-label" data-key="t">T</span>
-              <span class="key-label" data-key="y">Y</span>
-              <span class="key-label" data-key="u">U</span>
-              <span class="key-label" data-key="i">I</span>
-              <span class="key-label" data-key="o">O</span>
-              <span class="key-label" data-key="p">P</span>
-            </div>
-            <div class="keyboard-row">
-              <span class="key-label" data-key="a">A</span>
-              <span class="key-label" data-key="s">S</span>
-              <span class="key-label" data-key="d">D</span>
-              <span class="key-label" data-key="f">F</span>
-              <span class="key-label" data-key="g">G</span>
-              <span class="key-label" data-key="h">H</span>
-              <span class="key-label" data-key="j">J</span>
-              <span class="key-label" data-key="k">K</span>
-              <span class="key-label" data-key="l">L</span>
-              <span class="key-label" data-key=";">;</span>
-            </div>
-            <div class="keyboard-row">
-              <span class="key-label" data-key="z">Z</span>
-              <span class="key-label" data-key="x">X</span>
-              <span class="key-label" data-key="c">C</span>
-              <span class="key-label" data-key="v">V</span>
-              <span class="key-label" data-key="b">B</span>
-              <span class="key-label" data-key="n">N</span>
-              <span class="key-label" data-key="m">M</span>
-              <span class="key-label" data-key=",">,</span>
-              <span class="key-label" data-key=".">.</span>
-              <span class="key-label" data-key="/">/</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
 
       <!-- All UI sections are generated dynamically from the document -->
     </div>
   </div>
+
+  <!-- Keyboard strip: chord keys first, then every note key low to high -->
+  <footer class="keyboard-strip">
+    <div id="virtual-keyboard" tabindex="0" aria-label="Keyboard: click, then play with your computer keys">
+      <div class="keyboard-hint">click,<br>then play</div>
+      <div class="keyboard-layout">
+        <span class="key-label" data-key="1">1</span>
+        <span class="key-label" data-key="2">2</span>
+        <span class="key-label" data-key="3">3</span>
+        <span class="key-label" data-key="4">4</span>
+        <span class="key-label" data-key="5">5</span>
+        <span class="key-label" data-key="6">6</span>
+        <span class="key-label" data-key="7">7</span>
+        <span class="key-label" data-key="8">8</span>
+        <span class="key-label" data-key="9">9</span>
+        <span class="key-label" data-key="0">0</span>
+        <span class="key-label" data-key="z">Z</span>
+        <span class="key-label" data-key="x">X</span>
+        <span class="key-label" data-key="c">C</span>
+        <span class="key-label" data-key="v">V</span>
+        <span class="key-label" data-key="b">B</span>
+        <span class="key-label" data-key="n">N</span>
+        <span class="key-label" data-key="m">M</span>
+        <span class="key-label" data-key=",">,</span>
+        <span class="key-label" data-key=".">.</span>
+        <span class="key-label" data-key="/">/</span>
+        <span class="key-label" data-key="a">A</span>
+        <span class="key-label" data-key="s">S</span>
+        <span class="key-label" data-key="d">D</span>
+        <span class="key-label" data-key="f">F</span>
+        <span class="key-label" data-key="g">G</span>
+        <span class="key-label" data-key="h">H</span>
+        <span class="key-label" data-key="j">J</span>
+        <span class="key-label" data-key="k">K</span>
+        <span class="key-label" data-key="l">L</span>
+        <span class="key-label" data-key=";">;</span>
+        <span class="key-label" data-key="q">Q</span>
+        <span class="key-label" data-key="w">W</span>
+        <span class="key-label" data-key="e">E</span>
+        <span class="key-label" data-key="r">R</span>
+        <span class="key-label" data-key="t">T</span>
+        <span class="key-label" data-key="y">Y</span>
+        <span class="key-label" data-key="u">U</span>
+        <span class="key-label" data-key="i">I</span>
+        <span class="key-label" data-key="o">O</span>
+        <span class="key-label" data-key="p">P</span>
+      </div>
+    </div>
+  </footer>
 
   <!-- Command Modal -->
   <div id="command-modal" class="hidden">

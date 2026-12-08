@@ -92,6 +92,13 @@ export function buildCommands(appCommands = []) {
 /**
  * Wire the palette to a view. Returns the keymap entries to install.
  */
+// Set by setupPalette: open the palette from outside the editor (the top
+// bar's links), optionally pre-filtered, e.g. openPalette('Theme:')
+let openFromOutside = null;
+export function openPalette(term = '') {
+  openFromOutside?.(term);
+}
+
 export function setupPalette(getView, commands) {
   const modal = document.getElementById('command-modal');
   const search = document.getElementById('command-search');
@@ -117,14 +124,36 @@ export function setupPalette(getView, commands) {
 
       const name = document.createElement('div');
       name.className = 'command-name';
-      name.textContent = command.name;
+      name.appendChild(document.createTextNode(command.name));
 
       const desc = document.createElement('div');
       desc.className = 'command-description';
       desc.textContent = command.description;
 
-      item.appendChild(name);
-      item.appendChild(desc);
+      if (command.preview) {
+        // Theme entries: the wordmark printed in that theme's inks
+        const { paper, ink, spot, blend, riso } = command.preview;
+        const tile = document.createElement('div');
+        tile.className = `theme-tile${riso ? ' riso' : ''}`;
+        tile.setAttribute('aria-hidden', 'true');
+        tile.style.setProperty('--tile-paper', paper);
+        tile.style.setProperty('--tile-ink', ink);
+        tile.style.setProperty('--tile-spot', spot);
+        tile.style.setProperty('--tile-blend', blend);
+        const mark = document.createElement('span');
+        mark.className = 'theme-tile-mark';
+        mark.dataset.t = 'clarity';
+        mark.textContent = 'clarity';
+        tile.appendChild(mark);
+        const text = document.createElement('div');
+        text.className = 'command-text';
+        text.append(name, desc);
+        item.classList.add('has-preview');
+        item.append(tile, text);
+      } else {
+        item.appendChild(name);
+        item.appendChild(desc);
+      }
       item.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -143,13 +172,13 @@ export function setupPalette(getView, commands) {
     render();
   }
 
-  function show(view) {
+  function show(view, { term = '', anchor = null } = {}) {
     open = true;
     modal.classList.remove('hidden');
-    search.value = '';
-    filter('');
+    search.value = term;
+    filter(term);
 
-    const coords = view.coordsAtPos(view.state.selection.main.head);
+    const coords = anchor || view.coordsAtPos(view.state.selection.main.head);
     if (coords) {
       const modalWidth = 350;
       const modalHeight = modal.offsetHeight || 200;
@@ -179,6 +208,16 @@ export function setupPalette(getView, commands) {
 
   search.addEventListener('input', () => filter(search.value));
 
+  openFromOutside = (term) => {
+    const view = getView();
+    if (!view) return;
+    // Below the top bar, right-aligned under the links
+    const bar = document.querySelector('.topbar');
+    const r = bar?.getBoundingClientRect();
+    const anchor = r && r.height ? { left: window.innerWidth - 370, bottom: r.bottom, top: r.bottom } : null;
+    show(view, { term, anchor });
+  };
+
   search.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -201,6 +240,7 @@ export function setupPalette(getView, commands) {
   });
 
   document.addEventListener('click', (event) => {
+    if (event.target.closest?.('.topbar')) return; // a top-bar link just opened it
     if (open && !modal.contains(event.target)) hide({ refocus: false });
   });
 

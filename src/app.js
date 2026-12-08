@@ -19,12 +19,13 @@ import { PRESETS } from './presets.js';
 import { createLibrary } from './instruments.js';
 import { createEditor, uiEditAnnotation } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
-import { buildCommands, setupPalette } from './editor/palette.js';
+import { buildCommands, setupPalette, openPalette } from './editor/palette.js';
 import { clarityDiagnostics } from './editor/diagnostics.js';
 import { changeFontSize, changeLineHeight } from './editor/appearance.js';
 import { toggleCheatsheet } from './ui/cheatsheet.js';
 import { toggleHelp } from './ui/help.js';
 import { initClaudePanel } from './ui/claude-panel.js';
+import { initTheme, themeCommands } from './ui/themes.js';
 
 // ============================================================================
 // BOOTSTRAP
@@ -392,15 +393,17 @@ function updateNoteDisplay() {
   }
 
   const labels = [...new Set(audioEngine.heldChordLabels())].filter(l => /\s/.test(l));
-  const prefix = labels.length
-    ? `<span style="color: var(--text);">${labels.join(', ')}</span> <span style="color: #969896;">·</span> `
-    : '';
-  noteDisplayText.innerHTML = prefix + voices.map(v => {
-    const noteName = frequencyToNoteName(v.frequency);
+  const esc = (t) => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const notes = voices.map(v => {
+    const noteName = frequencyToNoteName(v.frequency).toLowerCase();
     return v.isSynthetic
-      ? `<span style="color: #969896;">${noteName}</span>`
-      : `<span style="color: #5fd3bc;">${noteName}</span>`;
-  }).join(' <span style="color: #969896;">+</span> ');
+      ? `<span class="note-synthetic">${noteName}</span>`
+      : `<span class="note-played">${noteName}</span>`;
+  }).join('<span class="note-sep"> · </span>');
+  const chord = labels.length
+    ? `<span class="note-chord overprint" data-t="${esc(labels.join(', '))}">${esc(labels.join(', '))}</span>`
+    : '';
+  noteDisplayText.innerHTML = `${chord}<span class="note-list">${notes}</span>`;
 }
 
 // ============================================================================
@@ -477,8 +480,15 @@ function markDefinedKeys() {
     const tag = chord ? (CHORD_ABBR[chord] || chord) : (mode || '');
     if (tag) el.dataset.chord = tag;
     else delete el.dataset.chord;
+    const midi = keyToNote[el.dataset.key];
+    if (midi !== undefined) el.dataset.note = midiName(midi);
     el.title = chord ? `chord ${chord}` : (mode ? `mode ${mode}` : '');
   }
+}
+
+function midiName(midi) {
+  const names = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
+  return `${names[midi % 12]}${Math.floor(midi / 12) - 1}`;
 }
 
 // The most recently pressed modifier wins (Set keeps insertion order)
@@ -781,6 +791,57 @@ function libraryCommands() {
   ];
 }
 
+// ============================================================================
+// LAYOUT PREFERENCES (top bar on/off, open sheet vs ruled panes)
+// ============================================================================
+
+const LAYOUT_KEY = 'clarity.layout';
+const layout = { topbar: true, sheet: 'open' };
+
+function loadLayout() {
+  try { Object.assign(layout, JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}')); } catch (e) { /* defaults */ }
+  applyLayout();
+}
+
+function applyLayout() {
+  const root = document.documentElement;
+  root.dataset.topbar = layout.topbar ? 'on' : 'off';
+  root.dataset.sheet = layout.sheet === 'ruled' ? 'ruled' : 'open';
+  try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch (e) { /* best-effort */ }
+  // Canvas sizes follow their boxes
+  window.dispatchEvent(new Event('resize'));
+}
+
+function layoutCommands() {
+  return [
+    {
+      name: 'Toggle Top Bar',
+      description: 'Show or hide the bar with the wordmark and links (the pane headers come back when it is hidden)',
+      run: () => { layout.topbar = !layout.topbar; applyLayout(); },
+    },
+    {
+      name: 'Toggle Ruled Panes',
+      description: 'Switch between one open sheet and three panes divided by rules',
+      run: () => { layout.sheet = layout.sheet === 'ruled' ? 'open' : 'ruled'; applyLayout(); },
+    },
+  ];
+}
+
+function wireTopBar() {
+  const actions = {
+    share: () => copyShareLink(),
+    starters: () => openPalette('Open Starter'),
+    themes: () => openPalette('Theme:'),
+    help: () => toggleHelp(),
+    claude: () => document.getElementById('claude-fab')?.click(),
+  };
+  document.querySelector('.topbar-links')?.addEventListener('click', (e) => {
+    const action = e.target.closest('button')?.dataset.action;
+    if (actions[action]) actions[action]();
+  });
+  document.getElementById('wordmark')?.addEventListener('click', toggleHelp);
+}
+
 function createAppEditor(initialDoc) {
   const host = document.getElementById('parameters');
 
@@ -844,7 +905,7 @@ function createAppEditor(initialDoc) {
     },
   ];
 
-  paletteCommands = buildCommands([...appCommands, ...libraryCommands()]);
+  paletteCommands = buildCommands([...appCommands, ...libraryCommands(), ...themeCommands(), ...layoutCommands()]);
   refreshInstrumentCommands();
   showInstrumentName();
   const paletteKeymap = setupPalette(() => editorView, paletteCommands);
@@ -878,11 +939,9 @@ document.addEventListener('DOMContentLoaded', () => {
   try {
     console.log('DOM loaded, initializing...');
 
-    // Explicit theme override (?theme=dark|light) beats the OS preference
-    const themeParam = new URLSearchParams(location.search).get('theme');
-    if (themeParam === 'light' || themeParam === 'dark') {
-      document.documentElement.dataset.theme = themeParam;
-    }
+    // Saved theme (or ?theme=<id> for this visit); see src/ui/themes.js
+    initTheme();
+    loadLayout();
 
     audioContext = new (window.AudioContext || window.webkitAudioContext)();
 
@@ -902,6 +961,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Claude panel (dev server only — hides itself in production builds)
     document.getElementById('help-trigger')?.addEventListener('click', toggleHelp);
+    wireTopBar();
 
     initClaudePanel({ getDoc: getDocumentText, setDoc: setDocumentText });
 
