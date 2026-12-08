@@ -64,9 +64,19 @@ export const clarityLanguage = StreamLanguage.define({
 // live inside CodeMirror's generated rules, so theme changes apply
 // without re-configuring the editor)
 export const clarityHighlightStyle = HighlightStyle.define([
-  { tag: t.keyword, color: 'var(--syntax-keyword)' },
+  // Riso themes set --kw-weight / --kw-line: bold, underlined in spot ink
+  {
+    tag: t.keyword,
+    color: 'var(--syntax-keyword)',
+    fontWeight: 'var(--kw-weight, inherit)',
+    textDecorationLine: 'var(--kw-line, none)',
+    textDecorationColor: 'var(--spot, transparent)',
+    textDecorationThickness: '3px',
+    textUnderlineOffset: '3px',
+    textDecorationSkipInk: 'none',
+  },
   { tag: t.propertyName, color: 'var(--syntax-keyword)' },
-  { tag: t.number, color: 'var(--syntax-number)' },
+  { tag: t.number, color: 'var(--syntax-number)', fontWeight: 'var(--num-weight, inherit)' },
   { tag: t.string, color: 'var(--syntax-string)' },
   { tag: t.variableName, color: 'var(--syntax-name)' },
   { tag: t.comment, color: 'var(--syntax-comment)' },

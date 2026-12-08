@@ -64,6 +64,11 @@ function content() {
     instrument in a URL, <em>Start Recording</em> captures the output as audio, and <em>Reset to Seed Document</em>
     brings back the example.</p>
 
+    <h3>colours</h3>
+    <p>Clarity is printed in two inks on paper, like a risograph. Type <em>Theme</em> in the palette to pick one of
+    thirteen ink pairs, or the classic dark and light. Your choice is remembered; <code>?theme=riso-night</code>
+    in the address picks one for a single visit. <em>Toggle Top Bar</em> and <em>Toggle Ruled Panes</em> change the layout.</p>
+
     <h3>claude</h3>
     <p>When Clarity runs on your own computer, the Claude button opens a chat with Claude Code that edits the
     instrument live: ask for "a warmer pad" or "add a slow filter sweep" and watch the text and sound change.

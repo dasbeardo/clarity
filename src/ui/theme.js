@@ -5,6 +5,8 @@
  * a single source of truth and follows theme changes.
  */
 
+import { onThemeApplied } from './themes.js';
+
 export function token(name, fallback = '') {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return value || fallback;
@@ -16,12 +18,15 @@ export function visualizerPalette() {
     grid: token('--border', '#33363a'),
     centerLine: token('--border-strong', '#44484d'),
     waveform: token('--accent', '#5fd3bc'),
-    spectrum: token('--syntax-name', '#81a2be'),
+    // Riso themes draw the spectrum in the second ink
+    spectrum: token('--spot') || token('--syntax-name', '#81a2be'),
     label: token('--text-faint', '#969896'),
+    font: token('--font-mono', '"JetBrains Mono", monospace'),
   };
 }
 
-/** Re-read tokens when the OS theme flips. */
+/** Re-read tokens when the OS theme flips or a theme is chosen. */
 export function onThemeChange(handler) {
   window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', handler);
+  onThemeApplied(handler);
 }
