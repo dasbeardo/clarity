@@ -56,7 +56,7 @@ function buildContent() {
   ));
 
   addGroup('scopes & triggers', Object.entries(TRIGGER_SCHEMAS).map(([type, schema]) => {
-    const name = { note: 'c4', key: 'f', cc: '74' }[type];
+    const name = { note: 'c4', key: 'f', pad: '1', cc: '74' }[type];
     return [exampleFor(type, schema, name), schema.description || type];
   }));
 
@@ -110,7 +110,7 @@ export function syntaxMarkdown() {
   emit('Components (audio building blocks; globally unique names)',
     Object.entries(COMPONENT_SCHEMAS).map(([t, s]) => [t, s, 'name']));
   emit('Triggers (scopes)',
-    Object.entries(TRIGGER_SCHEMAS).map(([t, s]) => [t, s, { note: 'c4', key: 'f', cc: '74' }[t] || '']));
+    Object.entries(TRIGGER_SCHEMAS).map(([t, s]) => [t, s, { note: 'c4', key: 'f', pad: '1', cc: '74' }[t] || '']));
 
   lines.push(
     '## Wiring notes',

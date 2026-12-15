@@ -456,8 +456,7 @@ class InstanceStore {
     // Ensure the trigger scope exists
     if (!this.components.triggers[scopeKey]) {
       this.components.triggers[scopeKey] = {
-        type: scopeKey.startsWith('note_') ? 'note' :
-              scopeKey.startsWith('key_') ? 'key' : 'master',
+        type: scopeTypeOf(scopeKey),
         components: {
           oscillators: {},
           lfos: {},

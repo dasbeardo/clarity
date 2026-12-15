@@ -1578,6 +1578,12 @@ body {
 .note-sep,
 .note-synthetic { color: var(--text-faint); }
 .note-played { color: var(--accent); font-weight: 700; }
+.midi-status {
+  font-size: var(--text-base);
+  font-weight: 400;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
 
 /* Keyboard strip along the bottom: chord keys, then every note key */
 .keyboard-strip {

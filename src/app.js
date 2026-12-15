@@ -363,6 +363,7 @@ function stopNote(inputId) {
 }
 
 function stopAllNotes() {
+  sustainedNotes.clear();
   if (audioEngine) audioEngine.allOff();
   noteHandles.clear();
   heldNotes.clear();
@@ -410,10 +411,32 @@ function updateNoteDisplay() {
 // MIDI INPUT
 // ============================================================================
 
+// Everything a controller like the Arturia MiniLab sends:
+//   keys       note on/off with velocity
+//   pads       notes on channel 10, numbered from 1 (MiniLab: notes 36-51);
+//              a `pad N` section makes a pad act like a held chord key
+//   knobs      CC, routed by `cc <number>` sections to a variable
+//   pitch      the bend strip or wheel, scaled by master `bend`
+//   mod strip  CC 1, mappable like any knob with `cc 1`
+//   pedal      CC 64 sustain holds released notes until it lifts
+
+const PAD_CHANNEL = 9; // MIDI channel 10, zero-based
+const PAD_BASE_NOTE = 36; // pad 1
+
+let sustainDown = false;
+const sustainedNotes = new Set(); // inputIds released while the pedal is down
+
 // CC mappings come from `cc <number>` triggers: the controller sweeps the
 // mapped variable across its [min, max] range, writing back into the text
 // like any panel edit
 function handleMIDIControlChange(ccNumber, ccValue) {
+  if (ccNumber === 64) {
+    setSustain(ccValue >= 64);
+  } else if (ccNumber === 120 || ccNumber === 123) {
+    stopAllNotes();
+    return;
+  }
+
   const target = instanceStore.getTriggerAttribute(`cc_${ccNumber}`, 'controls');
   const varName = target && typeof target === 'object' ? target.value : target;
   if (!varName) return;
@@ -432,25 +455,100 @@ function handleMIDIControlChange(ccNumber, ccValue) {
   window.updateTextFromUIChange('variable', varName, '', value);
 }
 
-function handleMIDIMessage(message) {
-  const [status, note, velocity] = message.data;
-  const kind = status & 0xf0;
-
-  if (kind === 144 && velocity > 0) {
-    startNote(`midi-${note}`, note, { velocity });
-  } else if (kind === 128 || (kind === 144 && velocity === 0)) {
-    stopNote(`midi-${note}`);
-  } else if (kind === 176) {
-    handleMIDIControlChange(note, velocity);
+function setSustain(down) {
+  if (down === sustainDown) return;
+  sustainDown = down;
+  if (!down) {
+    for (const inputId of sustainedNotes) stopNote(inputId);
+    sustainedNotes.clear();
   }
+}
+
+function midiNoteOff(inputId) {
+  if (sustainDown && noteHandles.has(inputId)) sustainedNotes.add(inputId);
+  else stopNote(inputId);
+}
+
+// A pad with a `pad N` section is a modifier (like a chord key); a pad
+// without one just plays its note
+function padScope(channel, note) {
+  if (channel !== PAD_CHANNEL) return null;
+  const pad = note - PAD_BASE_NOTE + 1;
+  if (pad < 1 || pad > 16) return null;
+  const scope = `pad_${pad}`;
+  return instanceStore.components.triggers[scope] ? scope : null;
+}
+
+function isChordScope(scope) {
+  const chord = instanceStore.getTriggerAttribute(scope, 'chord');
+  return !!((chord && chord !== 'none') || instanceStore.getTriggerAttribute(scope, 'mode'));
+}
+
+function handleMIDIMessage(message) {
+  const [status, data1 = 0, data2 = 0] = message.data;
+  const kind = status & 0xf0;
+  const channel = status & 0x0f;
+  const noteOn = kind === 0x90 && data2 > 0;
+  const noteOff = kind === 0x80 || (kind === 0x90 && data2 === 0);
+
+  if (noteOn || noteOff) {
+    const scope = padScope(channel, data1);
+    if (scope) {
+      if (noteOn) activeModifierScopes.add(scope);
+      else activeModifierScopes.delete(scope);
+      if (isChordScope(scope)) revoiceHeldNotes();
+      showMIDIActivity(`pad ${data1 - PAD_BASE_NOTE + 1}`);
+      return;
+    }
+    const inputId = `midi-${channel}-${data1}`;
+    if (noteOn) {
+      sustainedNotes.delete(inputId);
+      startNote(inputId, data1, { velocity: data2 });
+    } else {
+      midiNoteOff(inputId);
+    }
+  } else if (kind === 0xb0) {
+    handleMIDIControlChange(data1, data2);
+    showMIDIActivity(`cc ${data1} · ${data2}`);
+  } else if (kind === 0xe0) {
+    const raw = ((data2 << 7) | data1) - 8192;
+    if (audioEngine) audioEngine.setBend(raw / (raw < 0 ? 8192 : 8191));
+    showMIDIActivity(`bend ${raw > 0 ? '+' : ''}${raw}`);
+  }
+}
+
+// Readout under the note display: the connected device, then the last
+// control touched, so it's easy to see which `cc` number a knob sends
+let midiDeviceLabel = '';
+let midiActivity = '';
+function renderMIDIStatus() {
+  const el = document.getElementById('midi-status');
+  if (!el) return;
+  el.hidden = !midiDeviceLabel;
+  el.textContent = midiActivity ? `${midiDeviceLabel} · ${midiActivity}` : midiDeviceLabel;
+}
+function showMIDIActivity(text) {
+  midiActivity = text;
+  renderMIDIStatus();
+}
+
+// Bind every input, and again whenever a device is plugged in or removed
+function bindMIDIInputs(midiAccess) {
+  const names = [];
+  for (const input of midiAccess.inputs.values()) {
+    input.onmidimessage = handleMIDIMessage;
+    if (input.state !== 'disconnected') names.push(input.name);
+  }
+  midiDeviceLabel = names.length ? names.join(', ') : '';
+  if (!names.length) midiActivity = '';
+  renderMIDIStatus();
 }
 
 if (navigator.requestMIDIAccess) {
   navigator.requestMIDIAccess()
     .then((midiAccess) => {
-      for (const input of midiAccess.inputs.values()) {
-        input.onmidimessage = handleMIDIMessage;
-      }
+      bindMIDIInputs(midiAccess);
+      midiAccess.onstatechange = () => bindMIDIInputs(midiAccess);
     })
     .catch((err) => console.error('Failed to get MIDI access:', err));
 }
@@ -460,7 +558,7 @@ if (navigator.requestMIDIAccess) {
 // ============================================================================
 
 const activeKeys = new Set();
-const activeModifierKeys = new Set(); // Keys with trigger definitions act as modifiers
+const activeModifierScopes = new Set(); // 'key_f' | 'pad_3': held keys/pads with definitions act as modifiers
 
 // On-screen keys with a key section are highlighted; chord keys show
 // their chord under the key character
@@ -493,17 +591,15 @@ function midiName(midi) {
 
 // The most recently pressed modifier wins (Set keeps insertion order)
 function currentModifierScope() {
-  if (activeModifierKeys.size === 0) return null;
-  return `key_${[...activeModifierKeys].at(-1)}`;
+  if (activeModifierScopes.size === 0) return null;
+  return [...activeModifierScopes].at(-1);
 }
 
 // A chord key (key scope with chord or play) changes what held notes sound:
 // re-voice them so pressing or releasing it acts immediately, like a chord
 // instrument where one hand picks the chord and the other the root
 function isChordKey(key) {
-  const scope = `key_${key}`;
-  const chord = instanceStore.getTriggerAttribute(scope, 'chord');
-  return !!((chord && chord !== 'none') || instanceStore.getTriggerAttribute(scope, 'mode'));
+  return isChordScope(`key_${key}`);
 }
 
 function revoiceHeldNotes() {
@@ -542,7 +638,7 @@ function pressKey(key) {
   const keyScope = `key_${key}`;
   const isModifier = instanceStore.collectActions(keyScope).length > 0 || isChordKey(key);
   if (isModifier) {
-    activeModifierKeys.add(key);
+    activeModifierScopes.add(keyScope);
     if (isChordKey(key)) revoiceHeldNotes();
     return true;
   }
@@ -558,8 +654,8 @@ function releaseKey(key) {
   const keyElement = document.querySelector(`.key-label[data-key="${key}"]`);
   if (keyElement) keyElement.classList.remove('active');
 
-  if (activeModifierKeys.has(key)) {
-    activeModifierKeys.delete(key);
+  if (activeModifierScopes.has(`key_${key}`)) {
+    activeModifierScopes.delete(`key_${key}`);
     if (isChordKey(key)) revoiceHeldNotes();
     return;
   }
@@ -621,7 +717,9 @@ document.addEventListener('blur', (e) => {
       if (keyElement) keyElement.classList.remove('active');
     });
     activeKeys.clear();
-    activeModifierKeys.clear();
+    for (const scope of [...activeModifierScopes]) {
+      if (scope.startsWith('key_')) activeModifierScopes.delete(scope);
+    }
   }
 }, true);
 

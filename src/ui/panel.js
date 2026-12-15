@@ -39,6 +39,7 @@ class UIGenerator {
 
     // Generate key-specific sections
     this._generateKeyScopes(container);
+    this._generateKeyScopes(container, 'pad');
 
     this._titleLongLabels(container);
   }
@@ -503,11 +504,11 @@ class UIGenerator {
   /**
    * Generate key scope sections
    */
-  _generateKeyScopes(container) {
-    const keyTriggers = this.store.getTriggersByType('key');
+  _generateKeyScopes(container, type = 'key') {
+    const keyTriggers = this.store.getTriggersByType(type);
 
     for (const scopeKey of keyTriggers) {
-      const section = this._createTriggerSection(scopeKey, 'key');
+      const section = this._createTriggerSection(scopeKey, type);
       if (section) {
         container.appendChild(section);
       }
