@@ -13,6 +13,7 @@ import { COMPONENT_SCHEMAS } from '../dsl/schemas.js';
 import { resolveAttr, resolveNumeric } from './resolve.js';
 import { EnvelopeTracker, scheduleAttackSustain, scheduleADS } from './envelopes.js';
 import { getSharedNoiseBuffer, NOISE_BASE_RATE } from './noise.js';
+import { smoothSet } from './param.js';
 
 function depthForUnit(unit, depth, baseValue) {
   if (unit === 'cents') return depth;
@@ -26,21 +27,26 @@ function depthForUnit(unit, depth, baseValue) {
 // ---------------------------------------------------------------------------
 
 function buildLfo(ctx, store, component, scopeKey) {
-  const rate = resolveNumeric(store, component.attributes.rate, scopeKey, 5);
-  const wave = resolveAttr(store, component.attributes.wave, scopeKey).value || 'sine';
-  const depth = resolveNumeric(store, component.attributes.depth, scopeKey, 10);
+  const attrs = component.attributes;
+  const rateOf = () => Math.max(0.01, resolveNumeric(store, attrs.rate, scopeKey, 5));
+  const depthOf = () => resolveNumeric(store, attrs.depth, scopeKey, 10);
+  const wave = resolveAttr(store, attrs.wave, scopeKey).value || 'sine';
 
   const lfo = ctx.createOscillator();
   lfo.type = wave;
-  lfo.frequency.value = Math.max(0.01, rate);
+  lfo.frequency.value = rateOf();
+  const links = connectionTracker(ctx, depthOf);
 
   return {
     connect(param, unit, baseValue, when, amount = 1) {
-      const depthGain = ctx.createGain();
-      depthGain.gain.value = depthForUnit(unit, depth, baseValue) * amount;
-      lfo.connect(depthGain);
-      depthGain.connect(param);
+      lfo.connect(links.add(param, unit, baseValue, amount));
       lfo.start(when);
+    },
+    // Live update while the note sounds (a knob moved a variable)
+    refresh() {
+      const rate = rateOf();
+      if (Math.abs(rate - lfo.frequency.value) > 1e-6) smoothSet(ctx, lfo.frequency, rate);
+      links.refresh();
     },
     release() {},
     stop(at) {
@@ -49,22 +55,47 @@ function buildLfo(ctx, store, component, scopeKey) {
   };
 }
 
+// Depth gains for each param a modulator drives, re-scalable live
+function connectionTracker(ctx, depthOf) {
+  const links = [];
+  return {
+    add(param, unit, baseValue, amount) {
+      const depthGain = ctx.createGain();
+      depthGain.gain.value = depthForUnit(unit, depthOf(), baseValue) * amount;
+      depthGain.connect(param);
+      links.push({ depthGain, unit, baseValue, amount });
+      return depthGain;
+    },
+    refresh() {
+      const depth = depthOf();
+      for (const { depthGain, unit, baseValue, amount } of links) {
+        const target = depthForUnit(unit, depth, baseValue) * amount;
+        if (Math.abs(target - depthGain.gain.value) > 1e-6) smoothSet(ctx, depthGain.gain, target);
+      }
+    },
+  };
+}
+
 function buildNoise(ctx, store, component, scopeKey) {
-  const rate = resolveNumeric(store, component.attributes.rate, scopeKey, 0.5);
-  const depth = resolveNumeric(store, component.attributes.depth, scopeKey, 2);
+  const attrs = component.attributes;
+  const playbackOf = () => Math.max(0.01, resolveNumeric(store, attrs.rate, scopeKey, 0.5)) / NOISE_BASE_RATE;
+  const depthOf = () => resolveNumeric(store, attrs.depth, scopeKey, 2);
 
   const source = ctx.createBufferSource();
   source.buffer = getSharedNoiseBuffer(ctx);
   source.loop = true;
-  source.playbackRate.value = Math.max(0.01, rate) / NOISE_BASE_RATE;
+  source.playbackRate.value = playbackOf();
+  const links = connectionTracker(ctx, depthOf);
 
   return {
     connect(param, unit, baseValue, when, amount = 1) {
-      const depthGain = ctx.createGain();
-      depthGain.gain.value = depthForUnit(unit, depth, baseValue) * amount;
-      source.connect(depthGain);
-      depthGain.connect(param);
+      source.connect(links.add(param, unit, baseValue, amount));
       source.start(when);
+    },
+    refresh() {
+      const playback = playbackOf();
+      if (Math.abs(playback - source.playbackRate.value) > 1e-6) smoothSet(ctx, source.playbackRate, playback);
+      links.refresh();
     },
     release() {},
     stop(at) {
@@ -78,22 +109,24 @@ function buildEnvelopeModulator(ctx, store, component, scopeKey) {
   const decay = resolveNumeric(store, component.attributes.decay, scopeKey, 100) / 1000;
   const sustain = resolveNumeric(store, component.attributes.sustain, scopeKey, 100) / 100;
   const releaseTime = resolveNumeric(store, component.attributes.release, scopeKey, 500) / 1000;
-  const depth = resolveNumeric(store, component.attributes.depth, scopeKey, 100);
+  const depthOf = () => resolveNumeric(store, component.attributes.depth, scopeKey, 100);
 
   // ConstantSource carries the 0..1 envelope shape; a gain node scales it
-  // to the target unit
+  // to the target unit. The shape's timing is fixed at note-on; its depth
+  // follows the document live.
   const shape = ctx.createConstantSource();
   shape.offset.value = 0;
   const tracker = new EnvelopeTracker(shape.offset);
+  const links = connectionTracker(ctx, depthOf);
 
   return {
     connect(param, unit, baseValue, when, amount = 1) {
-      const depthGain = ctx.createGain();
-      depthGain.gain.value = depthForUnit(unit, depth, baseValue) * amount;
-      shape.connect(depthGain);
-      depthGain.connect(param);
+      shape.connect(links.add(param, unit, baseValue, amount));
       shape.start(when);
       scheduleADS(tracker, { attack, decay, sustain }, when);
+    },
+    refresh() {
+      links.refresh();
     },
     release(when) {
       return tracker.release(when, releaseTime);
@@ -313,6 +346,19 @@ export function createModulator(ctx, store, component, scopeKey) {
     return null;
   }
   return build(ctx, store, component, scopeKey);
+}
+
+/**
+ * Re-read a built processor's attributes and glide its params to them.
+ * paramScale converts text units to param units (e.g. delay ms -> seconds).
+ */
+export function refreshProcessor(ctx, store, component, processor, scopeKey) {
+  for (const [attrName, param] of Object.entries(processor.params || {})) {
+    const scale = processor.paramScale?.[attrName] ?? 1;
+    const raw = resolveNumeric(store, component.attributes[attrName], scopeKey, param.value / scale);
+    const target = raw * scale;
+    if (Math.abs(target - param.value) > 1e-6) smoothSet(ctx, param, target);
+  }
 }
 
 export function createProcessor(ctx, store, component, scopeKey) {

@@ -1,17 +1,25 @@
 /**
  * Voice — one sounding tone.
  *
- * Gain staging (two intentional stages):
- *   osc -> oscGain (per-osc envelope, absolute level: volume x A/S/R,
- *                   peak == sustain since the schema has no per-osc decay)
+ * Gain staging:
+ *   osc -> oscGain (per-osc envelope shape: A/S/R, peak == sustain since
+ *                   the schema has no per-osc decay; volume modulation adds here)
+ *       -> levelGain (osc volume; follows the document live)
  *   sum -> [per-voice processors from note/key scope] ->
  *   voiceGain (master A/D/S envelope, normalized 0..1, x velocity) -> bus
  */
 import { resolveAttr, resolveNumeric } from './resolve.js';
 import { EnvelopeTracker, scheduleAttackSustain, scheduleADS } from './envelopes.js';
-import { createModulator, createProcessor } from './component-factory.js';
+import { createModulator, createProcessor, refreshProcessor } from './component-factory.js';
+import { smoothSet } from './param.js';
 
 const STEAL_FADE = 0.008;
+
+/** Which play an oscillator follows: '' for the main play, else its name */
+export function playGroupOf(store, oscComponent, scopeKey) {
+  const name = resolveAttr(store, oscComponent.attributes.play, scopeKey).value;
+  return !name || name === 'main' ? '' : String(name);
+}
 
 export class Voice {
   constructor(ctx, store, opts) {
@@ -27,12 +35,15 @@ export class Voice {
     this.scopedProcessors = opts.scopedProcessors || []; // note/key-scope processors only
     this.isSynthetic = !!opts.isSynthetic;
     this.part = opts.part || 'chord'; // 'chord' | 'bass': which oscillators sound
+    this.playGroup = opts.playGroup || ''; // chord part: '' = main play, else a named play
     this.bendSource = opts.bendSource || null; // controller pitch bend, in cents
     this.onEnded = opts.onEnded || (() => {});
 
     this.startTime = 0;
     this.oscillators = []; // { osc, tracker, releaseTime }
     this.modulators = [];  // factory modulator instances
+    this._liveOscs = [];   // per-osc state re-read by refresh()
+    this._liveProcs = [];  // { component, proc } note/key-scope processors
     this.voiceGain = null;
     this.voiceTracker = null;
     this._released = false;
@@ -72,6 +83,7 @@ export class Voice {
       proc.output.connect(sumTarget);
       sumTarget = proc.input;
       this._nodes.push(proc.node);
+      this._liveProcs.push({ component, proc });
     }
     this._sumTarget = sumTarget;
 
@@ -81,6 +93,7 @@ export class Voice {
     for (const oscComponent of Object.values(this.components.oscillators || {})) {
       const plays = resolveAttr(this.store, oscComponent.attributes.plays, this.scopeKey).value || 'both';
       if (plays !== 'both' && plays !== this.part) continue;
+      if (this.part === 'chord' && playGroupOf(this.store, oscComponent, this.scopeKey) !== this.playGroup) continue;
       this._buildOscillator(oscComponent, when);
     }
   }
@@ -100,30 +113,43 @@ export class Voice {
     const pitch = resolveAttr(this.store, attrs.pitch, this.scopeKey);
     const volume = resolveAttr(this.store, attrs.volume, this.scopeKey);
 
-    let totalDetune = (Number(detune.value) || 0) + (Number(pitch.value) || 0);
-    let volumeGain = resolveNumeric(this.store, attrs.volume, this.scopeKey, 50) / 100;
-
     const oscGain = ctx.createGain();
+    const levelGain = ctx.createGain();
     osc.connect(oscGain);
-    oscGain.connect(this._sumTarget);
-    this._nodes.push(osc, oscGain);
+    oscGain.connect(levelGain);
+    levelGain.connect(this._sumTarget);
+    this._nodes.push(osc, oscGain, levelGain);
 
-    // Held-key actions: pitch offsets, volume scaling, extra modulation
+    // Held-key actions: pitch offsets, volume scaling, extra modulation.
+    // Volume modulation lands before levelGain, so its base is 1.
+    let keyPitch = 0;
+    let keyVolume = 1;
     for (const action of this.actions) {
       if (action.type === 'set_pitch') {
-        totalDetune += action.value;
+        keyPitch += action.value;
       } else if (action.type === 'set_volume') {
-        volumeGain *= action.value / 100;
+        keyVolume *= action.value / 100;
       } else if (action.type === 'apply_modulation') {
         if (action.target === 'pitch') {
           this._modulate(osc.detune, action.modulator, 'cents', baseFreq, when);
         } else if (action.target === 'volume') {
-          this._modulate(oscGain.gain, action.modulator, 'percentage', volumeGain, when);
+          this._modulate(oscGain.gain, action.modulator, 'percentage', 1, when);
         }
       }
     }
 
-    osc.detune.value = totalDetune;
+    // Static detune and level, re-read live by refresh()
+    const live = {
+      osc,
+      levelGain,
+      detuneOf: () => (Number(resolveAttr(this.store, attrs.detune, this.scopeKey).value) || 0)
+        + (Number(resolveAttr(this.store, attrs.pitch, this.scopeKey).value) || 0)
+        + keyPitch,
+      levelOf: () => (resolveNumeric(this.store, attrs.volume, this.scopeKey, 50) / 100) * keyVolume,
+    };
+    this._liveOscs.push(live);
+    osc.detune.value = live.detuneOf();
+    levelGain.gain.value = live.levelOf();
     if (this.bendSource) {
       this.bendSource.connect(osc.detune);
       (this._bendTargets ||= []).push(osc.detune);
@@ -131,7 +157,7 @@ export class Voice {
 
     if (pitch.modulation) this._modulate(osc.detune, pitch.modulation, 'cents', baseFreq, when);
     if (detune.modulation) this._modulate(osc.detune, detune.modulation, 'cents', baseFreq, when);
-    if (volume.modulation) this._modulate(oscGain.gain, volume.modulation, 'percentage', volumeGain, when);
+    if (volume.modulation) this._modulate(oscGain.gain, volume.modulation, 'percentage', 1, when);
 
     // Per-osc envelope: level shape (peak == sustain)
     const attack = resolveNumeric(this.store, attrs.attack, this.scopeKey, 100) / 1000;
@@ -139,7 +165,7 @@ export class Voice {
     const releaseTime = resolveNumeric(this.store, attrs.release, this.scopeKey, 500) / 1000;
 
     const tracker = new EnvelopeTracker(oscGain.gain);
-    scheduleAttackSustain(tracker, { attack, sustain: sustainPct * volumeGain }, when);
+    scheduleAttackSustain(tracker, { attack, sustain: sustainPct }, when);
 
     osc.start(when);
     this.oscillators.push({ osc, tracker, releaseTime });
@@ -157,6 +183,27 @@ export class Voice {
       const amount = Number.isFinite(modulatorRef.amount) ? modulatorRef.amount : 1;
       modulator.connect(param, unit, baseValue, when, amount);
       this.modulators.push(modulator);
+    }
+  }
+
+  /**
+   * Follow the document while sounding: oscillator detune and level,
+   * modulator depth and rate, note/key-scope processor params. Envelope
+   * timing and wave shape stay as they were at note-on.
+   */
+  refresh() {
+    if (this._stopped) return;
+    for (const { osc, levelGain, detuneOf, levelOf } of this._liveOscs) {
+      const detune = detuneOf();
+      if (Math.abs(detune - osc.detune.value) > 1e-6) smoothSet(this.ctx, osc.detune, detune);
+      const level = levelOf();
+      if (Math.abs(level - levelGain.gain.value) > 1e-6) smoothSet(this.ctx, levelGain.gain, level);
+    }
+    for (const modulator of this.modulators) {
+      if (modulator.refresh) modulator.refresh();
+    }
+    for (const { component, proc } of this._liveProcs) {
+      refreshProcessor(this.ctx, this.store, component, proc, this.scopeKey);
     }
   }
 

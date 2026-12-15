@@ -135,6 +135,7 @@ class Parser {
 
     // PASS 2: Resolve all attribute references now that all components are known
     this._resolveAllReferences();
+    this._checkPlayReferences();
 
     // Source map: line <-> node lookups for editor features
     // (cursor->panel sync, UI->text write-back, diagnostics)
@@ -203,7 +204,9 @@ class Parser {
       this._parseVariable(content, indent);
       const m = content.match(/^variable\s+([a-zA-Z_][\w]*)/);
       this._recordSource(m ? { kind: 'variable', name: m[1] } : null);
-    } else if (this._isTrigger(content)) {
+    } else if (this._isTrigger(content) && !(indent > 0 && this.context.currentComponent)) {
+      // (Sections never nest inside a component, so an indented `play x`
+      // under an oscillator is its play attribute, not a new section)
       this._parseTrigger(content, indent);
       const t = this.context.currentTrigger;
       this._recordSource(t ? { kind: 'trigger', type: t.type, scopeKey: t.key } : null);
@@ -706,6 +709,28 @@ class Parser {
   /**
    * PASS 2: Resolve all attribute references after all components are known
    */
+  /**
+   * An oscillator's `play <name>` must name a `play <name>` section
+   */
+  _checkPlayReferences() {
+    const oscillators = this.store.components.global.oscillators || {};
+    for (const [name, osc] of Object.entries(oscillators)) {
+      const ref = osc.attributes && osc.attributes.play;
+      const playName = ref && typeof ref === 'object' ? ref.value : ref;
+      if (!playName || playName === 'main') continue;
+      if (this.store.components.triggers[`play_${playName}`]) continue;
+      let line = null;
+      for (const [n, node] of this.context.sourceMap) {
+        if (node.kind === 'attribute' && node.attribute === 'play' &&
+            node.owner && node.owner.kind === 'component' && node.owner.name === name) line = n;
+      }
+      this.context.warnings.push({
+        line,
+        message: `No "play ${playName}" section: oscillator "${name}" uses the main play`,
+      });
+    }
+  }
+
   _resolveAllReferences() {
     // console.log('Pass 2: Resolving attribute references...');
 
