@@ -27,6 +27,7 @@ import { toggleCheatsheet } from './ui/cheatsheet.js';
 import { toggleHelp } from './ui/help.js';
 import { initClaudePanel } from './ui/claude-panel.js';
 import { initTheme, themeCommands } from './ui/themes.js';
+import { initFavicon } from './ui/favicon.js';
 
 // ============================================================================
 // BOOTSTRAP
@@ -1046,6 +1047,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Saved theme (or ?theme=<id> for this visit); see src/ui/themes.js
     initTheme();
+    initFavicon();
     loadLayout();
 
     audioContext = new (window.AudioContext || window.webkitAudioContext)();
