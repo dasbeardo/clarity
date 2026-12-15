@@ -37,7 +37,8 @@ class UIGenerator {
     // Generate note-specific sections
     this._generateNoteScopes(container);
 
-    // Generate key-specific sections
+    // Named play sections, then key- and pad-specific sections
+    this._generateKeyScopes(container, 'play');
     this._generateKeyScopes(container);
     this._generateKeyScopes(container, 'pad');
 
@@ -508,6 +509,7 @@ class UIGenerator {
     const keyTriggers = this.store.getTriggersByType(type);
 
     for (const scopeKey of keyTriggers) {
+      if (scopeKey === type) continue; // the unnamed section has its own place
       const section = this._createTriggerSection(scopeKey, type);
       if (section) {
         container.appendChild(section);
@@ -659,7 +661,14 @@ class UIGenerator {
       // Dropdown
       control = document.createElement('select');
       control.id = controlId;
-      for (const value of attrSchema.values) {
+      let values = attrSchema.values;
+      if (attrSchema.ui && attrSchema.ui.options === 'plays') {
+        // An oscillator's play: main, or any named play section
+        const named = this.store.getTriggersByType('play')
+          .filter(k => k !== 'play').map(k => k.slice('play_'.length));
+        values = [...new Set(['main', ...named, ...(currentValue ? [String(currentValue)] : [])])];
+      }
+      for (const value of values) {
         const option = document.createElement('option');
         option.value = value;
         option.textContent = value;

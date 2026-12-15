@@ -20,6 +20,7 @@ import { createLibrary } from './instruments.js';
 import { createEditor, uiEditAnnotation } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
 import { buildCommands, setupPalette, openPalette } from './editor/palette.js';
+import { formatDocumentCommand } from './editor/format.js';
 import { clarityDiagnostics } from './editor/diagnostics.js';
 import { changeFontSize, changeLineHeight } from './editor/appearance.js';
 import { toggleCheatsheet } from './ui/cheatsheet.js';
@@ -962,6 +963,11 @@ function createAppEditor(initialDoc) {
       },
     },
     {
+      name: 'Format Document',
+      description: 'Tidy indentation, spacing and blank lines (⇧⌥F)',
+      run: (view) => formatDocumentCommand(view),
+    },
+    {
       name: 'Copy Share Link',
       description: 'Copy a URL that opens this exact instrument',
       run: () => copyShareLink(),
@@ -1018,6 +1024,7 @@ function createAppEditor(initialDoc) {
       ...paletteKeymap,
       ...makeIncrementKeymap(getSourceMap),
       { key: 'Mod-k', run: focusVirtualKeyboard },
+      { key: 'Shift-Alt-f', run: formatDocumentCommand, preventDefault: true },
       { key: 'Mod-s', run: (view) => saveInstrument(view), preventDefault: true },
       { key: 'Mod-=', run: (view) => { changeFontSize(view, 1); return true; } },
       { key: 'Mod--', run: (view) => { changeFontSize(view, -1); return true; } },

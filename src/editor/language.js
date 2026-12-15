@@ -29,7 +29,9 @@ export const clarityLanguage = StreamLanguage.define({
         state.role = 'decl';
         return 'keyword';
       }
-      for (const w of SchemaUtils.getAllTriggerTypes()) {
+      // Sections start at the left edge; an indented trigger word (an
+      // oscillator's `play sparkle`) is an attribute
+      for (const w of stream.indentation() === 0 ? SchemaUtils.getAllTriggerTypes() : []) {
         if (matchWord(stream, w)) {
           state.role = 'decl';
           return 'keyword';
@@ -41,10 +43,8 @@ export const clarityLanguage = StreamLanguage.define({
           return 'keyword';
         }
       }
-      if (matchWord(stream, 'modulation')) {
-        state.role = 'value';
-        return 'keyword';
-      }
+      // `modulation` is a setting of the attribute above it, not a section,
+      // so it falls through and is styled like any attribute word
       state.role = 'value';
       if (stream.match(/^[a-zA-Z_][\w]*/)) return 'propertyName';
     }

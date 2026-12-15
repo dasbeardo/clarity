@@ -73,6 +73,14 @@ const COMPONENT_SCHEMAS = {
         description: 'Which part this oscillator sounds in: the chord, the bass section, or both',
         ui: { control: 'select' }
       },
+      play: {
+        type: AttributeType.ENUM,
+        values: ['main'], // plus the document's named play sections (panel)
+        default: undefined, // no template line: new oscillators use the main play
+        description: 'Named play section this oscillator follows (e.g. play sparkle); main is the unnamed one',
+        ui: { control: 'select', options: 'plays' },
+        allowCustom: true
+      },
       octave: {
         type: AttributeType.INTEGER,
         min: -2,

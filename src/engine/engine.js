@@ -16,9 +16,9 @@
  * rebuild only the busIn..filter section.
  */
 import { CHORD_DEFINITIONS } from '../dsl/chords.js';
-import { Voice } from './voice.js';
-import { createProcessor, roleOf } from './component-factory.js';
-import { resolveNumeric } from './resolve.js';
+import { Voice, playGroupOf } from './voice.js';
+import { createProcessor, refreshProcessor, roleOf } from './component-factory.js';
+import { resolveAttr, resolveNumeric } from './resolve.js';
 import { smoothSet } from './param.js';
 import { ComponentRole } from '../dsl/schemas.js';
 import { resolveChord, voiceChord, orderNotes, noteNameToMidi } from './voicing.js';
@@ -166,21 +166,16 @@ export class AudioEngine {
     if (structureChanged) {
       this._rebuildBus();
     } else {
-      // Values-only: refresh every bound processor param live. paramScale
-      // converts text units to param units (e.g. delay ms -> seconds)
+      // Values-only: refresh every bound processor param live
       for (const { name, processor } of this._busProcessors) {
         const component = this.store.getComponent(name);
-        if (!component) continue;
-        for (const [attrName, param] of Object.entries(processor.params)) {
-          const scale = processor.paramScale?.[attrName] ?? 1;
-          const raw = resolveNumeric(this.store, component.attributes[attrName], null, param.value / scale);
-          const target = raw * scale;
-          if (Math.abs(target - param.value) > 1e-6) {
-            smoothSet(this.audioContext, param, target);
-          }
-        }
+        if (component) refreshProcessor(this.audioContext, this.store, component, processor, null);
       }
     }
+
+    // Held notes follow the document too: a knob or strip bound to a
+    // variable moves vibrato depth, oscillator levels, note filters...
+    for (const voice of this.voices.values()) voice.refresh();
 
     const volume = resolveNumeric(this.store, this.store.getTriggerAttribute('master', 'volume'), null, 80);
     smoothSet(this.audioContext, this.masterGain.gain, Math.max(0, Math.min(1, volume / 100)));
@@ -212,16 +207,41 @@ export class AudioEngine {
     return 240 / tempo;
   }
 
-  _playSettings(keyScope) {
-    const get = (attr) => this.store.getTriggerAttribute('play', attr);
-    return {
-      mode: (keyScope && this.store.getTriggerAttribute(keyScope, 'mode')) || get('mode') || 'chord',
-      strum: Math.max(0, this._num('play', 'strum', 30, keyScope)) / 1000,
-      direction: get('direction') || 'up',
-      rate: Math.max(1 / 64, this._num('play', 'rate', 0.125, keyScope)),
-      octaves: Math.max(1, Math.min(4, Math.round(this._num('play', 'octaves', 1)))),
-      gate: Math.max(0.05, Math.min(1, this._num('play', 'gate', 80, keyScope) / 100)),
+  /**
+   * Settings for one play group. A named play (`play sparkle`) takes what
+   * it sets and falls back to the main `play` section for the rest. A held
+   * key or pad's `mode` overrides the main play only: oscillators given
+   * their own play keep it.
+   */
+  _playSettings(keyScope, group = '') {
+    const scope = group ? `play_${group}` : 'play';
+    const raw = (attr) => {
+      const own = this.store.getTriggerAttribute(scope, attr);
+      return own !== undefined && own !== null ? own : this.store.getTriggerAttribute('play', attr);
     };
+    const num = (attr, fallback) => resolveNumeric(this.store, raw(attr), keyScope, fallback);
+    const keyMode = !group && keyScope && this.store.getTriggerAttribute(keyScope, 'mode');
+    return {
+      mode: keyMode || raw('mode') || 'chord',
+      strum: Math.max(0, num('strum', 30)) / 1000,
+      direction: raw('direction') || 'up',
+      rate: Math.max(1 / 64, num('rate', 0.125)),
+      octaves: Math.max(1, Math.min(4, Math.round(num('octaves', 1)))),
+      gate: Math.max(0.05, Math.min(1, num('gate', 80) / 100)),
+    };
+  }
+
+  /** The play groups the chord oscillators fall into ('' = main play) */
+  _playGroups(noteName, keyScope) {
+    const { components } = this._componentsForNote(`note_${noteName}`, keyScope);
+    const groups = new Set();
+    for (const osc of Object.values(components.oscillators || {})) {
+      const plays = resolveAttr(this.store, osc.attributes.plays, keyScope || `note_${noteName}`).value || 'both';
+      if (plays === 'bass') continue;
+      groups.add(playGroupOf(this.store, osc, keyScope || `note_${noteName}`));
+    }
+    if (groups.size === 0) groups.add('');
+    return [...groups];
   }
 
   _bassSettings() {
@@ -322,20 +342,31 @@ export class AudioEngine {
     };
 
     // All chord voices use the played note's scope (note_c4 overrides apply)
-    const sound = (m, at, part = 'chord') => {
+    const sound = (m, at, part = 'chord', playGroup = '') => {
       const frequency = midiToFrequency(m);
       const voiceId = this.voiceOn(noteName, frequency, {
-        velocity, keyScope, when: at, part,
+        velocity, keyScope, when: at, part, playGroup,
         isSynthetic: ((m % 12) + 12) % 12 !== rootPc,
       });
       handle.voices.push({ voiceId, frequency, isRoot: m === midiNote });
       return voiceId;
     };
 
-    const play = this._playSettings(keyScope);
-    const canSchedule = !!this.transport;
+    // Each play group plays the same chord its own way: one oscillator can
+    // hold it while another arpeggiates it
+    for (const group of this._playGroups(noteName, keyScope)) {
+      this._playChord(handle, notes, t, this._playSettings(keyScope, group),
+        (m, at) => sound(m, at, 'chord', group));
+    }
 
-    if (play.mode === 'arp' && canSchedule && notes.length > 0) {
+    this._startBass(handle, midiNote, t, sound);
+
+    this.handles.set(handle.id, handle);
+    return handle;
+  }
+
+  _playChord(handle, notes, t, play, sound) {
+    if (play.mode === 'arp' && this.transport && notes.length > 0) {
       const sequence = orderNotes(notes, play.direction, play.octaves);
       const step = play.rate * this._barSeconds();
       this._repeat(handle, t, step, (i, at) => {
@@ -353,11 +384,6 @@ export class AudioEngine {
     } else {
       notes.forEach(m => sound(m, t));
     }
-
-    this._startBass(handle, midiNote, t, sound);
-
-    this.handles.set(handle.id, handle);
-    return handle;
   }
 
   _startBass(handle, midiNote, t, sound) {
@@ -418,7 +444,7 @@ export class AudioEngine {
   /**
    * Start a single voice (chord-agnostic). Returns its id.
    */
-  voiceOn(noteName, frequency, { velocity = 127, keyScope = null, when = 0, isSynthetic = false, part = 'chord' } = {}) {
+  voiceOn(noteName, frequency, { velocity = 127, keyScope = null, when = 0, isSynthetic = false, part = 'chord', playGroup = '' } = {}) {
     this._resumeIfNeeded();
     const t = this._time(when);
 
@@ -448,6 +474,7 @@ export class AudioEngine {
       scopedProcessors,
       isSynthetic,
       part,
+      playGroup,
       bendSource: this.bendSource,
       onEnded: (v) => this.voices.delete(v.id),
     });

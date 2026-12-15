@@ -65,6 +65,7 @@ function buildContent() {
     ['Cmd/Ctrl + ↑/↓', 'nudge the value under the cursor (Shift = ×10)'],
     ['/', 'command palette (empty line) · Cmd/Ctrl+P anywhere'],
     ['Cmd/Ctrl + K', 'focus the playing keyboard'],
+    ['Shift + Alt + F', 'format document: tidy indents and spacing'],
   ]);
 
   return root;

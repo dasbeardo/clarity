@@ -235,3 +235,36 @@ describe('Pad scopes', () => {
     expect(result.warnings || []).toEqual([]);
   });
 });
+
+describe('Named play sections', () => {
+  const doc = [
+    'oscillator hold',
+    '  wave sine',
+    'oscillator pluck',
+    '  wave triangle',
+    '  play sparkle',
+    '',
+    'play sparkle',
+    '  mode arp',
+    '  rate 1/16',
+  ];
+
+  it('parses a named play and an oscillator that follows it', () => {
+    const result = parse(doc);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    expect(store.getTriggerAttribute('play_sparkle', 'mode')).toBe('arp');
+    const pluck = store.getComponent('pluck');
+    const play = pluck.attributes.play;
+    expect(typeof play === 'object' ? play.value : play).toBe('sparkle');
+    // the oscillator's `play` line did not open a new section
+    expect(store.getTriggersByType('play')).toEqual(['play_sparkle']);
+  });
+
+  it('warns on the line of an oscillator naming a missing play', () => {
+    const result = parse(['oscillator pluck', '  play nowhere']);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0].line).toBe(2);
+    expect(result.warnings[0].message).toMatch(/play nowhere/);
+  });
+});
