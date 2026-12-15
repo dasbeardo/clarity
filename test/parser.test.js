@@ -220,3 +220,18 @@ describe('Parser sourceMap', () => {
     expect(sourceMap.nodeToLine({ kind: 'component', name: 'ghost' })).toBeNull();
   });
 });
+
+describe('Pad scopes', () => {
+  it('parses pad sections like key sections', () => {
+    const result = parse(['pad 3', '  chord minor7', '  mode strum']);
+    expect(result.success).toBe(true);
+    expect(store.getTriggersByType('pad')).toEqual(['pad_3']);
+    expect(store.getTriggerAttribute('pad_3', 'chord')).toBe('minor7');
+  });
+
+  it('accepts a bend range on master', () => {
+    const result = parse(['master', '  bend 7']);
+    expect(result.success).toBe(true);
+    expect(result.warnings || []).toEqual([]);
+  });
+});

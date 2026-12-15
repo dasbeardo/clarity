@@ -676,6 +676,16 @@ const TRIGGER_SCHEMAS = {
         ui: { control: 'select' },
         allowCustom: true
       },
+      bend: {
+        type: AttributeType.INTEGER,
+        min: 0,
+        max: 12,
+        step: 1,
+        default: 2,
+        unit: 'semitones',
+        description: 'Pitch bend range of a MIDI controller (strip or wheel)',
+        ui: { control: 'slider' }
+      },
       tempo: {
         type: AttributeType.NUMBER,
         min: 40,
@@ -880,6 +890,16 @@ const TRIGGER_SCHEMAS = {
   }
 };
 
+// A controller pad (MIDI channel 10, numbered from 1) acts like a held key:
+// hold it to pick a chord, play mode or pitch shift for the notes you play
+TRIGGER_SCHEMAS.pad = {
+  ...TRIGGER_SCHEMAS.key,
+  description: 'Pad-triggered scope (a MIDI controller pad, numbered from 1)',
+  attributes: Object.fromEntries(Object.entries(TRIGGER_SCHEMAS.key.attributes)
+    .map(([name, attr]) => [name, { ...attr }])),
+};
+TRIGGER_SCHEMAS.pad.attributes.chord.description = 'Chord played while this pad is held';
+
 /**
  * Helper functions for schema access
  */
@@ -984,6 +1004,7 @@ function initializeChordValues() {
   TRIGGER_SCHEMAS.master.attributes.chord.values = chordNames;
   TRIGGER_SCHEMAS.note.attributes.chord.values = chordNames;
   TRIGGER_SCHEMAS.key.attributes.chord.values = chordNames;
+  TRIGGER_SCHEMAS.pad.attributes.chord.values = chordNames;
 
 }
 

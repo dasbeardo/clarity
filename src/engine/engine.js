@@ -71,7 +71,29 @@ export class AudioEngine {
     }
     this._lastChord = null; // voiced MIDI notes of the last chord, for voice leading
 
+    // Pitch bend: one constant source (in cents) feeds every oscillator's
+    // detune, so a bend moves held voices and new ones alike
+    this.bendSource = null;
+    if (typeof audioContext.createConstantSource === 'function') {
+      this.bendSource = audioContext.createConstantSource();
+      this.bendSource.offset.value = 0;
+      this.bendSource.start();
+    }
+
     this._rebuildBus();
+  }
+
+  /**
+   * Pitch bend from a controller: amount -1..1, scaled by master `bend`
+   * (semitones). A short ramp keeps a fast strip from zippering.
+   */
+  setBend(amount) {
+    if (!this.bendSource) return;
+    const semitones = this._num('master', 'bend', 2);
+    const cents = Math.max(-1, Math.min(1, amount)) * semitones * 100;
+    const t = this.audioContext.currentTime;
+    this.bendSource.offset.cancelScheduledValues(t);
+    this.bendSource.offset.setTargetAtTime(cents, t, 0.005);
   }
 
   setTransport(transport) {
@@ -426,6 +448,7 @@ export class AudioEngine {
       scopedProcessors,
       isSynthetic,
       part,
+      bendSource: this.bendSource,
       onEnded: (v) => this.voices.delete(v.id),
     });
 

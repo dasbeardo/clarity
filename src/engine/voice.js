@@ -27,6 +27,7 @@ export class Voice {
     this.scopedProcessors = opts.scopedProcessors || []; // note/key-scope processors only
     this.isSynthetic = !!opts.isSynthetic;
     this.part = opts.part || 'chord'; // 'chord' | 'bass': which oscillators sound
+    this.bendSource = opts.bendSource || null; // controller pitch bend, in cents
     this.onEnded = opts.onEnded || (() => {});
 
     this.startTime = 0;
@@ -123,6 +124,10 @@ export class Voice {
     }
 
     osc.detune.value = totalDetune;
+    if (this.bendSource) {
+      this.bendSource.connect(osc.detune);
+      (this._bendTargets ||= []).push(osc.detune);
+    }
 
     if (pitch.modulation) this._modulate(osc.detune, pitch.modulation, 'cents', baseFreq, when);
     if (detune.modulation) this._modulate(osc.detune, detune.modulation, 'cents', baseFreq, when);
@@ -206,6 +211,10 @@ export class Voice {
   }
 
   _reap() {
+    for (const param of this._bendTargets || []) {
+      try { this.bendSource.disconnect(param); } catch (e) { /* already gone */ }
+    }
+    this._bendTargets = [];
     for (const node of this._nodes) {
       try { node.disconnect(); } catch (e) { /* already disconnected */ }
     }
