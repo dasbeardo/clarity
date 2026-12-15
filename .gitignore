@@ -18,3 +18,8 @@ dist/
 .env.*
 *.local
 *.pem
+
+# Internal operating files (Claude, planning): never commit
+BUILD_QUEUE.md
+CLAUDE.md
+.mcp.json
