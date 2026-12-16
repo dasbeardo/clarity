@@ -908,6 +908,21 @@ TRIGGER_SCHEMAS.pad = {
 };
 TRIGGER_SCHEMAS.pad.attributes.chord.description = 'Chord played while this pad is held';
 
+// Every section can set its colour (src/ui/section-colors.js): it marks the
+// section's heading, panel card and keys. Unset, one is picked for it.
+const SECTION_COLORS = ['yellow', 'blue', 'green', 'red', 'pink', 'orange'];
+for (const schema of [...Object.values(COMPONENT_SCHEMAS), ...Object.values(TRIGGER_SCHEMAS)]) {
+  schema.attributes = schema.attributes || {};
+  schema.attributes.color = {
+    type: AttributeType.ENUM,
+    values: SECTION_COLORS,
+    default: undefined, // no template line; New commands add the next free colour
+    description: 'Colour of this section in the editor, panel and keyboard (a palette name or any CSS colour)',
+    ui: { control: 'select' },
+    allowCustom: true,
+  };
+}
+
 /**
  * Helper functions for schema access
  */
@@ -1016,4 +1031,4 @@ function initializeChordValues() {
 
 }
 
-export { AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, initializeChordValues };
+export { AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, initializeChordValues, SECTION_COLORS };

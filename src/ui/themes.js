@@ -12,11 +12,21 @@
  */
 
 const STORAGE_KEY = 'clarity.theme';
-export const DEFAULT_THEME = 'riso-blue-pink';
+export const DEFAULT_THEME = 'spray';
+
+// Themes are mothballed for now: colour comes from the sections (each has
+// its own, see src/ui/section-colors.js), so the app wears one fixed look.
+// The theme code stays; set this to true to bring back choosing a theme.
+export const THEMES_ENABLED = false;
+
+// The fixed look: near-black ink on warm white, concrete grey as the
+// second ink, so the bright section colours are the only colour
+const SPRAY_THEME = { id: 'spray', name: 'Spray: black + concrete', paper: '#F3F1EC', ink: '#1C1C1C', spot: '#A8A196' };
 
 // paper = stock, ink = the dark/structural ink (all text), spot = the
 // second ink (fills, highlights, values). blend: how the spot overprints.
 export const RISO_THEMES = [
+  SPRAY_THEME,
   { id: 'riso-blue-pink',  name: 'Medium blue + fluorescent pink', paper: '#F4EFE2', ink: '#3255A4', spot: '#FF48B0' },
   { id: 'riso-sunflower',  name: 'Federal blue + sunflower',       paper: '#F6F3EC', ink: '#3D5588', spot: '#FFB511' },
   { id: 'riso-teal',       name: 'Teal + fluorescent orange',      paper: '#FFFFFF', ink: '#00838A', spot: '#FF7477' },
@@ -140,8 +150,8 @@ export function risoTokens({ paper, ink, spot }) {
     '--module-trigger': ink,
     '--module-variable': faint,
 
-    '--font-mono': "'Optic', ui-sans-serif, system-ui, sans-serif",
-    '--font-ui': "'Optic', ui-sans-serif, system-ui, sans-serif",
+    '--font-mono': "'Archivo Variable', ui-sans-serif, system-ui, sans-serif",
+    '--font-ui': "'Archivo Variable', ui-sans-serif, system-ui, sans-serif",
   };
 }
 
@@ -188,6 +198,7 @@ export function applyTheme(id, { persist = true } = {}) {
 
 /** Saved theme, unless ?theme= names one for this visit. */
 export function initTheme() {
+  if (!THEMES_ENABLED) return applyTheme(DEFAULT_THEME, { persist: false });
   const param = new URLSearchParams(location.search).get('theme');
   if (param && findTheme(param)) return applyTheme(param, { persist: false });
   let saved = null;
@@ -202,6 +213,7 @@ export function onThemeApplied(fn) {
 
 /** Palette commands: "Theme: <name>" for each theme. */
 export function themeCommands() {
+  if (!THEMES_ENABLED) return [];
   return ALL_THEMES.map(theme => ({
     name: `Theme: ${theme.name}`,
     description: theme.paper
