@@ -9,7 +9,7 @@ Built in 2026 by Nick Pyati.
 1. `npm install` (first time only), then `npm run dev`
 2. Open the printed local URL in a web browser
 3. Edit the text in the left pane to configure your synthesizer
-4. Use controls in the right pane or play with your keyboard
+4. Adjust the controls in the middle pane. Click the keyboard strip at the bottom or press Cmd/Ctrl + K in the editor to play.
 
 Your document autosaves to the browser and is restored on reload. Use the
 `/` command palette's "Reset to Seed Document" to start over.
@@ -31,9 +31,9 @@ oscillator main
   octave 0
   detune 0
   volume 50
-  attack time 100
-  sustain level 80
-  release time 500
+  attack 100
+  sustain 80
+  release 500
 ```
 
 **Parameters:**
@@ -41,19 +41,24 @@ oscillator main
 - `octave` - Octave offset: -2 to 2
 - `detune` - Fine pitch adjustment in cents: -100 to 100 (100 cents = 1 semitone)
 - `volume` - Volume level: 0 to 100
-- `attack time` - Attack time in milliseconds
-- `sustain level` - Sustain level: 0 to 100
-- `release time` - Release time in milliseconds
+- `attack` - Attack time in milliseconds
+- `sustain` - Sustain level: 0 to 100
+- `release` - Release time in milliseconds
 
 ### LFOs (Low Frequency Oscillators)
 
-Create modulation sources:
+To add vibrato, indent `modulation` under the oscillator’s `pitch` setting.
 
 ```
 lfo vibrato
   rate 5
   depth 20
   wave sine
+
+oscillator main
+  wave sine
+  pitch 0
+    modulation vibrato
 ```
 
 **Parameters:**
@@ -61,104 +66,93 @@ lfo vibrato
 - `depth` - Modulation depth in cents
 - `wave` - LFO waveform: sine, square, sawtooth, triangle
 
-**Apply to oscillators:**
-```
-oscillator main
-  wave sine
-  pitch vibrato
-```
-
 ### Named Envelopes
 
-Create named ADSR envelopes for filter modulation:
+Use a named ADSR envelope to bend the pitch at the start of each note.
 
 ```
 envelope sweep
-  attack time 50
-  decay time 200
-  sustain level 50
-  release time 300
+  attack 50
+  decay 200
+  sustain 0
+  release 300
+  depth 100
+
+oscillator main
+  wave triangle
+  pitch 0
+    modulation sweep
 ```
 
-**Parameters:**
-- `attack time` - Attack time in milliseconds
-- `decay time` - Decay time in milliseconds
-- `sustain level` - Sustain level: 0 to 100
-- `release time` - Release time in milliseconds
-
-**Apply to filter:**
-```
-filter
-  filter frequency 5000
-  frequency envelope sweep
-```
-
-This modulates the filter frequency using the envelope. Each time you play a note, the filter frequency will follow the envelope curve, creating dynamic filter sweeps. You can also use `resonance envelope` to modulate the filter's resonance (Q factor).
+With `depth 100`, the pitch rises a semitone over 50 ms and returns to the played note over 200 ms.
 
 ### Global Settings
 
-Global settings use section-based syntax with indented parameters.
+Set the volume, amplitude envelope and default chord on `master`.
 
-**Master Volume:**
 ```
+oscillator main
+  wave triangle
+
 master
   volume 80
-```
-
-**Envelope (ADSR - applies to all notes):**
-```
-envelope
-  attack time 100
-  decay time 100
-  sustain level 100
-  release time 500
+  attack 100
+  decay 100
+  sustain 70
+  release 500
+  chord major
 ```
 
 - **Attack**: Time (ms) to reach peak amplitude from 0
 - **Decay**: Time (ms) to decay from peak to sustain level
 - **Sustain**: Level (0-100%) to hold while note is pressed
 - **Release**: Time (ms) to fade to 0 after note is released
+- **Chord** - Try `none`, `minor`, `sus2`, `sus4`, `major7`, `minor7`, `dominant7`, `diminished` or `augmented`.
 
 **Filter (Low-Pass):**
 ```
-filter
-  filter frequency 20000
-  filter resonance 1
+oscillator main
+  wave sawtooth
+
+lowpass tone
+  frequency 2400
+  resonance 1
+
+master
+  filter tone
 ```
 
-- **filter frequency** - Cutoff frequency in Hz: 20 to 20000 (20000 = fully open)
-- **filter resonance** - Resonance (Q factor): 0.0001 to 20 (1 = flat response, higher = more resonance)
-
-**Compressor:**
-```
-compressor
-  threshold -20
-  ratio 12
-  knee 30
-  attack 0.003
-  release 0.25
-```
-
-**Global Settings (chord and detune):**
-```
-global
-  chord major
-  detune 0
-```
-
-- **chord** - Available chords: none, major, minor, sus2, sus4, maj7, min7, dom7, dim, aug
-- **detune** - Global tuning offset in cents: -100 to 100 (affects all oscillators)
+- `frequency` - Cutoff frequency in Hz, from 20 to 20000
+- `resonance` - Q factor from 0.0001 to 20. Higher values give more resonance.
 
 ### Note-Specific Configuration
 
 Apply settings to specific notes or note classes:
 
 ```
-note c4
-  pitch vibrato
+oscillator main
 
-note c d e
+note c4
+  chord minor
+
+note c
   chord major
+```
+
+Use `note c` for every C and `note c4` to override the chord on middle C.
+
+A compressor inside `note c4` acts only on middle C. Its attack and release times are in seconds.
+
+```
+oscillator main
+
+note c4
+  compressor gentle
+    threshold -20
+    ratio 12
+    knee 30
+    attack 0.003
+    release 0.25
 ```
 
 ### Key Definitions
@@ -166,16 +160,22 @@ note c d e
 Define special keys that apply modulation when held:
 
 ```
+oscillator main
+
+lfo vibrato
+  rate 5
+  depth 20
+
 key f
-  pitch vibrato
+  pitch 0
+    modulation vibrato
 ```
 
-When you press and hold the F key (highlighted in orange), it applies the vibrato LFO to any notes you play. Release F to remove the modulation.
+Hold F before playing a note to add vibrato. Release F to play new notes without it.
 
 **Behavior:**
 - Keys with definitions don't play notes themselves
 - They act as real-time modulation controls
-- Apply/remove LFOs to ongoing notes dynamically
 - Multiple keys can be defined with different LFOs
 
 ### Chord Keys
@@ -183,11 +183,14 @@ When you press and hold the F key (highlighted in orange), it applies the vibrat
 A key with a `chord` is a chord key: hold it with one hand and play roots with the other. The most recently pressed chord key wins, and changing chord keys while holding a root re-voices the held notes straight away. The on-screen keyboard shows each chord key's chord under its letter.
 
 ```
+oscillator main
+
 key 1
   chord major
 key 2
   chord minor7
 key w
+  chord major
   mode strum
 ```
 
@@ -207,25 +210,36 @@ Custom numeric chords (`chord 0 4 7 11`) are played exactly as written: no voici
 ### Play (strum and arpeggio)
 
 ```
+oscillator main
+
+master
+  chord minor7
+
 play
-  mode arp          # chord | strum | arp
-  strum 30          # ms between strummed tones
-  direction up      # up | down | updown | random
-  rate 1/16         # arp step, as a fraction of a bar
-  octaves 2         # octaves the arp climbs through
-  gate 80           # arp note length, % of the step
+  mode arp
+  strum 30
+  direction up
+  rate 1/16
+  octaves 2
+  gate 80
 ```
+
+Change `mode arp` to `mode strum` for a 30 ms delay between tones. For arpeggios, `rate` sets the step as a fraction of a bar and `gate` sets the percentage of each step that sounds.
 
 ### Bass
 
 An automatic bass line that follows the root you play:
 
 ```
+oscillator main
+
 bass
-  mode root         # off | root | fifth (alternates root and fifth)
-  octave -1         # octaves below the played root
-  rhythm 1/4        # 0 holds the note; otherwise a fraction of a bar
+  mode root
+  octave -1
+  rhythm 1/4
 ```
+
+Try `mode fifth` to alternate the root and fifth, or `mode off` to disable the bass. Set `rhythm` to a fraction of a bar for repeated notes or `0` for held notes.
 
 Choose which oscillators sound where with `plays` on an oscillator: `chord`, `bass`, or `both` (the default).
 
@@ -234,12 +248,16 @@ Choose which oscillators sound where with `plays` on an oscillator: `chord`, `ba
 Create reusable values:
 
 ```
-variable attack 150
-variable release 800
+variable rise = 150
+variable tail = 800
 
 oscillator main
-  attack time attack
-  release time release
+  attack rise
+  release tail
+
+master
+  attack rise
+  release tail
 ```
 
 ## Playing Notes
@@ -250,12 +268,12 @@ Click the virtual keyboard panel and use your computer keyboard:
 
 **Bottom row (Z-/):** C3 to A3 (chromatic)
 **Home row (A-;):** A#3 to G4 (chromatic)
-**Top row (Q-P):** G#4 to E5 (chromatic)
+**Top row (Q-P):** G#4 to F5 (chromatic)
 **Number row (1-0):** F#5 to D#6 (chromatic)
 
 ### MIDI Support
 
-Connect a MIDI controller and it will work automatically.
+Connect a controller and allow MIDI access in a browser that supports Web MIDI.
 
 ## Features
 
@@ -263,28 +281,26 @@ Connect a MIDI controller and it will work automatically.
 Play multiple notes simultaneously with independent envelopes.
 
 ### Dynamic UI Generation
-The right pane updates in real-time as you edit the text.
+The middle pane updates in real-time as you edit the text.
 
 ### Syntax Highlighting
 Keywords, values, and parameters are color-coded for easy reading.
 
 ### Command Palette
-Press `/` in the text editor to open the command palette for quick actions.
+Press `/` at the start of a line or Cmd/Ctrl + P anywhere in the editor to open the command palette.
 
 **Available Commands:**
 - **New Oscillator** - Create a new oscillator with default settings
-- **New LFO** - Create a new LFO with default settings
-- **New Named Envelope** - Create a named envelope for filter modulation
+- **New Lfo** - Create a new LFO with default settings
+- **New Envelope** - Create a named envelope for modulation
 - **New Key** - Create a key definition for dynamic modulation
 - **New Note** - Create a note-specific configuration
 - **New Variable** - Create a reusable variable
-- **New Master** - Create a master volume section
-- **New Envelope** - Create a global envelope section
-- **New Filter** - Create a low-pass filter section
+- **New Master** - Set volume, envelope, chord and tempo
+- **New Lowpass** - Create a low-pass filter
 - **New Compressor** - Create a compressor section
-- **New Global** - Create a global settings section (chord and detune)
 - **New Play** / **New Bass** - Add a play or bass section
-- **Open Starter: ...** - Open one of the starter instruments (Chord Pad, Strummed Keys, Arp Pluck, Bass and Chords, Plain Lead, Drift)
+- **Open Starter: ...** - Open one of the starter instruments (MIDI Controller, Chord Pad, Strummed Keys, Arp Pluck, Bass and Chords, Plain Lead, Drift)
 - **Save Instrument** / **Save Instrument As…** - Save this document to your instrument library (Cmd/Ctrl + S)
 - **Open Instrument: ...** - Switch to a saved instrument; the current one is saved first
 - **Delete Instrument: ...** - Remove a saved instrument
@@ -323,10 +339,14 @@ lfo vibrato
 
 oscillator main
   wave sine
-  pitch vibrato
+  pitch 0
+    modulation vibrato
   volume 50
-  attack time 800
-  release time 1200
+  attack 800
+  release 1200
+
+master
+  release 1200
 ```
 
 ### Detuned Saw Stack
@@ -357,14 +377,15 @@ lfo vibrato
   wave sine
 
 key f
-  pitch vibrato
+  pitch 0
+    modulation vibrato
 
 oscillator main
   wave sine
   volume 50
 ```
 
-Now hold F while playing other keys to add vibrato in real-time!
+Hold F before playing a note to add vibrato. Release F and play the note again to hear it without vibrato.
 
 ## Tips
 
