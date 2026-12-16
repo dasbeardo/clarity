@@ -10,6 +10,7 @@
  * era; positioning is via view.coordsAtPos.
  */
 import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS } from '../dsl/schemas.js';
+import { nextColor } from '../ui/section-colors.js';
 import { instanceStore } from '../dsl/instance-store.js';
 import { variable_names } from '../dsl/name-pool.js';
 
@@ -26,8 +27,13 @@ function pickUnusedName() {
   return available[Math.floor(Math.random() * available.length)];
 }
 
+// The document's current section colours (set by the app), so a new
+// section is written with the next free colour already pinned
+let getSectionColors = () => new Map();
+export function setSectionColorSource(fn) { getSectionColors = fn; }
+
 function templateLines(header, attributes) {
-  const lines = [header];
+  const lines = [header, `  color ${nextColor(getSectionColors())}`];
   for (const [attrName, schema] of Object.entries(attributes || {})) {
     if (schema.default !== undefined && schema.default !== null) {
       lines.push(`  ${attrName} ${schema.default}`);

@@ -288,9 +288,9 @@ Press `/` in the text editor to open the command palette for quick actions.
 - **Save Instrument** / **Save Instrument As…** - Save this document to your instrument library (Cmd/Ctrl + S)
 - **Open Instrument: ...** - Switch to a saved instrument; the current one is saved first
 - **Delete Instrument: ...** - Remove a saved instrument
-- **Toggle Top Bar** - Show or hide the bar with the wordmark and links (share, starters, themes, help, claude); hiding it brings back the pane headers
+- **Toggle Top Bar** - Show or hide the bar with the wordmark and links (share, starters, help, claude); hiding it brings back the pane headers
 - **Toggle Ruled Panes** - Switch between one open sheet and three panes divided by rules
-- **Theme: ...** - Pick a colour theme: thirteen two-ink risograph pairs set in Optic, or the classic dark and light. Remembered per browser; `?theme=<id>` overrides it for one visit (ids in `src/ui/themes.js`)
+- **Format Document** - Tidy indentation, spacing and blank lines (Shift + Alt + F)
 - **Increase/Decrease Text Size** - Adjust editor text size
 - **Increase/Decrease Line Spacing** - Adjust line spacing
 
@@ -374,6 +374,24 @@ Now hold F while playing other keys to add vibrato in real-time!
 4. **Experiment with LFOs:** Try different rates and depths for various effects
 5. **Use Key Definitions:** Create expressive performance controls
 6. **Save Your Work:** Copy the text to save your instrument configurations
+
+## Section colours
+
+Every section has a colour that follows it around: the underline on its heading in the editor, its card in the panel, and the keys it defines on the keyboard strip. Set one with a `color` line:
+
+```
+oscillator lead
+  color pink
+```
+
+The palette is `yellow`, `blue`, `green`, `red`, `pink` and `orange`; any CSS colour works too. Sections without a `color` line are coloured automatically, taking whichever palette colour is used least, and the palette's **New ...** commands write the next free colour for you. (Colour themes are put away for now; the theme code is still in `src/ui/themes.js`, behind `THEMES_ENABLED`.)
+
+## Credits
+
+- Interface type: [Archivo](https://github.com/Omnibus-Type/Archivo) by Omnibus-Type, under the SIL Open Font License 1.1.
+- Section names: [Fredoka](https://github.com/hafontia/Fredoka-One) by the Fredoka Project Authors, under the SIL Open Font License 1.1.
+- Code type: [JetBrains Mono](https://www.jetbrains.com/lp/mono/) by JetBrains, under the SIL Open Font License 1.1.
+- All three fonts are served from npm through [Fontsource](https://fontsource.org).
 
 ## Browser Compatibility
 

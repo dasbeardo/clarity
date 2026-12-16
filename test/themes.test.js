@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { RISO_THEMES, ALL_THEMES, risoTokens, contrast, themeCommands } from '../src/ui/themes.js';
+import { RISO_THEMES, ALL_THEMES, risoTokens, contrast, themeCommands, THEMES_ENABLED } from '../src/ui/themes.js';
 
 describe('riso themes', () => {
   it('have unique ids', () => {
@@ -17,9 +17,9 @@ describe('riso themes', () => {
     });
   }
 
-  it('offer one palette command per theme', () => {
+  it('offer one palette command per theme (none while themes are put away)', () => {
     const cmds = themeCommands();
-    expect(cmds).toHaveLength(ALL_THEMES.length);
+    expect(cmds).toHaveLength(THEMES_ENABLED ? ALL_THEMES.length : 0);
     expect(cmds.every(c => c.name.startsWith('Theme: ') && typeof c.run === 'function')).toBe(true);
   });
 });
