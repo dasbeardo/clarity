@@ -90,7 +90,11 @@ function fakeParam(value = 0) {
   };
 }
 function fakeNode(extra = {}) {
-  return { connect() {}, disconnect() {}, ...extra };
+  return {
+    connect(target) { this.target = target; },
+    disconnect() { this.target = null; },
+    ...extra,
+  };
 }
 function fakeContext() {
   return {
@@ -154,6 +158,24 @@ describe('Engine: chord keys, voicing, play modes, bass', () => {
     expect(store.getTriggerAttribute('bass', 'mode')).toBe('root');
     expect(store.getTriggerAttribute('key_q', 'chord')).toBe('minor7');
     expect(store.components.triggers.play.type).toBe('play');
+  });
+
+  it('keeps a held note connected while inserting and bypassing a master filter', () => {
+    const { engine, store } = engineFor('oscillator lead\n  wave sine\nlowpass tone\n  frequency 900');
+    const filter = fakeNode({ frequency: fakeParam(), Q: fakeParam() });
+    engine.audioContext.createBiquadFilter = () => filter;
+    const handle = engine.noteOn(60);
+    const { voiceGain } = engine.voices.get(handle.voices[0].voiceId);
+
+    store.setTriggerAttribute('master', 'filter', { type: 'component_ref', value: 'tone' });
+    expect(engine.applySnapshot()).toBe(true);
+    expect(voiceGain.target.target).toBe(filter);
+    expect(filter.target).toBe(engine.masterGain);
+
+    store.setTriggerAttribute('master', 'filter', null);
+    expect(engine.applySnapshot()).toBe(true);
+    expect(voiceGain.target.target).toBe(engine.masterGain);
+    handle.off();
   });
 
   it('a held chord key overrides the master chord', () => {

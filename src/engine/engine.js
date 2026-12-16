@@ -130,7 +130,8 @@ export class AudioEngine {
     this._busProcessors = [];
 
     const refs = this._masterRefs();
-    this.busIn = this.audioContext.createGain();
+    // Keep sounding voices attached when a master processor changes.
+    this.busIn ??= this.audioContext.createGain();
 
     // busIn -> [compressor] -> [filter] -> [effect] -> masterGain
     let tail = this.busIn;
