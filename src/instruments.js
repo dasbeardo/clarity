@@ -1,10 +1,11 @@
 /**
- * Saved instruments: named documents in localStorage, for fast save and
- * switch. The working document still autosaves separately (clarity.doc);
- * this is the user's library of named instruments.
+ * Named instruments always live in localStorage. A shared link keeps its
+ * draft and active name together in sessionStorage so neither can leak
+ * into the original tab, even when the player switches instruments.
  */
-const LIBRARY_KEY = 'clarity.instruments';
+export const LIBRARY_KEY = 'clarity.instruments';
 const CURRENT_KEY = 'clarity.currentInstrument';
+const DOC_KEY = 'clarity.doc';
 
 function read(storage) {
   try {
@@ -25,18 +26,19 @@ function write(storage, library) {
   }
 }
 
-export function createLibrary(storage = globalThis.localStorage) {
+export function createLibrary(storage = globalThis.localStorage, draftStorage = storage) {
   return {
     names() {
       return Object.keys(read(storage)).sort((a, b) => a.localeCompare(b));
     },
     get(name) {
-      return read(storage)[name] ?? null;
-    },
-    save(name, doc) {
       const library = read(storage);
-      library[name] = doc;
-      return write(storage, library);
+      return Object.hasOwn(library, name) ? library[name] : null;
+    },
+    save(name, doc, { asCopy = false } = {}) {
+      const library = read(storage);
+      if (asCopy && Object.hasOwn(library, name)) return false;
+      return write(storage, { ...library, [name]: doc });
     },
     remove(name) {
       const library = read(storage);
@@ -46,18 +48,45 @@ export function createLibrary(storage = globalThis.localStorage) {
     },
     current() {
       try {
-        return storage.getItem(CURRENT_KEY) || null;
+        return draftStorage.getItem(CURRENT_KEY) || null;
       } catch (e) {
         return null;
       }
     },
     setCurrent(name) {
       try {
-        if (name) storage.setItem(CURRENT_KEY, name);
-        else storage.removeItem(CURRENT_KEY);
+        if (name) draftStorage.setItem(CURRENT_KEY, name);
+        else draftStorage.removeItem(CURRENT_KEY);
       } catch (e) {
         // Storage denied: switching still works for this session
       }
+    },
+    loadDraft() {
+      try {
+        const saved = JSON.parse(draftStorage.getItem(DOC_KEY));
+        return typeof saved?.text === 'string' ? saved.text : null;
+      } catch {
+        return null;
+      }
+    },
+    autosave(text) {
+      try {
+        draftStorage.setItem(DOC_KEY, JSON.stringify({ version: 1, text, savedAt: Date.now() }));
+      } catch {
+        // Storage full or denied. Keep playing without persistence.
+      }
+    },
+    openShared(text) {
+      // New tabs can inherit a copy of the opener's sessionStorage.
+      this.setCurrent(null);
+      this.autosave(text);
+    },
+    switchTo(name, text, outgoing) {
+      const current = this.current();
+      if (current && this.get(current) !== null && !this.save(current, outgoing)) return false;
+      this.setCurrent(name);
+      this.autosave(text);
+      return true;
     },
   };
 }

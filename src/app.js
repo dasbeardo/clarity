@@ -16,7 +16,7 @@ import { waveformVisualizer, initializeVisualizer } from './ui/visualizer.js';
 import { audioEngine, initializeAudioEngine } from './engine/engine.js';
 import { Transport } from './engine/transport.js';
 import { PRESETS } from './presets.js';
-import { createLibrary } from './instruments.js';
+import { createLibrary, LIBRARY_KEY } from './instruments.js';
 import { createEditor, uiEditAnnotation } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
 import { buildCommands, setupPalette, openPalette, setSectionColorSource } from './editor/palette.js';
@@ -67,34 +67,6 @@ function initializeNewArchitecture() {
 // DOCUMENT PERSISTENCE
 // ============================================================================
 
-const DOC_STORAGE_KEY = 'clarity.doc';
-
-// Autosave is best-effort; the text itself is the source of truth, so a
-// restored document with errors is shown with inline markers, never discarded
-function autosaveDocument(text) {
-  try {
-    localStorage.setItem(DOC_STORAGE_KEY, JSON.stringify({
-      version: 1,
-      text,
-      savedAt: Date.now(),
-    }));
-  } catch (e) {
-    // Storage full or denied — keep playing without persistence
-  }
-}
-
-function loadSavedDocument() {
-  try {
-    const raw = localStorage.getItem(DOC_STORAGE_KEY);
-    if (!raw) return null;
-    const saved = JSON.parse(raw);
-    return typeof saved.text === 'string' ? saved.text : null;
-  } catch (e) {
-    console.warn('Saved document unreadable, starting from seed:', e);
-    return null;
-  }
-}
-
 // Shared instruments travel in the URL fragment (#doc=base64) — no backend
 function encodeDocForShare(text) {
   return btoa(unescape(encodeURIComponent(text)));
@@ -109,6 +81,28 @@ function decodeSharedDocument() {
     console.warn('Share link unreadable:', e);
     return null;
   }
+}
+
+const shared = decodeSharedDocument();
+const isSharedTab = shared !== null || history.state?.clarityTabDraft === true;
+const library = createLibrary(localStorage, isSharedTab ? sessionStorage : localStorage);
+
+// Keep the original link copyable until an edit, save or switch. After
+// that, reload should restore this tab's latest draft instead of the link.
+function detachShareLink() {
+  if (!isSharedTab || !location.hash.startsWith('#doc=')) return;
+  history.replaceState({ ...history.state, clarityTabDraft: true }, '', location.pathname + location.search);
+}
+
+function returnToDraft() {
+  const name = library.current();
+  const original = name ? library.get(name) : shared;
+  if (getDocumentText() !== original &&
+      !window.confirm('Return to your draft and discard unsaved changes in this tab?')) return;
+  const state = { ...history.state };
+  delete state.clarityTabDraft;
+  history.replaceState(state, '', location.pathname + location.search);
+  location.reload();
 }
 
 async function copyShareLink() {
@@ -215,7 +209,7 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
 function syncStoreFromText() {
   if (!parser) return;
   const text = getDocumentText();
-  autosaveDocument(text);
+  library.autosave(text);
   applyParseResult(parser.parse(text), { rebuildUI: false });
 }
 
@@ -223,7 +217,7 @@ function syncStoreFromText() {
 function syncUIFromText() {
   if (!parser || !uiGenerator) return;
   const text = getDocumentText();
-  autosaveDocument(text);
+  library.autosave(text);
   applyParseResult(parser.parse(text), { rebuildUI: true });
 }
 
@@ -770,6 +764,7 @@ document.addEventListener('blur', (e) => {
 let cursorSyncTimer = null;
 
 function onDocChanged(update) {
+  detachShareLink();
   const fromPanel = update.transactions.some(tr => tr.annotation(uiEditAnnotation));
   if (fromPanel) {
     // Value edit from a panel control: update store + audio immediately,
@@ -845,12 +840,16 @@ function stopRecording() {
 // Instrument: <name>" switches. Switching away saves the current named
 // instrument first, so flipping between instruments never loses edits.
 
-const library = createLibrary();
 let paletteCommands = null; // the palette's live list; instrument entries are refreshed in place
 
 function showInstrumentName() {
   const name = library.current();
-  document.title = name ? `${name} · Clarity` : 'Clarity';
+  const label = name || (isSharedTab ? 'Shared instrument' : '');
+  document.title = label ? `${label} · Clarity` : 'Clarity';
+  if (isSharedTab) {
+    document.getElementById('shared-name').textContent = name || 'shared instrument';
+    document.getElementById('shared-save').textContent = name ? 'save changes' : 'save a copy';
+  }
 }
 
 function replaceDocument(view, text) {
@@ -860,24 +859,33 @@ function replaceDocument(view, text) {
 
 function saveInstrument(view, { askName = false } = {}) {
   let name = library.current();
+  const asCopy = isSharedTab && (askName || !name);
   if (askName || !name) {
-    name = window.prompt('Save instrument as:', name || '');
+    name = window.prompt(asCopy ? 'Save a copy as:' : 'Save instrument as:', name || '');
     if (!name || !name.trim()) return true;
     name = name.trim();
   }
-  library.save(name, view.state.doc.toString());
+  const text = view.state.doc.toString();
+  if (!library.save(name, text, { asCopy })) {
+    window.alert(asCopy && library.get(name) !== null
+      ? 'An instrument with that name already exists. Choose a different name for your copy.'
+      : 'Could not save the instrument. Check browser storage and try again.');
+    return true;
+  }
+  detachShareLink();
   library.setCurrent(name);
+  library.autosave(text);
   showInstrumentName();
   refreshInstrumentCommands();
   return true;
 }
 
 function switchTo(view, name, text) {
-  const current = library.current();
-  if (current && library.get(current) !== null) {
-    library.save(current, view.state.doc.toString());
+  if (!library.switchTo(name, text, view.state.doc.toString())) {
+    window.alert('Could not save the current instrument. Check browser storage and try again.');
+    return;
   }
-  library.setCurrent(name);
+  detachShareLink();
   replaceDocument(view, text);
   showInstrumentName();
 }
@@ -992,14 +1000,7 @@ function createAppEditor(initialDoc) {
     {
       name: 'Reset to Seed Document',
       description: 'Discard the saved document and restore the built-in example',
-      run: (view) => {
-        try {
-          localStorage.removeItem(DOC_STORAGE_KEY);
-        } catch (e) {
-          // Storage denied — still rebuild from seed
-        }
-        switchTo(view, null, SEED_DOCUMENT);
-      },
+      run: (view) => switchTo(view, null, SEED_DOCUMENT),
     },
     {
       name: 'Format Document',
@@ -1101,11 +1102,26 @@ document.addEventListener('DOMContentLoaded', () => {
     // Visualizer connects to the engine's persistent master gain
     initializeVisualizer();
 
-    // A share link beats the saved document, which beats the seed
-    const shared = decodeSharedDocument();
-    const saved = loadSavedDocument();
-    createAppEditor(shared !== null ? shared : (saved !== null ? saved : SEED_DOCUMENT));
+    if (shared !== null) library.openShared(shared);
+    if (isSharedTab) {
+      document.getElementById('shared-draft').hidden = false;
+      document.getElementById('shared-save').addEventListener('click', () => saveInstrument(editorView));
+      document.getElementById('shared-return').addEventListener('click', returnToDraft);
+    }
+    createAppEditor(shared ?? library.loadDraft() ?? SEED_DOCUMENT);
     window.clarityEditor = editorView; // debug/e2e handle
+    // A copy saved from a shared link should appear in the original tab.
+    window.addEventListener('storage', (event) => {
+      if (event.key === LIBRARY_KEY) refreshInstrumentCommands();
+    });
+    window.addEventListener('pagehide', () => {
+      if (syncTimer) library.autosave(getDocumentText());
+    });
+    // Pasting a second share link into the address bar may change only
+    // the fragment. Start with the same isolated state as a new visit.
+    window.addEventListener('hashchange', () => {
+      if (decodeSharedDocument() !== null) location.reload();
+    });
 
     // First parse + panel + audio configuration
     syncUIFromText();

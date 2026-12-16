@@ -61,8 +61,10 @@ function content() {
     </div>
 
     <h3>keeping & sharing</h3>
-    <p>Your document saves in this browser automatically. From the palette: <em>Copy Share Link</em> puts the whole
-    instrument in a URL, <em>Start Recording</em> captures the output as audio, and <em>Reset to Seed Document</em>
+    <p>Your document saves in this browser automatically. <em>Copy Share Link</em> puts the whole instrument
+    in a URL. Shared links open in a separate draft that lasts for the life of the tab. Use <em>save a copy</em>
+    to keep it in your library, or <em>return to my draft</em> to resume your previous instrument.</p>
+    <p>In the palette, <em>Start Recording</em> captures the output as audio and <em>Reset to Seed Document</em>
     brings back the example.</p>
 
     <h3>colours</h3>
