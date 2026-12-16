@@ -6,7 +6,9 @@ import {
 } from '../src/dsl/schemas.js';
 import { InstanceStore } from '../src/dsl/instance-store.js';
 import { Parser } from '../src/dsl/parser.js';
-import { AudioEngine } from '../src/engine/engine.js';
+import { AudioEngine, midiToFrequency } from '../src/engine/engine.js';
+import { Transport } from '../src/engine/transport.js';
+import { PRESETS } from '../src/presets.js';
 
 initializeChordValues();
 
@@ -99,7 +101,7 @@ function fakeContext() {
     createGain: () => fakeNode({ gain: fakeParam(1) }),
     createOscillator: () => fakeNode({
       type: 'sine', frequency: fakeParam(440), detune: fakeParam(0),
-      start() {}, stop() {}, onended: null,
+      start() {}, stop(at) { this.stopTime = at; }, onended: null,
     }),
   };
 }
@@ -179,6 +181,49 @@ describe('Engine: chord keys, voicing, play modes, bass', () => {
     expect(scheduled.length).toBe(0);
   });
 
+  it.each([
+    ['Bass and Chords', PRESETS.find(p => p.name === 'Bass and Chords').doc, 3],
+    ['an arpeggio over a sustained bass', doc, 1],
+    ['a sustained chord and a named arpeggio', [
+      'oscillator pad',
+      '  wave sine',
+      'oscillator pluck',
+      '  play sparkle',
+      'master',
+      '  chord major',
+      'play sparkle',
+      '  mode arp',
+    ].join('\n'), 3],
+  ])('releases every voice after a long hold with %s', (_, text, heldCount) => {
+    scheduled.length = 0;
+    const { engine, result } = engineFor(text);
+    expect(result.errors).toEqual([]);
+    engine.setTransport(fakeTransport);
+    const handle = engine.noteOn(60);
+    const held = [...engine.voices.values()].filter(v => v.endTime === undefined);
+    expect(held).toHaveLength(heldCount);
+
+    // Deliver the oscillator end events the fake audio graph lacks.
+    function advanceTo(when) {
+      engine.audioContext.currentTime = when;
+      for (const voice of engine.voices.values()) {
+        if (voice.endTime <= when) voice.oscillators[0].osc.onended();
+      }
+    }
+
+    for (let i = 0; i < 20; i++) {
+      const event = scheduled.shift();
+      advanceTo(event.when);
+      event.fn(event.when);
+    }
+    for (const voice of held) expect(voice.endTime).toBeUndefined();
+    expect(handle.voices.map(v => v.voiceId)).toEqual([...engine.voices.keys()]);
+    handle.off();
+    expect(scheduled).toHaveLength(0);
+    advanceTo(engine.audioContext.currentTime + 2);
+    expect(engine.voices.size).toBe(0);
+  });
+
   it('bass-only oscillators sound only in the bass part', () => {
     const { engine } = engineFor(doc);
     engine.setTransport(fakeTransport);
@@ -196,6 +241,133 @@ describe('Engine: chord keys, voicing, play modes, bass', () => {
     const starts = [...engine.voices.values()].filter(v => v.part === 'chord').map(v => v.startTime);
     expect(starts.length).toBe(3);
     expect(starts[1] - starts[0]).toBeCloseTo(0.03);
+  });
+});
+
+describe('Playback on the audio clock', () => {
+  const arp = 'play\n  mode arp\n  rate 1/8\n  gate 50';
+
+  function player(play = arp) {
+    const { engine, result } = engineFor([
+      'master', '  tempo 120', '  chord major', 'oscillator lead', '  wave sine', play,
+    ].join('\n'));
+    expect(result.errors).toEqual([]);
+    const clock = engine.audioContext;
+    const transport = new Transport(clock);
+    engine.setTransport(transport);
+    const tick = time => { clock.currentTime = time; transport._tick(); };
+    const voices = () => [...engine.voices.values()];
+    return { engine, transport, tick, voices };
+  }
+
+  it('plays all steps before a pre-booked release and none on its boundary', () => {
+    const { engine, transport, tick, voices } = player();
+    const handle = engine.noteOn(60, { when: 1 });
+    handle.off({ when: 2 });
+    expect(engine.heldChordLabels()).toEqual([]);
+    [1.17, 1.42, 1.67, 1.92, 2].forEach(tick);
+    expect(voices().map(v => v.startTime)).toEqual([1, 1.25, 1.5, 1.75]);
+    expect(voices().map(v => v.releaseAt)).toEqual([1.125, 1.375, 1.625, 1.875]);
+    expect(transport.queue).toEqual([]);
+    expect(engine.heldChordLabels()).toEqual([]);
+    for (const v of voices()) v.oscillators[0].osc.onended();
+    expect(engine.handles.size).toBe(0);
+  });
+
+  it('shortens the last gate of both a repeating chord and bass', () => {
+    const { engine, transport, tick, voices } = player(arp + '\nbass\n  mode fifth\n  rhythm 1/8');
+    const handle = engine.noteOn(60);
+    handle.off({ when: 0.31 });
+    handle.off({ when: 1 });
+    tick(0.17);
+    expect(voices().map(v => v.releaseAt)).toEqual([0.125, 0.225, 0.31, 0.31]);
+    expect(transport.queue).toEqual([]);
+    tick(0.28);
+    handle.off();
+    expect(voices().map(v => v.releaseAt)).toEqual([0.125, 0.225, 0.28, 0.28]);
+  });
+
+  it('cancels an attack already handed to Web Audio when Stop is pressed', () => {
+    const { engine, transport, tick, voices } = player();
+    engine.noteOn(60);
+    tick(0.17);
+    const [first, queued] = voices();
+    expect(queued.startTime).toBe(0.25);
+    engine.allOff();
+    expect(first.releaseAt).toBe(0.125);
+    expect(queued.oscillators[0].osc.stopTime).toBeLessThanOrEqual(queued.startTime);
+    expect(transport.queue).toEqual([]);
+    expect(engine.handles.size).toBe(0);
+    tick(0.26);
+    expect(engine.activeVoiceInfo()).toEqual([]);
+  });
+
+  it('lets a live G outlast a scheduled G, even after its end was set', () => {
+    const { engine, tick, voices } = player('play\n  mode strum\n  strum 100');
+    const loop = engine.noteOn(55);
+    loop.off({ when: 1 });
+    tick(0.05);
+    const live = engine.noteOn(55);
+    loop.off();
+    const [root, third, fifth] = voices();
+    expect(root.releaseAt).toBe(0.05);
+    for (const v of [third, fifth]) {
+      expect(v.oscillators[0].osc.stopTime).toBeLessThanOrEqual(v.startTime);
+    }
+    tick(0.3);
+    expect(engine.activeVoiceInfo().map(v => v.frequency)).toEqual([55, 59, 62].map(midiToFrequency));
+    live.off();
+    expect(engine.activeVoiceInfo()).toEqual([]);
+  });
+
+  it('skips overdue attacks, delivers releases and resumes both patterns in phase', () => {
+    const { engine, transport, tick, voices } = player(arp + '\nbass\n  mode fifth\n  rhythm 1/8');
+    engine.noteOn(60);
+    const other = engine.noteOn(62);
+    transport.schedule(1, when => other.off({ when }));
+    tick(2.02);
+    expect(voices()).toHaveLength(4);
+    expect(transport.queue.map(e => e.when)).toEqual([2.25, 2.25]);
+    tick(2.17);
+    // Step 9 is back on C in the arpeggio and on G in the alternating bass.
+    expect(voices().slice(4).map(v => v.frequency)).toEqual([60, 55].map(midiToFrequency));
+    expect(voices().slice(4).map(v => v.startTime)).toEqual([2.25, 2.25]);
+  });
+
+  it('tolerates a slightly late tick without moving the following beat', () => {
+    const { engine, transport, tick, voices } = player();
+    engine.noteOn(60);
+    tick(0.252);
+    expect(voices()).toHaveLength(2);
+    expect(transport.queue[0].when).toBe(0.5);
+  });
+
+  it('keeps a scheduled all-off scoped to notes already started or queued', () => {
+    const { engine, transport, tick, voices } = player();
+    engine.noteOn(60);
+    engine.allOff({ when: 0.5 });
+    tick(0.17);
+    expect(voices().map(v => v.startTime)).toEqual([0, 0.25]);
+    expect(transport.queue).toEqual([]);
+    tick(0.5);
+    const next = engine.noteOn(60);
+    tick(0.67);
+    expect(voices().map(v => v.startTime)).toEqual([0, 0.25, 0.5, 0.75]);
+    next.off();
+    expect(transport.queue).toEqual([]);
+  });
+
+  it('can steal a gated voice before its scheduled release', () => {
+    const { engine, tick, voices } = player();
+    engine.maxVoices = 1;
+    const first = engine.noteOn(60);
+    const [stolen] = voices();
+    tick(0.04);
+    const second = engine.noteOn(62);
+    expect(stolen.oscillators[0].osc.stopTime).toBeCloseTo(0.05);
+    first.off();
+    expect(voices()[0].releaseAt).toBeCloseTo(0.165);
+    second.off();
   });
 });
 

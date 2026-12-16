@@ -16,6 +16,7 @@
  * rebuild only the busIn..filter section.
  */
 import { CHORD_DEFINITIONS } from '../dsl/chords.js';
+import { InstanceStore } from '../dsl/instance-store.js';
 import { Voice, playGroupOf } from './voice.js';
 import { createProcessor, refreshProcessor, roleOf } from './component-factory.js';
 import { resolveAttr, resolveNumeric } from './resolve.js';
@@ -130,7 +131,8 @@ export class AudioEngine {
     this._busProcessors = [];
 
     const refs = this._masterRefs();
-    this.busIn = this.audioContext.createGain();
+    // Keep sounding voices attached when a master processor changes.
+    this.busIn ??= this.audioContext.createGain();
 
     // busIn -> [compressor] -> [filter] -> [effect] -> masterGain
     let tail = this.busIn;
@@ -175,7 +177,7 @@ export class AudioEngine {
 
     // Held notes follow the document too: a knob or strip bound to a
     // variable moves vibrato depth, oscillator levels, note filters...
-    for (const voice of this.voices.values()) voice.refresh();
+    for (const voice of this.voices.values()) voice.refresh(this.store);
 
     const volume = resolveNumeric(this.store, this.store.getTriggerAttribute('master', 'volume'), null, 80);
     smoothSet(this.audioContext, this.masterGain.gain, Math.max(0, Math.min(1, volume / 100)));
@@ -231,16 +233,28 @@ export class AudioEngine {
     };
   }
 
+  // The parser replaces its registries on each edit. Retain their references
+  // so a phrase can finish on its original instrument even if a single edit
+  // both reassigns the track and removes that instrument's definition.
+  instrumentFor(name) {
+    if (!name) return null;
+    const store = Object.assign(new InstanceStore(), this.store);
+    return { name, scopeKey: `instrument_${name}`, store };
+  }
+
   /** The play groups the chord oscillators fall into ('' = main play) */
-  _playGroups(noteName, keyScope) {
-    const { components } = this._componentsForNote(`note_${noteName}`, keyScope);
+  _playGroups(noteName, keyScope, patch = null) {
+    const noteScope = `note_${noteName}`;
+    const { components } = this._componentsForNote(noteScope, keyScope, patch);
+    const store = patch?.store ?? this.store;
+    const scope = patch?.scopeKey ?? keyScope ?? noteScope;
     const groups = new Set();
     for (const osc of Object.values(components.oscillators || {})) {
-      const plays = resolveAttr(this.store, osc.attributes.plays, keyScope || `note_${noteName}`).value || 'both';
+      const plays = resolveAttr(store, osc.attributes.plays, scope).value || 'both';
       if (plays === 'bass') continue;
-      groups.add(playGroupOf(this.store, osc, keyScope || `note_${noteName}`));
+      groups.add(playGroupOf(store, osc, scope));
     }
-    if (groups.size === 0) groups.add('');
+    if (!patch && groups.size === 0) groups.add('');
     return [...groups];
   }
 
@@ -277,29 +291,17 @@ export class AudioEngine {
     return { notes, label };
   }
 
-  _componentsForNote(noteScope, keyScope) {
-    let components = this.store.getAllComponentsInScope('global');
-    const merge = (extra) => {
-      const result = { ...components };
-      for (const [type, instances] of Object.entries(extra)) {
-        result[type] = { ...result[type], ...instances };
-      }
-      return result;
-    };
-
-    // Trigger-scoped components only (no global merge — global processors
-    // are patched via master references, not per voice)
-    const noteComponents = this.store.getTriggerScopedComponents(noteScope);
-    components = merge(noteComponents);
-    let keyComponents = {};
-    if (keyScope) {
-      keyComponents = this.store.getTriggerScopedComponents(keyScope);
-      components = merge(keyComponents);
-    }
-
+  _componentsForNote(noteScope, keyScope, patch = null) {
+    // A named instrument owns its entire voice. Only the default patch
+    // layers global, note and key oscillators. Both feed the master bus.
+    const store = patch?.store ?? this.store;
+    const components = patch ? {} : { ...store.getAllComponentsInScope('global') };
+    const scopes = patch ? [patch.scopeKey] : [noteScope, keyScope];
     const scopedProcessors = [];
-    for (const scoped of [noteComponents, keyComponents]) {
-      for (const instances of Object.values(scoped)) {
+    for (const scope of scopes) {
+      if (!scope) continue;
+      for (const [type, instances] of Object.entries(store.getTriggerScopedComponents(scope))) {
+        components[type] = { ...components[type], ...instances };
         for (const component of Object.values(instances)) {
           if (roleOf(component.type) === ComponentRole.PROCESSOR) {
             scopedProcessors.push(component);
@@ -323,10 +325,11 @@ export class AudioEngine {
    * every scheduled event, so off() always silences everything.
    * @param {number} midiNote - MIDI note number of the root
    */
-  noteOn(midiNote, { velocity = 127, keyScope = null, when = 0 } = {}) {
+  noteOn(midiNote, { velocity = 127, keyScope = null, instrument = null, when = 0 } = {}) {
     this._resumeIfNeeded();
     const t = this._time(when);
     const noteName = midiToNoteName(midiNote);
+    const patch = this.instrumentFor(instrument);
     const { notes, label } = this.chordNotes(midiNote, keyScope);
     const rootPc = ((midiNote % 12) + 12) % 12;
 
@@ -335,6 +338,8 @@ export class AudioEngine {
       root: noteName,
       label,
       notes,
+      startTime: t,
+      releaseAt: Infinity,
       voices: [],
       events: [],
       stopped: false,
@@ -345,7 +350,7 @@ export class AudioEngine {
     const sound = (m, at, part = 'chord', playGroup = '') => {
       const frequency = midiToFrequency(m);
       const voiceId = this.voiceOn(noteName, frequency, {
-        velocity, keyScope, when: at, part, playGroup,
+        velocity, keyScope, patch, when: at, part, playGroup, owner: handle,
         isSynthetic: ((m % 12) + 12) % 12 !== rootPc,
       });
       handle.voices.push({ voiceId, frequency, isRoot: m === midiNote });
@@ -354,7 +359,7 @@ export class AudioEngine {
 
     // Each play group plays the same chord its own way: one oscillator can
     // hold it while another arpeggiates it
-    for (const group of this._playGroups(noteName, keyScope)) {
+    for (const group of this._playGroups(noteName, keyScope, patch)) {
       this._playChord(handle, notes, t, this._playSettings(keyScope, group),
         (m, at) => sound(m, at, 'chord', group));
     }
@@ -374,7 +379,7 @@ export class AudioEngine {
           ? sequence[Math.floor(Math.random() * sequence.length)]
           : sequence[i % sequence.length];
         const id = sound(m, at);
-        this.voiceOff(id, { when: at + step * play.gate });
+        this.voiceOff(id, { when: Math.min(at + step * play.gate, handle.releaseAt) });
       });
     } else if (play.mode === 'strum' && notes.length > 1) {
       const ordered = play.direction === 'random'
@@ -399,21 +404,36 @@ export class AudioEngine {
     const step = bass.rhythm * this._barSeconds();
     this._repeat(handle, t, step, (i, at) => {
       const id = sound(pattern[i % pattern.length], at, 'bass');
-      this.voiceOff(id, { when: at + step * 0.9 });
+      this.voiceOff(id, { when: Math.min(at + step * 0.9, handle.releaseAt) });
     });
   }
 
   /** Run fn(i, at) now and every `step` seconds until the handle stops */
   _repeat(handle, t, step, fn) {
+    // Allow a few milliseconds of jitter. After a stall jump directly to
+    // the next grid position, preserving the pitch sequence as well as time.
+    const grace = Math.min(0.003, step / 2);
     const tick = (i, at) => {
       if (handle.stopped) return;
-      fn(i, at);
-      // Keep the handle's voice list short: finished arp notes drop off
-      if (handle.voices.length > 16) handle.voices.splice(0, handle.voices.length - 16);
-      const event = this.transport.schedule(at + step, (next) => {
+      const earliest = this.audioContext.currentTime - grace;
+      let nextIndex = i + 1;
+      if (i > 0 && at < earliest) {
+        nextIndex = Math.max(nextIndex, Math.ceil((earliest - t) / step));
+      } else {
+        fn(i, at);
+      }
+      // A held chord or bass can outlast any number of rhythmic steps.
+      // Drop only voices the engine has already reaped or stolen.
+      handle.voices = handle.voices.filter(({ voiceId }) => this.voices.has(voiceId));
+      const next = t + nextIndex * step;
+      if (next >= handle.releaseAt || next <= at) {
+        this._retireHandle(handle);
+        return;
+      }
+      const event = this.transport.schedule(next, (when) => {
         const k = handle.events.indexOf(event);
         if (k >= 0) handle.events.splice(k, 1);
-        tick(i + 1, next);
+        tick(nextIndex, when);
       });
       handle.events.push(event);
     };
@@ -421,50 +441,62 @@ export class AudioEngine {
   }
 
   noteOff(handle, { when = 0 } = {}) {
-    if (!handle || !this.handles.has(handle.id)) return;
-    const t = this._time(when);
-    this._silence(handle, t);
-    this.handles.delete(handle.id);
+    if (!handle || this.handles.get(handle.id) !== handle) return;
+    handle.releaseAt = Math.min(this._time(when), handle.releaseAt);
+    const now = this.audioContext.currentTime;
+
+    // A release is an exclusive end time. Some attacks still belong to
+    // the transport, others have already been submitted to Web Audio.
+    handle.events = handle.events.filter(event => {
+      if (handle.releaseAt > now && event.when < handle.releaseAt) return true;
+      this.transport?.cancel(event);
+      return false;
+    });
+    for (const { voiceId } of handle.voices) this.voiceOff(voiceId, { when: handle.releaseAt });
+    this._retireHandle(handle);
   }
 
-  _silence(handle, t) {
+  // Keep a future release addressable: the player can still stop it early.
+  _retireHandle(handle) {
+    if (handle.releaseAt === Infinity || handle.events.length) return;
+    if (handle.releaseAt > this.audioContext.currentTime &&
+        handle.voices.some(({ voiceId }) => this.voices.has(voiceId))) return;
     handle.stopped = true;
-    if (this.transport) {
-      for (const event of handle.events) this.transport.cancel(event);
-    }
-    handle.events = [];
-    for (const { voiceId } of handle.voices) {
-      const voice = this.voices.get(voiceId);
-      // A strummed tone that hasn't started yet still releases after it starts
-      const at = voice && voice.startTime > t ? voice.startTime + 0.005 : t;
-      this.voiceOff(voiceId, { when: at });
-    }
+    this.handles.delete(handle.id);
   }
 
   /**
    * Start a single voice (chord-agnostic). Returns its id.
    */
-  voiceOn(noteName, frequency, { velocity = 127, keyScope = null, when = 0, isSynthetic = false, part = 'chord', playGroup = '' } = {}) {
+  voiceOn(noteName, frequency, {
+    velocity = 127, keyScope = null, when = 0, isSynthetic = false,
+    part = 'chord', playGroup = '', owner = null, patch = null,
+  } = {}) {
     this._resumeIfNeeded();
     const t = this._time(when);
 
-    // Polyphony cap: steal the oldest voice
+    // Let a fading release give way before stealing a sustained note from
+    // another track or a live player. Lookahead gates can still be in the future.
     if (this.voices.size >= this.maxVoices) {
-      let oldest = null;
+      const now = this.audioContext.currentTime;
+      let oldest = null, tail = null;
       for (const voice of this.voices.values()) {
         if (!oldest || voice.startTime < oldest.startTime) oldest = voice;
+        if (voice.releaseAt <= now && (!tail || voice.releaseAt < tail.releaseAt)) tail = voice;
       }
-      if (oldest) {
-        oldest.stop(this.audioContext.currentTime);
-        this.voices.delete(oldest.id);
+      const victim = tail ?? oldest;
+      if (victim) {
+        victim.stop(now);
+        this.voices.delete(victim.id);
       }
     }
 
     const noteScope = `note_${noteName}`;
-    const { components, scopedProcessors } = this._componentsForNote(noteScope, keyScope);
+    const { components, scopedProcessors } = this._componentsForNote(noteScope, keyScope, patch);
 
-    const voice = new Voice(this.audioContext, this.store, {
+    const voice = new Voice(this.audioContext, patch?.store ?? this.store, {
       id: `v${this._voiceSeq++}`,
+      instrument: patch?.name,
       noteName,
       frequency,
       velocity,
@@ -476,7 +508,10 @@ export class AudioEngine {
       part,
       playGroup,
       bendSource: this.bendSource,
-      onEnded: (v) => this.voices.delete(v.id),
+      onEnded: (v) => {
+        this.voices.delete(v.id);
+        if (owner) this._retireHandle(owner);
+      },
     });
 
     voice.start(this.busIn, t);
@@ -493,11 +528,10 @@ export class AudioEngine {
 
   allOff({ when = 0 } = {}) {
     const t = this._time(when);
-    for (const handle of this.handles.values()) this._silence(handle, t);
+    for (const handle of this.handles.values()) this.noteOff(handle, { when: t });
     for (const voice of this.voices.values()) {
       voice.release(t);
     }
-    this.handles.clear();
   }
 
   /**
@@ -505,10 +539,10 @@ export class AudioEngine {
    */
   activeVoiceInfo() {
     const info = [];
+    const now = this.audioContext.currentTime;
     for (const voice of this.voices.values()) {
-      const now = this.audioContext.currentTime;
       const sounding = voice.startTime <= now + 0.02 &&
-        (!voice._released || (voice.releaseAt ?? 0) > now);
+        voice.startTime < voice.releaseAt && now < voice.releaseAt;
       if (sounding) {
         info.push({ frequency: voice.frequency, isSynthetic: voice.isSynthetic });
       }
@@ -518,7 +552,8 @@ export class AudioEngine {
 
   /** Names of the chords currently held, e.g. ['d minor7'] */
   heldChordLabels() {
-    return [...this.handles.values()].map(h => h.label);
+    const now = this.audioContext.currentTime;
+    return [...this.handles.values()].filter(h => h.startTime <= now && now < h.releaseAt).map(h => h.label);
   }
 }
 

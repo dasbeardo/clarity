@@ -4,6 +4,14 @@
  */
 import { ExpressionEvaluator } from '../dsl/expression.js';
 
+// Each parse replaces component objects. A reused name in another
+// instrument must never change a voice still ringing in the first one.
+export function liveAttributes(store, component) {
+  const current = store.getComponent(component.name);
+  return current?.type === component.type && current.scopeKey === component.scopeKey
+    ? current.attributes : component.attributes;
+}
+
 function resolveSingle(store, value, scopeKey) {
   if (value === null || value === undefined) return null;
 

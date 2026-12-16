@@ -10,7 +10,7 @@
  *  - unit 'frequency'  -> shape x (depth/100) x base frequency
  */
 import { COMPONENT_SCHEMAS } from '../dsl/schemas.js';
-import { resolveAttr, resolveNumeric } from './resolve.js';
+import { liveAttributes, resolveAttr, resolveNumeric } from './resolve.js';
 import { EnvelopeTracker, scheduleAttackSustain, scheduleADS } from './envelopes.js';
 import { getSharedNoiseBuffer, NOISE_BASE_RATE } from './noise.js';
 import { smoothSet } from './param.js';
@@ -27,10 +27,9 @@ function depthForUnit(unit, depth, baseValue) {
 // ---------------------------------------------------------------------------
 
 function buildLfo(ctx, store, component, scopeKey) {
-  const attrs = component.attributes;
-  const rateOf = () => Math.max(0.01, resolveNumeric(store, attrs.rate, scopeKey, 5));
-  const depthOf = () => resolveNumeric(store, attrs.depth, scopeKey, 10);
-  const wave = resolveAttr(store, attrs.wave, scopeKey).value || 'sine';
+  const rateOf = () => Math.max(0.01, resolveNumeric(store, liveAttributes(store, component).rate, scopeKey, 5));
+  const depthOf = () => resolveNumeric(store, liveAttributes(store, component).depth, scopeKey, 10);
+  const wave = resolveAttr(store, component.attributes.wave, scopeKey).value || 'sine';
 
   const lfo = ctx.createOscillator();
   lfo.type = wave;
@@ -77,9 +76,8 @@ function connectionTracker(ctx, depthOf) {
 }
 
 function buildNoise(ctx, store, component, scopeKey) {
-  const attrs = component.attributes;
-  const playbackOf = () => Math.max(0.01, resolveNumeric(store, attrs.rate, scopeKey, 0.5)) / NOISE_BASE_RATE;
-  const depthOf = () => resolveNumeric(store, attrs.depth, scopeKey, 2);
+  const playbackOf = () => Math.max(0.01, resolveNumeric(store, liveAttributes(store, component).rate, scopeKey, 0.5)) / NOISE_BASE_RATE;
+  const depthOf = () => resolveNumeric(store, liveAttributes(store, component).depth, scopeKey, 2);
 
   const source = ctx.createBufferSource();
   source.buffer = getSharedNoiseBuffer(ctx);
@@ -109,7 +107,7 @@ function buildEnvelopeModulator(ctx, store, component, scopeKey) {
   const decay = resolveNumeric(store, component.attributes.decay, scopeKey, 100) / 1000;
   const sustain = resolveNumeric(store, component.attributes.sustain, scopeKey, 100) / 100;
   const releaseTime = resolveNumeric(store, component.attributes.release, scopeKey, 500) / 1000;
-  const depthOf = () => resolveNumeric(store, component.attributes.depth, scopeKey, 100);
+  const depthOf = () => resolveNumeric(store, liveAttributes(store, component).depth, scopeKey, 100);
 
   // ConstantSource carries the 0..1 envelope shape; a gain node scales it
   // to the target unit. The shape's timing is fixed at note-on; its depth
@@ -120,6 +118,7 @@ function buildEnvelopeModulator(ctx, store, component, scopeKey) {
   const links = connectionTracker(ctx, depthOf);
 
   return {
+    tracker,
     connect(param, unit, baseValue, when, amount = 1) {
       shape.connect(links.add(param, unit, baseValue, amount));
       shape.start(when);
@@ -353,9 +352,10 @@ export function createModulator(ctx, store, component, scopeKey) {
  * paramScale converts text units to param units (e.g. delay ms -> seconds).
  */
 export function refreshProcessor(ctx, store, component, processor, scopeKey) {
+  const attrs = liveAttributes(store, component);
   for (const [attrName, param] of Object.entries(processor.params || {})) {
     const scale = processor.paramScale?.[attrName] ?? 1;
-    const raw = resolveNumeric(store, component.attributes[attrName], scopeKey, param.value / scale);
+    const raw = resolveNumeric(store, attrs[attrName], scopeKey, param.value / scale);
     const target = raw * scale;
     if (Math.abs(target - param.value) > 1e-6) smoothSet(ctx, param, target);
   }
