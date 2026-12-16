@@ -19,7 +19,7 @@ import { PRESETS } from './presets.js';
 import { createLibrary } from './instruments.js';
 import { createEditor, uiEditAnnotation } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
-import { buildCommands, setupPalette, openPalette } from './editor/palette.js';
+import { buildCommands, setupPalette, openPalette, setSectionColorSource } from './editor/palette.js';
 import { formatDocumentCommand } from './editor/format.js';
 import { clarityDiagnostics } from './editor/diagnostics.js';
 import { changeFontSize, changeLineHeight } from './editor/appearance.js';
@@ -27,7 +27,11 @@ import { toggleCheatsheet } from './ui/cheatsheet.js';
 import { toggleHelp } from './ui/help.js';
 import { initClaudePanel } from './ui/claude-panel.js';
 import { initTheme, themeCommands } from './ui/themes.js';
-import { initFavicon } from './ui/favicon.js';
+import { mountWordmarks } from './ui/wordmark.js';
+import { sectionColors } from './ui/section-colors.js';
+import { sectionColorHighlight, refreshSectionColors } from './editor/section-colors.js';
+import { initFilter, applyFilter } from './ui/filter.js';
+import { variableLinks, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
 
 // ============================================================================
 // BOOTSTRAP
@@ -35,11 +39,22 @@ import { initFavicon } from './ui/favicon.js';
 
 let audioContext;
 let editorView = null;
+let panelFilter = null; // the top bar's panel filter (src/ui/filter.js)
 
 function initializeNewArchitecture() {
   initializeChordValues();
   initializeParser();
   initializeUIGenerator();
+  // Variable names in the panel link to their definitions in the editor
+  uiGenerator.onVariableLink = (name) => editorView && goToVariable(editorView, name);
+  const filterRoot = document.querySelector('.panel-filter');
+  if (filterRoot) {
+    panelFilter = initFilter({
+      root: filterRoot,
+      getContainer: () => document.getElementById('oscillators-container'),
+      onChange: () => updateFocusedPanel(),
+    });
+  }
   const engine = initializeAudioEngine(audioContext, instanceStore);
   // Arpeggios and bass rhythms schedule through the lookahead transport
   const transport = new Transport(audioContext);
@@ -117,6 +132,7 @@ async function copyShareLink() {
 const SYNC_DEBOUNCE_MS = 60;
 let syncTimer = null;
 let lastParseResult = null;
+let currentSectionColors = new Map();
 
 function getDocumentText() {
   return editorView ? editorView.state.doc.toString() : '';
@@ -177,6 +193,12 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
   }
 
   updateParseStatus(result);
+
+  // Each section's colour, for the panel, the editor and the keyboard
+  currentSectionColors = sectionColors(instanceStore, result.sourceMap);
+  if (uiGenerator) uiGenerator.sectionColors = currentSectionColors;
+  if (editorView) editorView.dispatch({ effects: refreshSectionColors.of(null) });
+
   markDefinedKeys();
 
   if (rebuildUI) {
@@ -260,7 +282,9 @@ function updateFocusedPanel() {
   const line = editorView
     ? editorView.state.doc.lineAt(editorView.state.selection.main.head).number
     : 1;
-  const context = focusedContextForLine(line);
+  // A filter shows matching sections from the whole panel, not just the
+  // section under the cursor
+  const context = panelFilter?.active ? null : focusedContextForLine(line);
 
   uiGenerator.setUpdatingFromText(true);
   if (context) {
@@ -269,6 +293,7 @@ function updateFocusedPanel() {
     uiGenerator.generateUI(container);
   }
   uiGenerator.setUpdatingFromText(false);
+  if (panelFilter?.active) applyFilter(container, panelFilter.query);
 
   // Pulse the card when the cursor moves focus to a DIFFERENT module —
   // the visual thread between text and panel (CSS honors reduced-motion)
@@ -575,6 +600,10 @@ function markDefinedKeys() {
     const scope = `key_${el.dataset.key}`;
     const defined = !!instanceStore.components.triggers[scope];
     el.classList.toggle('has-definition', defined);
+    const color = defined && currentSectionColors.get(`trigger:${scope}`);
+    el.classList.toggle('has-section-color', !!color);
+    if (color) el.style.setProperty('--sec', color.css);
+    else el.style.removeProperty('--sec');
     const chord = instanceStore.getTriggerAttribute(scope, 'chord');
     const mode = instanceStore.getTriggerAttribute(scope, 'mode');
     const tag = chord ? (CHORD_ABBR[chord] || chord) : (mode || '');
@@ -1010,6 +1039,7 @@ function createAppEditor(initialDoc) {
     },
   ];
 
+  setSectionColorSource(() => currentSectionColors);
   paletteCommands = buildCommands([...appCommands, ...libraryCommands(), ...themeCommands(), ...layoutCommands()]);
   refreshInstrumentCommands();
   showInstrumentName();
@@ -1020,12 +1050,17 @@ function createAppEditor(initialDoc) {
     doc: initialDoc,
     onDocChanged,
     onCursorLine,
-    extensions: clarityDiagnostics(() => lastParseResult),
+    extensions: [
+      clarityDiagnostics(() => lastParseResult),
+      sectionColorHighlight(() => lastParseResult, () => currentSectionColors),
+      variableLinks,
+    ],
     extraKeymap: [
       ...paletteKeymap,
       ...makeIncrementKeymap(getSourceMap),
       { key: 'Mod-k', run: focusVirtualKeyboard },
       { key: 'Shift-Alt-f', run: formatDocumentCommand, preventDefault: true },
+      { key: 'F12', run: goToDefinitionCommand },
       { key: 'Mod-s', run: (view) => saveInstrument(view), preventDefault: true },
       { key: 'Mod-=', run: (view) => { changeFontSize(view, 1); return true; } },
       { key: 'Mod--', run: (view) => { changeFontSize(view, -1); return true; } },
@@ -1047,7 +1082,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Saved theme (or ?theme=<id> for this visit); see src/ui/themes.js
     initTheme();
-    initFavicon();
+    mountWordmarks();
     loadLayout();
 
     audioContext = new (window.AudioContext || window.webkitAudioContext)();

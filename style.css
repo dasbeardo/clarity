@@ -154,14 +154,10 @@
    Riso themes — two inks on a paper stock. src/ui/themes.js derives every
    token above from three colours (--paper, --ink, --spot) and sets
    data-theme="riso". The rules here add what tokens can't: the spot ink
-   overprinting (multiply on light stock, screen on dark), and Optic.
+   overprinting (multiply on light stock, screen on dark), and Archivo
+   (variable, so one family gives the condensed and expanded cuts).
    ========================================================================== */
 
-@font-face { font-family: 'Optic'; src: url('./fonts/Optic-Book.woff2') format('woff2'); font-weight: 400; font-display: swap; }
-@font-face { font-family: 'Optic'; src: url('./fonts/Optic-Medium.woff2') format('woff2'); font-weight: 500; font-display: swap; }
-@font-face { font-family: 'Optic'; src: url('./fonts/Optic-Bold.woff2') format('woff2'); font-weight: 600 700; font-display: swap; }
-@font-face { font-family: 'Optic Condensed'; src: url('./fonts/Optic-BoldCondensed.woff2') format('woff2'); font-weight: 700; font-display: swap; }
-@font-face { font-family: 'Optic Expanded'; src: url('./fonts/Optic-HeavyExpanded.woff2') format('woff2'); font-weight: 800; font-display: swap; }
 
 /* Overprint: a second pass of the text in spot ink, slightly off register,
    printed on top so the overlap darkens (multiply) like real riso ink.
@@ -181,44 +177,222 @@
   white-space: inherit;
 }
 
-/* Section names: big bold condensed, a bar of spot ink printed over them */
+/* Section names: round and heavy like the wordmark, each in a bubble of the
+   section's colour that traces the letters, a little way off them. Rings of
+   hard text shadows make the rounded outline: paper rings on top keep the
+   gap, spot rings below make the bubble. */
 :root[data-theme="riso"] .controls-section h2 {
   align-items: baseline;
   gap: var(--space-3);
 }
 :root[data-theme="riso"] .controls-section h2::before { display: none; }
 :root[data-theme="riso"] .controls-section h2 .module-name {
-  position: relative;
-  font-family: 'Optic Condensed', var(--font-ui);
-  font-weight: 700;
-  font-size: 26px;
-  line-height: 28px;
+  font-family: 'Fredoka Variable', var(--font-ui);
+  font-weight: 650;
+  font-size: 28px;
+  line-height: 32px;
+  letter-spacing: -0.01em;
   color: var(--ink);
+  text-shadow:
+    1.2px 0.0px 0 var(--paper),
+    0.8px 0.8px 0 var(--paper),
+    0.0px 1.2px 0 var(--paper),
+    -0.8px 0.8px 0 var(--paper),
+    -1.2px 0.0px 0 var(--paper),
+    -0.8px -0.8px 0 var(--paper),
+    -0.0px -1.2px 0 var(--paper),
+    0.8px -0.8px 0 var(--paper),
+    2.4px 0.0px 0 var(--paper),
+    2.2px 1.0px 0 var(--paper),
+    1.5px 1.9px 0 var(--paper),
+    0.5px 2.3px 0 var(--paper),
+    -0.5px 2.3px 0 var(--paper),
+    -1.5px 1.9px 0 var(--paper),
+    -2.2px 1.0px 0 var(--paper),
+    -2.4px 0.0px 0 var(--paper),
+    -2.2px -1.0px 0 var(--paper),
+    -1.5px -1.9px 0 var(--paper),
+    -0.5px -2.3px 0 var(--paper),
+    0.5px -2.3px 0 var(--paper),
+    1.5px -1.9px 0 var(--paper),
+    2.2px -1.0px 0 var(--paper),
+    4.0px 0.0px 0 var(--spot),
+    3.8px 1.4px 0 var(--spot),
+    3.1px 2.6px 0 var(--spot),
+    2.0px 3.5px 0 var(--spot),
+    0.7px 3.9px 0 var(--spot),
+    -0.7px 3.9px 0 var(--spot),
+    -2.0px 3.5px 0 var(--spot),
+    -3.1px 2.6px 0 var(--spot),
+    -3.8px 1.4px 0 var(--spot),
+    -4.0px 0.0px 0 var(--spot),
+    -3.8px -1.4px 0 var(--spot),
+    -3.1px -2.6px 0 var(--spot),
+    -2.0px -3.5px 0 var(--spot),
+    -0.7px -3.9px 0 var(--spot),
+    0.7px -3.9px 0 var(--spot),
+    2.0px -3.5px 0 var(--spot),
+    3.1px -2.6px 0 var(--spot),
+    3.8px -1.4px 0 var(--spot),
+    5.5px 0.0px 0 var(--spot),
+    5.3px 1.4px 0 var(--spot),
+    4.8px 2.7px 0 var(--spot),
+    3.9px 3.9px 0 var(--spot),
+    2.8px 4.8px 0 var(--spot),
+    1.4px 5.3px 0 var(--spot),
+    0.0px 5.5px 0 var(--spot),
+    -1.4px 5.3px 0 var(--spot),
+    -2.7px 4.8px 0 var(--spot),
+    -3.9px 3.9px 0 var(--spot),
+    -4.8px 2.7px 0 var(--spot),
+    -5.3px 1.4px 0 var(--spot),
+    -5.5px 0.0px 0 var(--spot),
+    -5.3px -1.4px 0 var(--spot),
+    -4.8px -2.7px 0 var(--spot),
+    -3.9px -3.9px 0 var(--spot),
+    -2.8px -4.8px 0 var(--spot),
+    -1.4px -5.3px 0 var(--spot),
+    -0.0px -5.5px 0 var(--spot),
+    1.4px -5.3px 0 var(--spot),
+    2.8px -4.8px 0 var(--spot),
+    3.9px -3.9px 0 var(--spot),
+    4.8px -2.8px 0 var(--spot),
+    5.3px -1.4px 0 var(--spot),
+    7.0px 0.0px 0 var(--spot),
+    6.8px 1.6px 0 var(--spot),
+    6.3px 3.0px 0 var(--spot),
+    5.5px 4.4px 0 var(--spot),
+    4.4px 5.5px 0 var(--spot),
+    3.0px 6.3px 0 var(--spot),
+    1.6px 6.8px 0 var(--spot),
+    0.0px 7.0px 0 var(--spot),
+    -1.6px 6.8px 0 var(--spot),
+    -3.0px 6.3px 0 var(--spot),
+    -4.4px 5.5px 0 var(--spot),
+    -5.5px 4.4px 0 var(--spot),
+    -6.3px 3.0px 0 var(--spot),
+    -6.8px 1.6px 0 var(--spot),
+    -7.0px 0.0px 0 var(--spot),
+    -6.8px -1.6px 0 var(--spot),
+    -6.3px -3.0px 0 var(--spot),
+    -5.5px -4.4px 0 var(--spot),
+    -4.4px -5.5px 0 var(--spot),
+    -3.0px -6.3px 0 var(--spot),
+    -1.6px -6.8px 0 var(--spot),
+    -0.0px -7.0px 0 var(--spot),
+    1.6px -6.8px 0 var(--spot),
+    3.0px -6.3px 0 var(--spot),
+    4.4px -5.5px 0 var(--spot),
+    5.5px -4.4px 0 var(--spot),
+    6.3px -3.0px 0 var(--spot),
+    6.8px -1.6px 0 var(--spot);
 }
-:root[data-theme="riso"] .controls-section h2 .module-name::after {
-  content: "";
-  position: absolute;
-  left: -3px;
-  right: -5px;
-  top: 52%;
-  bottom: 6%;
-  background: var(--spot);
-  mix-blend-mode: var(--spot-blend);
-  pointer-events: none;
-}
-:root[data-theme="riso"] .module-card .module-card h2 .module-name { font-size: 20px; line-height: 22px; }
+:root[data-theme="riso"] .module-card .module-card h2 .module-name { font-size: 21px; line-height: 24px; text-shadow:
+    0.9px 0.0px 0 var(--paper),
+    0.6px 0.6px 0 var(--paper),
+    0.0px 0.9px 0 var(--paper),
+    -0.6px 0.6px 0 var(--paper),
+    -0.9px 0.0px 0 var(--paper),
+    -0.6px -0.6px 0 var(--paper),
+    -0.0px -0.9px 0 var(--paper),
+    0.6px -0.6px 0 var(--paper),
+    1.8px 0.0px 0 var(--paper),
+    1.6px 0.8px 0 var(--paper),
+    1.1px 1.4px 0 var(--paper),
+    0.4px 1.8px 0 var(--paper),
+    -0.4px 1.8px 0 var(--paper),
+    -1.1px 1.4px 0 var(--paper),
+    -1.6px 0.8px 0 var(--paper),
+    -1.8px 0.0px 0 var(--paper),
+    -1.6px -0.8px 0 var(--paper),
+    -1.1px -1.4px 0 var(--paper),
+    -0.4px -1.8px 0 var(--paper),
+    0.4px -1.8px 0 var(--paper),
+    1.1px -1.4px 0 var(--paper),
+    1.6px -0.8px 0 var(--paper),
+    3.0px 0.0px 0 var(--spot),
+    2.8px 1.0px 0 var(--spot),
+    2.3px 1.9px 0 var(--spot),
+    1.5px 2.6px 0 var(--spot),
+    0.5px 3.0px 0 var(--spot),
+    -0.5px 3.0px 0 var(--spot),
+    -1.5px 2.6px 0 var(--spot),
+    -2.3px 1.9px 0 var(--spot),
+    -2.8px 1.0px 0 var(--spot),
+    -3.0px 0.0px 0 var(--spot),
+    -2.8px -1.0px 0 var(--spot),
+    -2.3px -1.9px 0 var(--spot),
+    -1.5px -2.6px 0 var(--spot),
+    -0.5px -3.0px 0 var(--spot),
+    0.5px -3.0px 0 var(--spot),
+    1.5px -2.6px 0 var(--spot),
+    2.3px -1.9px 0 var(--spot),
+    2.8px -1.0px 0 var(--spot),
+    4.1px 0.0px 0 var(--spot),
+    4.0px 1.1px 0 var(--spot),
+    3.6px 2.1px 0 var(--spot),
+    2.9px 2.9px 0 var(--spot),
+    2.1px 3.6px 0 var(--spot),
+    1.1px 4.0px 0 var(--spot),
+    0.0px 4.1px 0 var(--spot),
+    -1.1px 4.0px 0 var(--spot),
+    -2.1px 3.6px 0 var(--spot),
+    -2.9px 2.9px 0 var(--spot),
+    -3.6px 2.1px 0 var(--spot),
+    -4.0px 1.1px 0 var(--spot),
+    -4.1px 0.0px 0 var(--spot),
+    -4.0px -1.1px 0 var(--spot),
+    -3.6px -2.1px 0 var(--spot),
+    -2.9px -2.9px 0 var(--spot),
+    -2.1px -3.6px 0 var(--spot),
+    -1.1px -4.0px 0 var(--spot),
+    -0.0px -4.1px 0 var(--spot),
+    1.1px -4.0px 0 var(--spot),
+    2.1px -3.6px 0 var(--spot),
+    2.9px -2.9px 0 var(--spot),
+    3.6px -2.1px 0 var(--spot),
+    4.0px -1.1px 0 var(--spot),
+    5.2px 0.0px 0 var(--spot),
+    5.1px 1.2px 0 var(--spot),
+    4.7px 2.3px 0 var(--spot),
+    4.1px 3.3px 0 var(--spot),
+    3.3px 4.1px 0 var(--spot),
+    2.3px 4.7px 0 var(--spot),
+    1.2px 5.1px 0 var(--spot),
+    0.0px 5.2px 0 var(--spot),
+    -1.2px 5.1px 0 var(--spot),
+    -2.3px 4.7px 0 var(--spot),
+    -3.3px 4.1px 0 var(--spot),
+    -4.1px 3.3px 0 var(--spot),
+    -4.7px 2.3px 0 var(--spot),
+    -5.1px 1.2px 0 var(--spot),
+    -5.2px 0.0px 0 var(--spot),
+    -5.1px -1.2px 0 var(--spot),
+    -4.7px -2.3px 0 var(--spot),
+    -4.1px -3.3px 0 var(--spot),
+    -3.3px -4.1px 0 var(--spot),
+    -2.3px -4.7px 0 var(--spot),
+    -1.2px -5.1px 0 var(--spot),
+    -0.0px -5.2px 0 var(--spot),
+    1.2px -5.1px 0 var(--spot),
+    2.3px -4.7px 0 var(--spot),
+    3.3px -4.1px 0 var(--spot),
+    4.1px -3.3px 0 var(--spot),
+    4.7px -2.3px 0 var(--spot),
+    5.1px -1.2px 0 var(--spot); }
 :root[data-theme="riso"] .controls-section h2 .module-kind { font-size: var(--text-base); font-weight: 400; color: var(--ink); }
 
 /* Wordmark and readout in heavy expanded */
 :root[data-theme="riso"] .wordmark {
-  font-family: 'Optic Expanded', var(--font-ui);
+  font-family: 'Archivo Variable', var(--font-ui);
+  font-stretch: 125%;
   font-weight: 800;
   font-size: 30px;
   color: var(--ink);
 }
 :root[data-theme="riso"] .note-chord {
-  font-family: 'Optic Expanded', var(--font-ui);
-  font-weight: 800;
+  font-family: 'Fredoka Variable', var(--font-ui);
+  font-weight: 650;
   font-size: 28px;
   line-height: 1.05;
   color: var(--ink);
@@ -273,11 +447,24 @@
   pointer-events: none;
 }
 
-/* Editor: keywords bold, underlined in spot ink; numbers bold ink */
+/* Editor: keywords and numbers bold ink */
 :root[data-theme="riso"] #parameters .cm-content {
   --kw-weight: 700;
-  --kw-line: underline;
   --num-weight: 700;
+}
+/* A section's heading line gets a dot in its colour, hanging in the margin */
+#parameters .cm-line.has-section-color { position: relative; }
+#parameters .cm-line.has-section-color::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--sec);
+  pointer-events: none;
 }
 :root[data-theme="riso"] #parameters .cm-cursor { border-left-color: var(--ink); border-left-width: 2px; }
 :root[data-theme="riso"] #parameters .cm-selectionBackground,
@@ -308,7 +495,8 @@
   color: var(--tile-ink);
 }
 .theme-tile.riso .theme-tile-mark {
-  font-family: 'Optic Expanded', sans-serif;
+  font-family: 'Archivo Variable', sans-serif;
+  font-stretch: 125%;
   font-weight: 800;
   font-size: 19px;
 }
@@ -1471,10 +1659,6 @@ body {
   line-height: 1;
   color: var(--text);
 }
-.tagline {
-  font-size: var(--text-base);
-  color: var(--text-muted);
-}
 .topbar-links {
   margin-left: auto;
   display: flex;
@@ -1659,7 +1843,8 @@ body {
 }
 :root[data-theme="riso"] #virtual-keyboard .key-label { padding: 4px 2px; }
 :root[data-theme="riso"] #virtual-keyboard .key-label[data-chord]::after {
-  font-family: 'Optic Condensed', var(--font-ui);
+  font-family: 'Archivo Variable', var(--font-ui);
+  font-stretch: 75%;
   font-size: 9px;
   letter-spacing: -0.02em;
 }
@@ -1667,3 +1852,130 @@ body {
 /* Small wordmark in the editor's pane header (shown when the top bar is hidden) */
 .pane-header-btn .wordmark-sm { font-size: 15px; }
 :root[data-theme="riso"] .pane-header-btn .wordmark-sm { font-size: 17px; }
+
+/* Drawn wordmark (src/ui/wordmark.js): faces in paper, outline in ink,
+   shadows in the colours they were drawn in. In the top bar it is big and
+   hangs over the bar's rule into the page. */
+[data-wordmark] svg { display: block; height: 54px; width: auto; overflow: visible; }
+[data-wordmark] .wm-face { fill: var(--paper, var(--bg-deep)); }
+[data-wordmark] .wm-outline { fill: var(--ink, var(--text)); }
+.wordmark-sm[data-wordmark] svg { height: 26px; }
+
+#wordmark[data-wordmark] {
+  position: relative;
+  z-index: 20;
+  align-self: flex-start;
+  margin-bottom: -58px; /* hang below the rule without growing the bar */
+}
+#wordmark[data-wordmark] svg { height: 120px; }
+/* Start the document below the hanging wordmark */
+:root:not([data-topbar="off"]) #parameters .cm-content { padding-top: 84px; }
+
+/* Spray palette: section colours (src/ui/section-colors.js), matching the
+   wordmark's shadows. Sampled from spray paint, pulled a little deeper
+   where needed to hold up on light paper. */
+:root {
+  --spray-yellow: #F2B22E;
+  --spray-blue: #3E9BDB;
+  --spray-green: #3FAE4B;
+  --spray-red: #EC4B37;
+  --spray-pink: #EE7FB2;
+  --spray-orange: #F5862C;
+}
+
+/* A section's colour stands in for the second ink inside its card, its
+   editor heading and its keys */
+.has-section-color {
+  --spot: var(--sec);
+  --accent-soft: color-mix(in srgb, var(--sec) 30%, transparent);
+  --accent-warm-soft: color-mix(in srgb, var(--sec) 30%, transparent);
+}
+
+
+/* Variable links (src/editor/variable-links.js): uses of a variable link to
+   its definition. A dotted underline marks them; holding Cmd/Ctrl in the
+   editor makes them clickable. The definition line flashes on arrival. */
+#parameters .cm-var-link {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--text-faint, currentColor);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+#parameters .cm-links-armed .cm-var-link {
+  cursor: pointer;
+  text-decoration-style: solid;
+  text-decoration-color: var(--ink, var(--accent));
+}
+#parameters .cm-flash-line { animation: cm-flash 1.4s ease-out; }
+@keyframes cm-flash {
+  0%, 25% { background-color: color-mix(in srgb, var(--spray-yellow) 55%, transparent); }
+  100% { background-color: transparent; }
+}
+.var-link {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.var-link:hover { text-decoration-style: solid; }
+
+/* Panel filter (src/ui/filter.js): a field at the top of the instrument
+   panel. The ghost sits under the transparent input and shows the Tab
+   completion. */
+.panel-filter {
+  position: relative;
+  flex-shrink: 0;
+  margin: var(--space-4) var(--space-5) var(--space-3);
+}
+.panel-filter input,
+.panel-filter-ghost {
+  font: inherit;
+  font-family: 'Archivo Variable', var(--font-ui);
+  font-size: 15px;
+  line-height: 20px;
+  padding: 6px 10px;
+  border: 2px solid transparent;
+  box-sizing: border-box;
+  width: 100%;
+}
+.panel-filter input {
+  position: relative;
+  background: transparent;
+  color: var(--ink, var(--text));
+  border-color: var(--ink, var(--border-strong));
+  border-radius: 0;
+  outline: none;
+}
+.panel-filter input::placeholder { color: var(--text-faint); }
+.panel-filter input:focus { box-shadow: 3px 3px 0 var(--spray-yellow); }
+.panel-filter-ghost {
+  position: absolute;
+  inset: 0;
+  color: var(--text-faint);
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: none;
+}
+.panel-filter-list {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--paper, var(--bg-deep));
+  border: 2px solid var(--ink, var(--border-strong));
+}
+.panel-filter-list li {
+  padding: 6px 10px;
+  font-family: 'Archivo Variable', var(--font-ui);
+  font-size: 15px;
+  cursor: pointer;
+}
+.panel-filter-list li + li { border-top: 1px solid var(--edge, var(--border)); }
+.panel-filter-list li:hover,
+.panel-filter-list li.is-active { background: color-mix(in srgb, var(--spray-yellow) 40%, transparent); }
+.module-card[hidden] { display: none !important; }
