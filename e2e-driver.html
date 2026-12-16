@@ -47,7 +47,13 @@ async function run() {
   // Test 2: parse errors appear in the status strip ('note' without a
   // name is a hard error)
   const end = view.state.doc.length;
-  view.dispatch({ changes: { from: end, insert: '\nnote' } });
+  // CodeMirror only renders markers for visible lines.
+  const badLine = '\nnote';
+  view.dispatch({
+    changes: { from: end, insert: badLine },
+    selection: { anchor: end + badLine.length },
+    scrollIntoView: true,
+  });
   await sleep(300);
   const statusEl = win.document.getElementById('parse-status');
   const shown = statusEl && !statusEl.classList.contains('hidden') && /line \d+/.test(statusEl.textContent);
@@ -94,7 +100,8 @@ async function run() {
     const r1 = panel.getBoundingClientRect();
     const movedOk = panel.style.left !== '' &&
       Math.abs(r1.left - (r0.left - 120)) < 5 && Math.abs(r1.top - (r0.top - 50)) < 5;
-    const persisted = (JSON.parse(win.localStorage.getItem('clarity.claude-chat') || '{}').pos || null) !== null;
+    const pos = JSON.parse(win.localStorage.getItem('clarity.claude-chats') || '{}').pos;
+    const persisted = !!pos && Math.abs(pos.x - r1.left) < 1 && Math.abs(pos.y - r1.top) < 1;
     report('claude panel drags + persists', movedOk && persisted,
       `dx=${(r1.left - r0.left).toFixed(0)} dy=${(r1.top - r0.top).toFixed(0)} persisted=${persisted}`);
     fab.click();
