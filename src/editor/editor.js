@@ -4,16 +4,55 @@
  * Replaces the hand-rolled block/contenteditable editor: undo/redo, IME,
  * multi-line selection, paste, and caret behavior are native here.
  */
-import { EditorView, keymap, drawSelection } from '@codemirror/view';
-import { EditorState, Annotation } from '@codemirror/state';
+import { EditorView, keymap, drawSelection, Decoration } from '@codemirror/view';
+import { EditorState, Annotation, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { syntaxHighlighting, indentUnit } from '@codemirror/language';
+import { syntaxHighlighting, indentUnit, indentOnInput } from '@codemirror/language';
 import { clarityLanguage, clarityHighlightStyle } from './language.js';
 import { appearanceExtension } from './appearance.js';
 
 // Marks transactions that originate from the instrument panel, so the sync
 // pipeline can skip panel regeneration (replaces the isUpdatingFromText flag)
 export const uiEditAnnotation = Annotation.define();
+
+const setLoopLine = StateEffect.define();
+const playing = Decoration.mark({ class: 'cm-loop-playing' });
+
+// Source lines belong to one parsed document. Clear the marker on edits
+// until the sequencer can supply a line from the new score.
+export const loopLineExtension = StateField.define({
+  create: () => null,
+  update(lines, tr) {
+    if (tr.docChanged) return null;
+    for (const effect of tr.effects) if (effect.is(setLoopLine)) return effect.value;
+    return lines;
+  },
+  provide: field => EditorView.outerDecorations.compute([field], state => {
+    const lines = state.field(field);
+    if (!lines) return Decoration.none;
+    const marks = [];
+    for (const line of lines) {
+      if (!line) continue;
+      const { from, text } = state.doc.line(line);
+      const code = text.replace(/(?:^|\s)#.*/, '').trimEnd();
+      if (code) marks.push(playing.range(from + code.search(/\S/), from + code.length));
+    }
+    return Decoration.set(marks, true);
+  }),
+});
+
+/** Mark the current note and song section without moving the caret. */
+export function markLoopLine(view, line, section = null) {
+  const safe = n => Number.isInteger(n) && n > 0 && n <= view.state.doc.lines ? n : null;
+  line = safe(line);
+  section = safe(section);
+  const current = view.state.field(loopLineExtension);
+  if ((current?.[0] ?? null) === line && (current?.[1] ?? null) === section) return;
+  view.dispatch({
+    effects: setLoopLine.of(line || section ? [line, section] : null),
+    annotations: Transaction.addToHistory.of(false),
+  });
+}
 
 const clarityTheme = EditorView.theme({
   '&': {
@@ -27,6 +66,13 @@ const clarityTheme = EditorView.theme({
     fontFamily: 'var(--font-mono)',
   },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent)' },
+  '.cm-loop-playing': {
+    textDecorationLine: 'underline',
+    textDecorationColor: 'var(--spot, var(--accent))',
+    textDecorationThickness: '2px',
+    textUnderlineOffset: '3px',
+    textDecorationSkipInk: 'none',
+  },
   '&.cm-focused': { outline: 'none' },
   '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
     backgroundColor: 'var(--accent-soft)',
@@ -105,6 +151,8 @@ export function createEditor({ parent, doc, extraKeymap = [], extensions = [], o
       history(),
       drawSelection(),
       indentUnit.of('  '),
+      indentOnInput(),
+      loopLineExtension,
       clarityTheme,
       appearanceExtension,
       keymap.of([

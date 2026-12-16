@@ -898,6 +898,20 @@ const TRIGGER_SCHEMAS = {
   }
 };
 
+// A named instrument owns its oscillators and can override individual
+// stages of the master envelope. Output level and tempo stay on the master.
+TRIGGER_SCHEMAS.instrument = {
+  description: 'Define a sound for one or more tracks',
+  requiresName: true,
+  canHaveAttributes: true,
+  canContainComponents: true,
+  canOverrideVariables: true,
+  attributes: Object.fromEntries(['attack', 'decay', 'sustain', 'release'].map(name => {
+    const attr = TRIGGER_SCHEMAS.master.attributes[name];
+    return [name, { ...attr, description: attr.description.replace('Master', 'Instrument') }];
+  })),
+};
+
 // A controller pad (MIDI channel 10, numbered from 1) acts like a held key:
 // hold it to pick a chord, play mode or pitch shift for the notes you play
 TRIGGER_SCHEMAS.pad = {
