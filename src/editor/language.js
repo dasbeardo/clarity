@@ -64,7 +64,7 @@ export const clarityLanguage = StreamLanguage.define({
 // live inside CodeMirror's generated rules, so theme changes apply
 // without re-configuring the editor)
 export const clarityHighlightStyle = HighlightStyle.define([
-  // Riso themes set --kw-weight / --kw-line: bold, underlined in spot ink
+  // Riso themes set --kw-weight (bold); --kw-line can underline in spot ink
   {
     tag: t.keyword,
     color: 'var(--syntax-keyword)',

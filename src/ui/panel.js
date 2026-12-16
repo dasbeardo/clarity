@@ -15,6 +15,15 @@ class UIGenerator {
     this.store = store;
     this.schemas = schemas;
     this.isUpdatingFromText = false;
+    this.sectionColors = new Map(); // set by the app after each parse
+  }
+
+  /** Give a card its section's colour (src/ui/section-colors.js) */
+  _paint(section, key) {
+    const color = this.sectionColors.get(key);
+    if (!color) return;
+    section.classList.add('has-section-color');
+    section.style.setProperty('--sec', color.css);
   }
 
   /**
@@ -43,6 +52,33 @@ class UIGenerator {
     this._generateKeyScopes(container, 'pad');
 
     this._titleLongLabels(container);
+  }
+
+  /**
+   * Text with each variable name in it made a link to its definition
+   * (calls this.onVariableLink(name); set by the app)
+   */
+  _linkVariables(text) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of String(text).matchAll(/[A-Za-z_]\w*/g)) {
+      if (!this.store?.getVariableMetadata?.(m[0])) continue;
+      frag.append(text.slice(last, m.index));
+      const link = document.createElement('a');
+      link.className = 'var-link';
+      link.href = '#';
+      link.textContent = m[0];
+      link.title = `go to ${m[0]}`;
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.onVariableLink?.(m[0]);
+      });
+      frag.append(link);
+      last = m.index + m[0].length;
+    }
+    frag.append(String(text).slice(last));
+    return frag;
   }
 
   /** Labels sit in a narrow column and may be cut short: keep the full text as a tooltip */
@@ -280,6 +316,7 @@ class UIGenerator {
     const section = document.createElement('div');
     section.className = 'controls-section module-card module-trigger';
     section.id = `${type}-section`;
+    this._paint(section, `trigger:${type}`);
 
     const header = document.createElement('h2');
     const nameSpan = document.createElement('span');
@@ -527,6 +564,7 @@ class UIGenerator {
     section.className = `controls-section module-card module-${role}`;
     section.dataset.componentName = component.name;
     section.dataset.componentType = component.type;
+    this._paint(section, `component:${component.name}`);
 
     // Name first (big), kind after (small): "lead  oscillator"
     const header = document.createElement('h2');
@@ -578,6 +616,7 @@ class UIGenerator {
 
     const section = document.createElement('div');
     section.className = 'controls-section trigger-section module-card module-trigger';
+    this._paint(section, `trigger:${scopeKey}`);
 
     const header = document.createElement('h2');
     const nameSpan = document.createElement('span');
@@ -648,7 +687,7 @@ class UIGenerator {
     // console.log('Creating control for', attrName, '- attrValue:', attrValue, 'usesVariable:', usesVariable, 'currentValue:', currentValue);
 
     if (usesVariable) {
-      label.textContent += ` (${actualValue.value})`;
+      label.append(' (', this._linkVariables(actualValue.value), ')');
     }
 
     // Create appropriate control based on attribute type
@@ -735,7 +774,7 @@ class UIGenerator {
       // Check if this attribute uses an expression or variable
       const usesExpression = actualValue && typeof actualValue === 'object' && actualValue.type === 'expression';
       if (usesExpression) {
-        valueDisplay.textContent = `${this._formatValue(currentValue, unit)} (${actualValue.value})`;
+        valueDisplay.append(`${this._formatValue(currentValue, unit)} (`, this._linkVariables(actualValue.value), ')');
       } else {
         valueDisplay.textContent = this._formatValue(
           currentValue !== null ? currentValue : (attrSchema.default || 0), unit);

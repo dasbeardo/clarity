@@ -28,16 +28,16 @@
   <meta name="author" content="Nick Pyati">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>clarity</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="topbar">
-    <button id="wordmark" class="wordmark overprint" data-t="clarity" title="About Clarity, help and shortcuts">clarity</button>
-    <span class="tagline">a synthesizer you write</span>
+    <button id="wordmark" class="wordmark overprint" data-t="clarity" data-wordmark title="About Clarity, help and shortcuts">clarity</button>
     <nav class="topbar-links" aria-label="Clarity">
       <button data-action="share" title="Copy a link that opens this exact instrument">share</button>
       <button data-action="starters" title="Open a starter instrument">starters</button>
-      <button data-action="themes" title="Pick a colour theme">themes</button>
       <button data-action="help" title="About Clarity, help and shortcuts">help</button>
       <button data-action="claude" title="Chat with Claude about this instrument">claude</button>
     </nav>
@@ -45,7 +45,7 @@
   <div class="container">
     <!-- Left Pane: Text Editor -->
     <div class="left-pane">
-      <div class="pane-header"><button id="help-trigger" class="pane-header-btn" title="About Clarity, help and shortcuts"><span class="wordmark wordmark-sm overprint" data-t="clarity">clarity</span></button></div>
+      <div class="pane-header"><button id="help-trigger" class="pane-header-btn" title="About Clarity, help and shortcuts"><span class="wordmark wordmark-sm overprint" data-t="clarity" data-wordmark>clarity</span></button></div>
       <div id="parameters"></div>
       <div id="parse-status" class="hidden"></div>
     </div>
@@ -53,6 +53,11 @@
     <!-- Middle Pane: Instrument Controls -->
     <div class="middle-pane">
       <div class="pane-header">instrument panel</div>
+      <div class="panel-filter" role="search">
+        <span class="panel-filter-ghost" aria-hidden="true"></span>
+        <input type="text" placeholder="filter: osc, lfo, lead…" aria-label="Filter the panel by section name or type" autocomplete="off" spellcheck="false" title="Filter the panel by name or type. Tab completes. Cmd/Ctrl-Shift-F or / to jump here.">
+        <ul class="panel-filter-list" hidden></ul>
+      </div>
       <!-- Dynamic oscillator/component sections generated from text -->
       <div id="oscillators-container"></div>
     </div>
