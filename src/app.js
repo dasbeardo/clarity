@@ -367,8 +367,9 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
 const noteHandles = new Map(); // 'kb-z' | 'midi-60' -> NoteHandle
 const heldNotes = new Map();   // inputId -> { midiNote, velocity } (for re-voicing)
 
-// Arpeggios and bass rhythms change the sounding notes between key events
-setInterval(() => { if (heldNotes.size > 0) updateNoteDisplay(); }, 120);
+// Scheduled bass and arp notes can outlast the key. Refresh until they clear.
+let showingNotes = false;
+setInterval(() => { if (heldNotes.size || showingNotes) updateNoteDisplay(); }, 120);
 
 function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope() } = {}) {
   if (!audioEngine) return;
@@ -415,7 +416,8 @@ function updateNoteDisplay() {
   if (!noteDisplayText || !audioEngine) return;
 
   const voices = audioEngine.activeVoiceInfo();
-  if (voices.length === 0) {
+  showingNotes = voices.length > 0;
+  if (!showingNotes) {
     noteDisplayText.textContent = '--';
     return;
   }
