@@ -21,6 +21,19 @@ async function run() {
   const view = win.clarityEditor;
   const doc = () => view.state.doc.toString();
 
+  // A G3 on the computer keyboard and a G3 from another source must
+  // have independent lifetimes when focus returns to the score.
+  const engine = win.audioEngine;
+  const keyboard = win.document.getElementById('virtual-keyboard');
+  const held = engine.noteOn(55, { velocity: 0 });
+  keyboard.focus();
+  keyboard.dispatchEvent(new win.KeyboardEvent('keydown', { key: ',', bubbles: true }));
+  const both = engine.handles.size === 2;
+  view.focus();
+  report('keyboard blur releases only its own G3',
+    both && engine.handles.size === 1 && engine.handles.has(held.id));
+  held.off();
+
   // Test 1: editing master volume in text flows through the debounced
   // parse into the store (audio params aren't assertable while the
   // headless context is suspended)

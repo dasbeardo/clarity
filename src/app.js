@@ -744,15 +744,22 @@ document.addEventListener('pointercancel', (e) => {
 
 document.addEventListener('blur', (e) => {
   if (e.target.id === 'virtual-keyboard' && audioEngine) {
-    stopAllNotes();
-    activeKeys.forEach(key => {
+    // Only the virtual keyboard loses its key-up events on blur. Keep
+    // other input sources, including pedal-held MIDI notes, sounding.
+    for (const key of activeKeys) {
+      stopNote(`kb-${key}`);
       const keyElement = document.querySelector(`.key-label[data-key="${key}"]`);
       if (keyElement) keyElement.classList.remove('active');
-    });
-    activeKeys.clear();
-    for (const scope of [...activeModifierScopes]) {
-      if (scope.startsWith('key_')) activeModifierScopes.delete(scope);
     }
+    activeKeys.clear();
+    pointerKeys.clear();
+    let revoice = false;
+    for (const scope of activeModifierScopes) {
+      if (!scope.startsWith('key_')) continue;
+      if (isChordScope(scope)) revoice = true;
+      activeModifierScopes.delete(scope);
+    }
+    if (revoice) revoiceHeldNotes();
   }
 }, true);
 
