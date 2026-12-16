@@ -182,11 +182,11 @@
 }
 
 /* Section names: big bold condensed, a bar of spot ink printed over them */
-:root[data-theme="riso"] .controls-section h2 {
+:root:is([data-theme="riso"], [data-theme="spray"]) .controls-section h2 {
   align-items: baseline;
   gap: var(--space-3);
 }
-:root[data-theme="riso"] .controls-section h2::before { display: none; }
+:root:is([data-theme="riso"], [data-theme="spray"]) .controls-section h2::before { display: none; }
 :root[data-theme="riso"] .controls-section h2 .module-name {
   position: relative;
   font-family: 'Optic Condensed', var(--font-ui);
@@ -207,7 +207,7 @@
   pointer-events: none;
 }
 :root[data-theme="riso"] .module-card .module-card h2 .module-name { font-size: 20px; line-height: 22px; }
-:root[data-theme="riso"] .controls-section h2 .module-kind { font-size: var(--text-base); font-weight: 400; color: var(--ink); }
+:root:is([data-theme="riso"], [data-theme="spray"]) .controls-section h2 .module-kind { font-size: var(--text-base); font-weight: 400; color: var(--ink); }
 
 /* Wordmark and readout in heavy expanded */
 :root[data-theme="riso"] .wordmark {
@@ -223,12 +223,12 @@
   line-height: 1.05;
   color: var(--ink);
 }
-:root[data-theme="riso"] .topbar { border-bottom: 2px solid var(--ink); }
-:root[data-theme="riso"] .pane-header,
-:root[data-theme="riso"] .pane-header-btn { font-weight: 700; color: var(--ink); }
+:root:is([data-theme="riso"], [data-theme="spray"]) .topbar { border-bottom: 2px solid var(--ink); }
+:root:is([data-theme="riso"], [data-theme="spray"]) .pane-header,
+:root:is([data-theme="riso"], [data-theme="spray"]) .pane-header-btn { font-weight: 700; color: var(--ink); }
 
 /* Sliders: a framed box filled with spot ink, an ink tick that pokes out */
-:root[data-theme="riso"] input[type="range"] {
+:root:is([data-theme="riso"], [data-theme="spray"]) input[type="range"] {
   height: 14px;
   margin: 4px 0;
   border: 2px solid var(--ink);
@@ -241,29 +241,29 @@
   ) content-box;
   padding: 2px;
 }
-:root[data-theme="riso"] input[type="range"]::-webkit-slider-thumb { background: var(--ink); width: 2px; height: 22px; }
-:root[data-theme="riso"] input[type="range"]::-moz-range-thumb { background: var(--ink); width: 2px; height: 22px; }
-:root[data-theme="riso"] .slider-value { color: var(--ink); font-weight: 500; }
-:root[data-theme="riso"] .slider-container label { color: var(--ink); font-weight: 400; }
+:root:is([data-theme="riso"], [data-theme="spray"]) input[type="range"]::-webkit-slider-thumb { background: var(--ink); width: 2px; height: 22px; }
+:root:is([data-theme="riso"], [data-theme="spray"]) input[type="range"]::-moz-range-thumb { background: var(--ink); width: 2px; height: 22px; }
+:root:is([data-theme="riso"], [data-theme="spray"]) .slider-value { color: var(--ink); font-weight: 500; }
+:root:is([data-theme="riso"], [data-theme="spray"]) .slider-container label { color: var(--ink); font-weight: 400; }
 
 /* Keys: ink edges; held keys solid ink with a spot block overprinted */
-:root[data-theme="riso"] .key-label {
+:root:is([data-theme="riso"], [data-theme="spray"]) .key-label {
   background: var(--paper);
   border: 2px solid var(--ink);
   color: var(--ink);
 }
-:root[data-theme="riso"] .key-label.has-definition {
+:root:is([data-theme="riso"], [data-theme="spray"]) .key-label.has-definition {
   background: var(--accent-warm-soft);
   border-color: var(--ink);
   color: var(--ink);
 }
-:root[data-theme="riso"] .key-label.active,
-:root[data-theme="riso"] .key-label.has-definition.active {
+:root:is([data-theme="riso"], [data-theme="spray"]) .key-label.active,
+:root:is([data-theme="riso"], [data-theme="spray"]) .key-label.has-definition.active {
   background: var(--ink);
   color: var(--paper);
   border-color: var(--ink);
 }
-:root[data-theme="riso"] .key-label.active::before {
+:root:is([data-theme="riso"], [data-theme="spray"]) .key-label.active::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -274,14 +274,14 @@
 }
 
 /* Editor: keywords bold, underlined in spot ink; numbers bold ink */
-:root[data-theme="riso"] #parameters .cm-content {
+:root:is([data-theme="riso"], [data-theme="spray"]) #parameters .cm-content {
   --kw-weight: 700;
   --kw-line: underline;
   --num-weight: 700;
 }
-:root[data-theme="riso"] #parameters .cm-cursor { border-left-color: var(--ink); border-left-width: 2px; }
-:root[data-theme="riso"] #parameters .cm-selectionBackground,
-:root[data-theme="riso"] #parameters .cm-focused .cm-selectionBackground { background: var(--accent-soft) !important; }
+:root:is([data-theme="riso"], [data-theme="spray"]) #parameters .cm-cursor { border-left-color: var(--ink); border-left-width: 2px; }
+:root:is([data-theme="riso"], [data-theme="spray"]) #parameters .cm-selectionBackground,
+:root:is([data-theme="riso"], [data-theme="spray"]) #parameters .cm-focused .cm-selectionBackground { background: var(--accent-soft) !important; }
 
 /* Palette: theme entries show the wordmark printed in their inks */
 .command-item.has-preview {
@@ -326,6 +326,11 @@
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+}
+
+/* Repeated taps on controls should still allow scrolling and pinch zoom. */
+:where(button, a, label, input, select, [role="button"], .command-item) {
+  touch-action: manipulation;
 }
 
 body {
@@ -419,42 +424,132 @@ body {
 /* Right Pane - Visualizer & Input */
 .right-pane {
   width: 320px;
+  container-type: size;
   background: var(--bg-deep);
   overflow-y: auto;
   padding: var(--space-5);
   height: 100vh;
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-2);
 }
 
-/* Audio Visualizer */
+/* Audio visualizer. The whole plot is one button. Expand sits in the
+   divider so it never covers a peak, an axis, or the tap target. */
 .waveform-container {
-  position: sticky;
-  top: 0;
-  z-index: 100;
-  background: var(--bg-deep);
+  position: relative;
+  flex: none;
   border-bottom: 1px solid var(--border);
-  padding: var(--space-4);
-  height: 240px;
+  padding-bottom: 22px;
 }
-
-.waveform-container.hidden {
+.waveform-container.hidden, #scope-jump, .scope-restore, .scope-wide .scope-enlarge {
   display: none;
 }
 
+#scope-cycle, #scope-expand, #scope-jump {
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#scope-cycle, #waveform-canvas { display: block; width: 100%; }
 #waveform-canvas {
-  width: 100%;
-  height: 100%;
+  aspect-ratio: 400 / 212;
   background: var(--bg-surface);
-  border-radius: var(--radius);
+}
+#scope-expand {
+  position: absolute;
+  right: -6px;
+  bottom: -22px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+#scope-expand svg {
+  box-sizing: content-box;
+  padding: 6px 8px;
+  background: var(--bg-deep);
+}
+.scope-wide .scope-restore { display: inline; }
+#scope-expand:hover, #scope-expand:focus-visible { color: var(--text); }
+#scope-jump[aria-pressed="true"] { background: var(--accent-soft); }
+
+/* Keep the instrument controls and keyboard available on desktop. */
+@media (min-width: 761px) {
+  .container.scope-wide .right-pane { width: 44%; padding-block: var(--space-2); }
+  .container.scope-wide .middle-pane { width: clamp(224px, 25%, 340px); }
+  .container.scope-wide .middle-pane #oscillators-container {
+    display: flex;
+    columns: auto;
+  }
+  .scope-wide .waveform-container {
+    width: 100%;
+    max-width: max(210px, calc(188cqh - 64px));
+    margin-inline: auto;
+  }
+}
+@media (min-width: 761px) and (max-width: 960px) {
+  .container.scope-wide .right-pane { width: 38%; }
+}
+@media (max-width: 760px) {
+  #scope-jump { display: grid; flex: none; place-items: center; width: 30px; min-height: 36px; }
+}
+
+/* On a phone the graph already spans the page. Expand frees the screen
+   for the music and keeps Play/Stop and the song position within reach.
+   The short-height condition keeps this layout when the phone rotates. */
+@media (max-width: 760px), (max-height: 500px) {
+  body:has(.scope-wide) { height: 100dvh; }
+  body:has(.scope-wide) :is(.topbar, #shared-draft, .keyboard-strip),
+  .container.scope-wide > :is(.left-pane, .middle-pane),
+  .scope-wide ~ #sequencer .loop-score,
+  .scope-wide ~ #sequencer .loop-toolbar > :not(#loop-play),
+  .scope-wide ~ #sequencer :is(#loop-song-map, #loop-song-name) { display: none; }
+  .container.scope-wide > .right-pane {
+    flex: 1;
+    width: 100%;
+    padding: 8px;
+    justify-content: safe center;
+    scrollbar-width: none;
+  }
+  .scope-wide .waveform-container {
+    width: 100%;
+    max-width: calc(188cqh - 94px);
+    margin-inline: auto;
+  }
+  .scope-wide ~ #sequencer:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-block: 0;
+    min-height: 48px;
+  }
+  .scope-wide ~ #sequencer #loop-song { border: 0; margin: 0; }
+  .scope-wide ~ #sequencer #loop-play { min-height: 44px; }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .scope-wide #waveform-canvas { height: min(100cqw, 68cqh); }
+}
+@media (max-height: 500px) {
+  .scope-wide .note-display { display: none; }
+  /* Let the score and keys scroll down instead of crushing the workspace
+     to zero height when a phone rotates or opens the software keyboard. */
+  body:not(:has(.scope-wide)) { height: 100dvh; overflow-y: auto; }
+  body:not(:has(.scope-wide)) .container { min-height: max(166px, 48dvh); }
+}
+@media (max-width: 440px) {
+  .topbar .topbar-links button { padding-inline: 3px; font-size: clamp(11px, 3vw, 12px); }
+  :root:is([data-theme="riso"], [data-theme="spray"]) .topbar .topbar-links button { font-weight: 400; }
 }
 
 /* Note Display */
 .note-display {
-  position: sticky;
-  top: 0;
-  z-index: 100;
+  flex: none;
   background: var(--bg-deep);
   border-bottom: 1px solid var(--border);
   padding: var(--space-4);
@@ -570,6 +665,8 @@ body {
 
 /* Selects — custom chevron, no native chrome */
 select {
+  --select-chevron: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%),
+                    linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
   width: 100%;
   padding: var(--space-2) var(--space-3);
   background-color: var(--bg-raised);
@@ -582,8 +679,7 @@ select {
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%),
-                    linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
+  background-image: var(--select-chevron);
   background-position: calc(100% - 16px) 55%, calc(100% - 11px) 55%;
   background-size: 5px 5px;
   background-repeat: no-repeat;
@@ -1493,6 +1589,35 @@ body {
 }
 .topbar-links button:hover { text-decoration: underline; text-decoration-color: var(--spot, var(--accent)); text-decoration-thickness: 3px; text-underline-offset: 4px; }
 
+#shared-draft:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-5);
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-base);
+}
+#shared-name {
+  max-width: 40ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#shared-draft button {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#shared-draft button:hover { text-decoration-thickness: 2px; }
+#shared-save { margin-left: auto; }
+
 :root[data-topbar="off"] .topbar { display: none; }
 :root:not([data-topbar="off"]) .pane-header { display: none; }
 /* The top bar's "claude" link stands in for the round button */
@@ -1522,6 +1647,14 @@ body {
     break-inside: avoid;
     margin-bottom: var(--space-5);
   }
+  /* Balance a whole instrument across two columns. Let the pane scroll
+     down to the remaining controls instead of creating columns offscreen. */
+  .middle-pane:has(.instrument-controls) { overflow-y: auto; }
+  .middle-pane #oscillators-container:has(.instrument-controls) {
+    flex: none;
+    overflow: visible;
+  }
+  #oscillators-container:has(.instrument-controls) .slider-container { margin-bottom: var(--space-2); }
 }
 
 /* Controls on one line: label | control | value */
@@ -1657,8 +1790,8 @@ body {
     padding-bottom: var(--space-4);
   }
 }
-:root[data-theme="riso"] #virtual-keyboard .key-label { padding: 4px 2px; }
-:root[data-theme="riso"] #virtual-keyboard .key-label[data-chord]::after {
+:root:is([data-theme="riso"], [data-theme="spray"]) #virtual-keyboard .key-label { padding: 4px 2px; }
+:root:is([data-theme="riso"], [data-theme="spray"]) #virtual-keyboard .key-label[data-chord]::after {
   font-family: 'Optic Condensed', var(--font-ui);
   font-size: 9px;
   letter-spacing: -0.02em;
@@ -1667,3 +1800,98 @@ body {
 /* Small wordmark in the editor's pane header (shown when the top bar is hidden) */
 .pane-header-btn .wordmark-sm { font-size: 15px; }
 :root[data-theme="riso"] .pane-header-btn .wordmark-sm { font-size: 17px; }
+
+/* Splash uses Nick's drawn wordmark and the six paints from Spray.
+   Keep the ink and paper controls shared with the Riso themes. */
+:root[data-theme="spray"] {
+  --spray-yellow: #F2B22E;
+  --spray-blue: #3E9BDB;
+  --spray-green: #3FAE4B;
+  --spray-red: #EC4B37;
+  --spray-pink: #EE7FB2;
+  --spray-orange: #F5862C;
+}
+[data-wordmark] { display: none; }
+.theme-tile svg { height: 38px; width: auto; }
+.theme-tile .wm-face { fill: var(--tile-paper); }
+.theme-tile .wm-outline { fill: var(--tile-ink); }
+
+:root[data-theme="spray"] .tagline,
+:root[data-theme="spray"] :is(#wordmark, #help-trigger) .overprint { display: none; }
+:root[data-theme="spray"] [data-wordmark] { display: block; }
+[data-wordmark] .wm-face { fill: var(--paper); }
+[data-wordmark] .wm-outline { fill: var(--ink); }
+[data-wordmark] svg { display: block; width: auto; height: 32px; overflow: visible; }
+:root[data-theme="spray"] #wordmark {
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  margin-bottom: -36px;
+  z-index: 2;
+}
+#wordmark svg { height: clamp(78px, 6.7vw, 112px); }
+/* Reserve the overhang outside the scroll area so it never hides the caret. */
+:root[data-theme="spray"]:not([data-topbar="off"]) .left-pane { padding-top: 32px; }
+:root[data-theme="spray"] #shared-draft:not([hidden]) { padding-left: 236px; }
+:root[data-theme="spray"] #parameters .cm-content { --kw-line: none; padding-left: 28px; }
+:root[data-theme="spray"] .section-heading { position: relative; }
+:root[data-theme="spray"] .section-heading::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: var(--sec);
+  pointer-events: none;
+}
+:root[data-theme="spray"] :is(.module-card, .key-label.has-definition) {
+  --spot: var(--sec, var(--spray-orange));
+  --accent-soft: color-mix(in srgb, var(--spot) 30%, transparent);
+  --accent-warm-soft: var(--accent-soft);
+}
+:root[data-theme="spray"] .note-chord {
+  font: 650 28px/1.05 'Fredoka Variable', var(--font-ui);
+  color: var(--ink);
+}
+/* Two strokes behind the original type leave a fine paper gap. */
+:root[data-theme="spray"] .module-name {
+  position: relative;
+  isolation: isolate;
+  font: 650 26px/1.15 'Fredoka Variable', var(--font-ui);
+  letter-spacing: -.01em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+:root[data-theme="spray"] .module-card .module-card .module-name { font-size: 20px; }
+:root[data-theme="spray"] .module-name::before,
+:root[data-theme="spray"] .module-name::after {
+  content: attr(data-t);
+  content: attr(data-t) / "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  color: var(--paper);
+  -webkit-text-stroke: .17em var(--paper);
+  pointer-events: none;
+}
+:root[data-theme="spray"] .module-name::before {
+  z-index: -2;
+  -webkit-text-stroke: .48em var(--spot);
+}
+@media (max-width: 760px) {
+  :root[data-theme="spray"] #wordmark { margin-bottom: 0; align-self: center; }
+  #wordmark svg { height: 38px; }
+  :root[data-theme="spray"]:not([data-topbar="off"]) .left-pane { padding-top: 0; }
+  :root[data-theme="spray"] #shared-draft:not([hidden]) { padding-left: var(--space-4); }
+}
+
+/* iOS zooms in when a small field receives focus. Respect larger editor sizes. */
+@media (any-pointer: coarse), (max-width: 760px) {
+  #sequencer :is(input, select), select, #claude-model, #claude-input, #command-search {
+    font-size: 16px;
+  }
+  #parameters .cm-content { font-size: max(1em, 16px); }
+}

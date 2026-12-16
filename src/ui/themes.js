@@ -1,6 +1,7 @@
 /**
- * Themes. Two kinds:
+ * Themes. Three kinds:
  *
+ * - Splash: Nick's Spray palette and drawn wordmark on warm paper.
  * - classic: the original Tomorrow-Night dark and its light twin, defined
  *   as token blocks in style.css (:root[data-theme="dark"|"light"]).
  * - riso: two inks on a paper stock, like a risograph print. Each is just
@@ -12,7 +13,8 @@
  */
 
 const STORAGE_KEY = 'clarity.theme';
-export const DEFAULT_THEME = 'riso-blue-pink';
+export const DEFAULT_THEME = 'spray';
+const SPRAY_THEME = { id: 'spray', name: 'Splash', paper: '#F3F1EC', ink: '#1C1C1C', spot: '#A8A196' };
 
 // paper = stock, ink = the dark/structural ink (all text), spot = the
 // second ink (fills, highlights, values). blend: how the spot overprints.
@@ -43,7 +45,7 @@ const CLASSIC_SWATCHES = {
   light: ['#f6f6f4', '#2c2f31', '#0e8a72'],
 };
 
-export const ALL_THEMES = [...RISO_THEMES, ...CLASSIC_THEMES];
+export const ALL_THEMES = [SPRAY_THEME, ...RISO_THEMES, ...CLASSIC_THEMES];
 
 // ---------------------------------------------------------------------------
 // Colour math
@@ -97,8 +99,9 @@ export function readable(color, bg, toward, ratio) {
 // ---------------------------------------------------------------------------
 
 /** All design tokens for a riso theme, derived from its three colours. */
-export function risoTokens({ paper, ink, spot }) {
+export function risoTokens({ id, paper, ink, spot }) {
   const dark = luminance(paper) < 0.2;
+  const face = id === 'spray' ? "'Archivo Variable'" : "'Optic'";
   // Spot ink is often too light to read as text (sunflower, mint, aqua on
   // cream); text uses a version pulled toward the ink until it reads.
   const spotText = readable(spot, paper, ink, 4.5);
@@ -140,8 +143,8 @@ export function risoTokens({ paper, ink, spot }) {
     '--module-trigger': ink,
     '--module-variable': faint,
 
-    '--font-mono': "'Optic', ui-sans-serif, system-ui, sans-serif",
-    '--font-ui': "'Optic', ui-sans-serif, system-ui, sans-serif",
+    '--font-mono': `${face}, ui-sans-serif, system-ui, sans-serif`,
+    '--font-ui': `${face}, ui-sans-serif, system-ui, sans-serif`,
   };
 }
 
@@ -155,6 +158,7 @@ let current = null;
 const listeners = new Set();
 
 export function findTheme(id) {
+  if (id === 'splash') return SPRAY_THEME;
   return ALL_THEMES.find(t => t.id === id) || null;
 }
 
@@ -169,7 +173,7 @@ export function applyTheme(id, { persist = true } = {}) {
   for (const name of RISO_TOKEN_NAMES) root.style.removeProperty(name);
 
   if (theme.paper) {
-    root.dataset.theme = 'riso';
+    root.dataset.theme = theme.id === 'spray' ? 'spray' : 'riso';
     const tokens = risoTokens(theme);
     for (const [name, value] of Object.entries(tokens)) root.style.setProperty(name, value);
     root.style.colorScheme = luminance(theme.paper) < 0.2 ? 'dark' : 'light';
@@ -204,10 +208,10 @@ export function onThemeApplied(fn) {
 export function themeCommands() {
   return ALL_THEMES.map(theme => ({
     name: `Theme: ${theme.name}`,
-    description: theme.paper
+    description: theme.id === 'spray' ? 'Spray palette · six section colours on warm paper' : theme.paper
       ? `${theme.ink.toLowerCase()} + ${theme.spot.toLowerCase()} on ${theme.paper.toLowerCase()}`
       : 'The original Clarity colours, in JetBrains Mono',
-    preview: theme.paper
+    preview: theme.id === 'spray' ? { paper: theme.paper, ink: theme.ink, spray: true } : theme.paper
       ? { paper: theme.paper, ink: theme.ink, spot: theme.spot, blend: luminance(theme.paper) < 0.2 ? 'screen' : 'multiply', riso: true }
       : { paper: CLASSIC_SWATCHES[theme.id][0], ink: CLASSIC_SWATCHES[theme.id][1], spot: 'transparent', blend: 'normal', riso: false },
     run: () => { applyTheme(theme.id); },

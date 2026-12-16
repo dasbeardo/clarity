@@ -546,6 +546,12 @@ function initOffline() {
 export async function initClaudePanel(opts) {
   hooks = opts;
 
+  // Static hosting has no CLI bridge. Avoid probing the host's root API.
+  if (import.meta.env.PROD) {
+    initOffline();
+    return;
+  }
+
   // The chat needs the dev server's CLI bridge; without it, explain
   let live = false;
   try {

@@ -9,14 +9,14 @@
  */
 import { SEED_DOCUMENT } from './seed-document.js';
 import { TRIGGER_SCHEMAS, initializeChordValues } from './dsl/schemas.js';
-import { instanceStore } from './dsl/instance-store.js';
+import { InstanceStore, instanceStore } from './dsl/instance-store.js';
 import { parser, initializeParser } from './dsl/parser.js';
 import { uiGenerator, initializeUIGenerator } from './ui/panel.js';
-import { waveformVisualizer, initializeVisualizer } from './ui/visualizer.js';
+import { initializeVisualizer } from './ui/visualizer.js';
 import { audioEngine, initializeAudioEngine } from './engine/engine.js';
 import { Transport } from './engine/transport.js';
 import { PRESETS } from './presets.js';
-import { createLibrary } from './instruments.js';
+import { createLibrary, LIBRARY_KEY } from './instruments.js';
 import { createEditor, uiEditAnnotation } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
 import { buildCommands, setupPalette, openPalette } from './editor/palette.js';
@@ -27,6 +27,10 @@ import { toggleCheatsheet } from './ui/cheatsheet.js';
 import { toggleHelp } from './ui/help.js';
 import { initClaudePanel } from './ui/claude-panel.js';
 import { initTheme, themeCommands } from './ui/themes.js';
+import wordmark from './ui/wordmark.svg?raw';
+import { sectionColors } from './ui/section-colors.js';
+import { sectionColorHighlight, setSectionColors } from './editor/section-colors.js';
+import { createSequencer } from './ui/sequencer.js';
 
 // ============================================================================
 // BOOTSTRAP
@@ -34,13 +38,15 @@ import { initTheme, themeCommands } from './ui/themes.js';
 
 let audioContext;
 let editorView = null;
+let sequencer = null;
 
 function initializeNewArchitecture() {
   initializeChordValues();
   initializeParser();
   initializeUIGenerator();
-  const engine = initializeAudioEngine(audioContext, instanceStore);
-  // Arpeggios and bass rhythms schedule through the lookahead transport
+  // The parser resets its store on every keystroke. Keep a stable store
+  // for audio so an incomplete score cannot change the running patch.
+  const engine = initializeAudioEngine(audioContext, new InstanceStore());
   const transport = new Transport(audioContext);
   engine.setTransport(transport);
   transport.start();
@@ -50,34 +56,6 @@ function initializeNewArchitecture() {
 // ============================================================================
 // DOCUMENT PERSISTENCE
 // ============================================================================
-
-const DOC_STORAGE_KEY = 'clarity.doc';
-
-// Autosave is best-effort; the text itself is the source of truth, so a
-// restored document with errors is shown with inline markers, never discarded
-function autosaveDocument(text) {
-  try {
-    localStorage.setItem(DOC_STORAGE_KEY, JSON.stringify({
-      version: 1,
-      text,
-      savedAt: Date.now(),
-    }));
-  } catch (e) {
-    // Storage full or denied — keep playing without persistence
-  }
-}
-
-function loadSavedDocument() {
-  try {
-    const raw = localStorage.getItem(DOC_STORAGE_KEY);
-    if (!raw) return null;
-    const saved = JSON.parse(raw);
-    return typeof saved.text === 'string' ? saved.text : null;
-  } catch (e) {
-    console.warn('Saved document unreadable, starting from seed:', e);
-    return null;
-  }
-}
 
 // Shared instruments travel in the URL fragment (#doc=base64) — no backend
 function encodeDocForShare(text) {
@@ -93,6 +71,28 @@ function decodeSharedDocument() {
     console.warn('Share link unreadable:', e);
     return null;
   }
+}
+
+const shared = decodeSharedDocument();
+const isSharedTab = shared !== null || history.state?.clarityTabDraft === true;
+const library = createLibrary(localStorage, isSharedTab ? sessionStorage : localStorage);
+
+// Keep the original link copyable until an edit, save or switch. After
+// that, reload should restore this tab's latest draft instead of the link.
+function detachShareLink() {
+  if (!isSharedTab || !location.hash.startsWith('#doc=')) return;
+  history.replaceState({ ...history.state, clarityTabDraft: true }, '', location.pathname + location.search);
+}
+
+function returnToDraft() {
+  const name = library.current();
+  const original = name ? library.get(name) : shared;
+  if (getDocumentText() !== original &&
+      !window.confirm('Return to your draft and discard unsaved changes in this tab?')) return;
+  const state = { ...history.state };
+  delete state.clarityTabDraft;
+  history.replaceState(state, '', location.pathname + location.search);
+  location.reload();
 }
 
 async function copyShareLink() {
@@ -146,6 +146,14 @@ function scheduleSync() {
   }, SYNC_DEBOUNCE_MS);
 }
 
+// A key press or transport action may arrive before the typing debounce.
+function flushSync() {
+  if (syncTimer === null) return;
+  clearTimeout(syncTimer);
+  syncTimer = null;
+  syncUIFromText();
+}
+
 // Surface parse errors in the status strip under the editor
 function updateParseStatus(result) {
   const statusEl = document.getElementById('parse-status');
@@ -176,15 +184,20 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
   }
 
   updateParseStatus(result);
+  if (rebuildUI) {
+    const { cards, headings } = sectionColors(result);
+    uiGenerator.sectionColors = cards;
+    editorView.dispatch({ effects: setSectionColors.of(headings) });
+  }
   markDefinedKeys();
 
-  if (rebuildUI) {
-    updateFocusedPanel();
-  }
-
-  if (audioEngine) {
+  if (audioEngine && (result.success || (!result.loop && !sequencer?.hasLoop))) {
+    // InstanceStore.reset replaces the registry objects on each parse.
+    Object.assign(audioEngine.store, instanceStore);
     audioEngine.applySnapshot();
   }
+  sequencer?.sync(result);
+  if (rebuildUI) updateFocusedPanel();
 }
 
 // Sync just the store and audio engine from text (no panel rebuild)
@@ -192,7 +205,7 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
 function syncStoreFromText() {
   if (!parser) return;
   const text = getDocumentText();
-  autosaveDocument(text);
+  library.autosave(text);
   applyParseResult(parser.parse(text), { rebuildUI: false });
 }
 
@@ -200,7 +213,7 @@ function syncStoreFromText() {
 function syncUIFromText() {
   if (!parser || !uiGenerator) return;
   const text = getDocumentText();
-  autosaveDocument(text);
+  library.autosave(text);
   applyParseResult(parser.parse(text), { rebuildUI: true });
 }
 
@@ -216,6 +229,12 @@ function focusedContextForLine(lineNumber) {
 
   let node = sourceMap.lineToNode(lineNumber);
   if (!node) return null;
+
+  // Keep the track's controls beside its notes, even when the sound
+  // definition is several pages further down the score.
+  if ((node.kind === 'loop' || node.kind === 'song') && sequencer?.instrument) {
+    return { type: 'trigger', triggerType: 'instrument', name: sequencer.instrument };
+  }
 
   // Attribute/modulation lines focus their owning component/trigger
   if ((node.kind === 'attribute' || node.kind === 'modulation') && node.owner) {
@@ -265,13 +284,20 @@ function updateFocusedPanel() {
   if (context) {
     uiGenerator.generateFocusedUI(container, context);
   } else {
-    uiGenerator.generateUI(container);
+    // Keep the instrument in reach while editing the score. The key
+    // definitions are already printed on the keyboard just below it.
+    const kind = getSourceMap()?.lineToNode(line)?.kind;
+    uiGenerator.generateUI(container, { showKeys: kind !== 'loop' && kind !== 'song' });
   }
   uiGenerator.setUpdatingFromText(false);
 
   // Pulse the card when the cursor moves focus to a DIFFERENT module —
   // the visual thread between text and panel (CSS honors reduced-motion)
   const focusKey = context ? JSON.stringify([context.type, context.componentType || context.triggerType, context.name]) : null;
+  if (focusKey !== lastFocusKey && context?.triggerType === 'instrument') {
+    container.scrollTop = container.scrollLeft = 0;
+    container.parentElement.scrollTop = 0;
+  }
   if (focusKey && focusKey !== lastFocusKey && lastFocusKey !== null) {
     const card = container.querySelector('.module-card');
     if (card) {
@@ -341,15 +367,24 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
 const noteHandles = new Map(); // 'kb-z' | 'midi-60' -> NoteHandle
 const heldNotes = new Map();   // inputId -> { midiNote, velocity } (for re-voicing)
 
-// Arpeggios and bass rhythms change the sounding notes between key events
-setInterval(() => { if (heldNotes.size > 0) updateNoteDisplay(); }, 120);
+// A scheduled bass or arp note can still be sounding at key-up. Keep
+// refreshing until the last note disappears, even after all keys are up.
+let showingNotes = false;
+setInterval(() => {
+  // Another part can begin after a rest while the selected track stays silent.
+  if (heldNotes.size || showingNotes || sequencer?.running) updateNoteDisplay();
+}, 120);
 
-function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope() } = {}) {
+function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope(), revoice = false, instrument } = {}) {
   if (!audioEngine) return;
+  if (!revoice) {
+    flushSync();
+    instrument = sequencer?.instrument;
+  }
   stopNote(inputId);
-  heldNotes.set(inputId, { midiNote, velocity });
-  noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope }));
-  if (waveformVisualizer) waveformVisualizer.ensureConnected();
+  heldNotes.set(inputId, { midiNote, velocity, instrument });
+  noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope, instrument }));
+  if (!revoice) sequencer?.record(midiNote, keyScope);
   updateNoteDisplay();
 }
 
@@ -365,6 +400,7 @@ function stopNote(inputId) {
 
 function stopAllNotes() {
   sustainedNotes.clear();
+  sequencer?.stop();
   if (audioEngine) audioEngine.allOff();
   noteHandles.clear();
   heldNotes.clear();
@@ -389,12 +425,17 @@ function updateNoteDisplay() {
   if (!noteDisplayText || !audioEngine) return;
 
   const voices = audioEngine.activeVoiceInfo();
-  if (voices.length === 0) {
+  showingNotes = voices.length > 0;
+  if (!showingNotes) {
     noteDisplayText.textContent = '--';
     return;
   }
 
-  const labels = [...new Set(audioEngine.heldChordLabels())].filter(l => /\s/.test(l));
+  const names = audioEngine.heldChordLabels();
+  for (const event of sequencer?.events ?? []) {
+    if (event.chord) names.unshift(event.pitch.replace(/-?\d+$/, '') + ' ' + event.chord);
+  }
+  const labels = [...new Set(names)].filter(l => /\s/.test(l));
   const esc = (t) => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const notes = voices.map(v => {
     const noteName = frequencyToNoteName(v.frequency).toLowerCase();
@@ -574,9 +615,14 @@ function markDefinedKeys() {
     const scope = `key_${el.dataset.key}`;
     const defined = !!instanceStore.components.triggers[scope];
     el.classList.toggle('has-definition', defined);
+    const ink = uiGenerator.sectionColors.get('trigger:' + scope);
+    if (ink) el.style.setProperty('--sec', ink);
+    else el.style.removeProperty('--sec');
     const chord = instanceStore.getTriggerAttribute(scope, 'chord');
     const mode = instanceStore.getTriggerAttribute(scope, 'mode');
     const tag = chord ? (CHORD_ABBR[chord] || chord) : (mode || '');
+    if (chord) el.dataset.harmony = chord;
+    else delete el.dataset.harmony;
     if (tag) el.dataset.chord = tag;
     else delete el.dataset.chord;
     const midi = keyToNote[el.dataset.key];
@@ -604,8 +650,8 @@ function isChordKey(key) {
 }
 
 function revoiceHeldNotes() {
-  for (const [inputId, { midiNote, velocity }] of [...heldNotes]) {
-    startNote(inputId, midiNote, { velocity });
+  for (const [inputId, { midiNote, velocity, instrument }] of [...heldNotes]) {
+    startNote(inputId, midiNote, { velocity, instrument, revoice: true });
   }
 }
 
@@ -712,15 +758,22 @@ document.addEventListener('pointercancel', (e) => {
 
 document.addEventListener('blur', (e) => {
   if (e.target.id === 'virtual-keyboard' && audioEngine) {
-    stopAllNotes();
-    activeKeys.forEach(key => {
+    // Only the virtual keyboard loses its key-up events on blur. Keep
+    // other input sources, including pedal-held MIDI notes, sounding.
+    for (const key of activeKeys) {
+      stopNote(`kb-${key}`);
       const keyElement = document.querySelector(`.key-label[data-key="${key}"]`);
       if (keyElement) keyElement.classList.remove('active');
-    });
-    activeKeys.clear();
-    for (const scope of [...activeModifierScopes]) {
-      if (scope.startsWith('key_')) activeModifierScopes.delete(scope);
     }
+    activeKeys.clear();
+    pointerKeys.clear();
+    let revoice = false;
+    for (const scope of activeModifierScopes) {
+      if (!scope.startsWith('key_')) continue;
+      if (isChordScope(scope)) revoice = true;
+      activeModifierScopes.delete(scope);
+    }
+    if (revoice) revoiceHeldNotes();
   }
 }, true);
 
@@ -731,6 +784,8 @@ document.addEventListener('blur', (e) => {
 let cursorSyncTimer = null;
 
 function onDocChanged(update) {
+  detachShareLink();
+  sequencer?.changed();
   const fromPanel = update.transactions.some(tr => tr.annotation(uiEditAnnotation));
   if (fromPanel) {
     // Value edit from a panel control: update store + audio immediately,
@@ -745,6 +800,7 @@ function onCursorLine(lineNumber, update) {
   const fromPanel = update.transactions.some(tr => tr.annotation(uiEditAnnotation));
   if (fromPanel) return;
   if (update.docChanged) return; // scheduleSync's full sync rebuilds the panel
+  sequencer?.select(lineNumber);
 
   // Don't regenerate the panel out from under an active control
   const activeEl = document.activeElement;
@@ -806,39 +862,53 @@ function stopRecording() {
 // Instrument: <name>" switches. Switching away saves the current named
 // instrument first, so flipping between instruments never loses edits.
 
-const library = createLibrary();
 let paletteCommands = null; // the palette's live list; instrument entries are refreshed in place
 
 function showInstrumentName() {
   const name = library.current();
-  document.title = name ? `${name} · Clarity` : 'Clarity';
+  const label = name || (isSharedTab ? 'Shared instrument' : '');
+  document.title = label ? `${label} · Clarity` : 'Clarity';
+  if (isSharedTab) {
+    document.getElementById('shared-name').textContent = name || 'shared instrument';
+    document.getElementById('shared-save').textContent = name ? 'save changes' : 'save a copy';
+  }
 }
 
 function replaceDocument(view, text) {
   stopAllNotes();
-  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+  sequencer?.reset();
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: 0 }, scrollIntoView: true });
 }
 
 function saveInstrument(view, { askName = false } = {}) {
   let name = library.current();
+  const asCopy = isSharedTab && (askName || !name);
   if (askName || !name) {
-    name = window.prompt('Save instrument as:', name || '');
+    name = window.prompt(asCopy ? 'Save a copy as:' : 'Save instrument as:', name || '');
     if (!name || !name.trim()) return true;
     name = name.trim();
   }
-  library.save(name, view.state.doc.toString());
+  const text = view.state.doc.toString();
+  if (!library.save(name, text, { asCopy })) {
+    window.alert(asCopy && library.get(name) !== null
+      ? 'An instrument with that name already exists. Choose a different name for your copy.'
+      : 'Could not save the instrument. Check browser storage and try again.');
+    return true;
+  }
+  detachShareLink();
   library.setCurrent(name);
+  library.autosave(text);
   showInstrumentName();
   refreshInstrumentCommands();
   return true;
 }
 
 function switchTo(view, name, text) {
-  const current = library.current();
-  if (current && library.get(current) !== null) {
-    library.save(current, view.state.doc.toString());
+  if (!library.switchTo(name, text, view.state.doc.toString())) {
+    window.alert('Could not save the current instrument. Check browser storage and try again.');
+    return;
   }
-  library.setCurrent(name);
+  detachShareLink();
   replaceDocument(view, text);
   showInstrumentName();
 }
@@ -928,6 +998,7 @@ function layoutCommands() {
 
 function wireTopBar() {
   const actions = {
+    loop: () => sequencer.open(),
     share: () => copyShareLink(),
     starters: () => openPalette('Open Starter'),
     themes: () => openPalette('Theme:'),
@@ -946,6 +1017,16 @@ function createAppEditor(initialDoc) {
 
   const appCommands = [
     {
+      name: 'New Loop',
+      description: 'Add a loop to this instrument or find its existing score',
+      run: () => sequencer.open(),
+    },
+    {
+      name: 'Play or Stop Loop',
+      description: 'Space when the keyboard is focused',
+      run: () => sequencer.toggle(),
+    },
+    {
       name: 'Help',
       description: 'Readme: what Clarity is, how it works, shortcuts',
       run: () => toggleHelp(),
@@ -953,14 +1034,7 @@ function createAppEditor(initialDoc) {
     {
       name: 'Reset to Seed Document',
       description: 'Discard the saved document and restore the built-in example',
-      run: (view) => {
-        try {
-          localStorage.removeItem(DOC_STORAGE_KEY);
-        } catch (e) {
-          // Storage denied — still rebuild from seed
-        }
-        switchTo(view, null, SEED_DOCUMENT);
-      },
+      run: (view) => switchTo(view, null, SEED_DOCUMENT),
     },
     {
       name: 'Format Document',
@@ -1019,7 +1093,7 @@ function createAppEditor(initialDoc) {
     doc: initialDoc,
     onDocChanged,
     onCursorLine,
-    extensions: clarityDiagnostics(() => lastParseResult),
+    extensions: [clarityDiagnostics(() => lastParseResult), sectionColorHighlight],
     extraKeymap: [
       ...paletteKeymap,
       ...makeIncrementKeymap(getSourceMap),
@@ -1046,6 +1120,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Saved theme (or ?theme=<id> for this visit); see src/ui/themes.js
     initTheme();
+    for (const mark of document.querySelectorAll('[data-wordmark]')) mark.innerHTML = wordmark;
     loadLayout();
 
     audioContext = new (window.AudioContext || window.webkitAudioContext)();
@@ -1053,13 +1128,33 @@ document.addEventListener('DOMContentLoaded', () => {
     initializeNewArchitecture();
 
     // Visualizer connects to the engine's persistent master gain
-    initializeVisualizer();
+    initializeVisualizer(audioEngine);
 
-    // A share link beats the saved document, which beats the seed
-    const shared = decodeSharedDocument();
-    const saved = loadSavedDocument();
-    createAppEditor(shared !== null ? shared : (saved !== null ? saved : SEED_DOCUMENT));
+    if (shared !== null) library.openShared(shared);
+    if (isSharedTab) {
+      document.getElementById('shared-draft').hidden = false;
+      document.getElementById('shared-save').addEventListener('click', () => saveInstrument(editorView));
+      document.getElementById('shared-return').addEventListener('click', returnToDraft);
+    }
+    // A hosted demo can choose a starter without replacing a visitor's work.
+    const starter = PRESETS.find(preset => preset.name === import.meta.env.VITE_STARTER);
+    createAppEditor(shared ?? library.loadDraft() ?? starter?.doc ?? SEED_DOCUMENT);
+    sequencer = createSequencer({
+      engine: audioEngine, view: editorView, flush: flushSync, updateDisplay: updateNoteDisplay,
+    });
     window.clarityEditor = editorView; // debug/e2e handle
+    // A copy saved from a shared link should appear in the original tab.
+    window.addEventListener('storage', (event) => {
+      if (event.key === LIBRARY_KEY) refreshInstrumentCommands();
+    });
+    window.addEventListener('pagehide', () => {
+      if (syncTimer) library.autosave(getDocumentText());
+    });
+    // Pasting a second share link into the address bar may change only
+    // the fragment. Start with the same isolated state as a new visit.
+    window.addEventListener('hashchange', () => {
+      if (decodeSharedDocument() !== null) location.reload();
+    });
 
     // First parse + panel + audio configuration
     syncUIFromText();

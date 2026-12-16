@@ -12,6 +12,8 @@
 import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS } from '../dsl/schemas.js';
 import { instanceStore } from '../dsl/instance-store.js';
 import { variable_names } from '../dsl/name-pool.js';
+import { newInstrument } from '../track-instruments.js';
+import wordmark from '../ui/wordmark.svg?raw';
 
 const TRIGGER_DEFAULT_NAMES = { note: 'c4', key: 'f', pad: '1', cc: '74' };
 
@@ -71,6 +73,25 @@ export function buildCommands(appCommands = []) {
   }
 
   for (const [type, schema] of Object.entries(TRIGGER_SCHEMAS)) {
+    if (type === 'instrument') {
+      commands.push({
+        name: 'New Instrument',
+        description: 'Add an editable felt sound to this score',
+        run(view) {
+          // Keep the enclosing track intact, even when invoked mid-phrase.
+          const { definition } = newInstrument('felt', instanceStore);
+          const doc = view.state.doc;
+          const gap = doc.length ? (doc.line(doc.lines).length ? '\n\n' : '\n') : '';
+          view.dispatch({
+            changes: { from: doc.length, insert: gap + definition },
+            selection: { anchor: doc.length + gap.length + definition.indexOf('\n') },
+            scrollIntoView: true, userEvent: 'input.complete',
+          });
+          view.focus();
+        },
+      });
+      continue;
+    }
     const name = TRIGGER_DEFAULT_NAMES[type];
     const header = name ? `${type} ${name}` : type;
     commands.push({
@@ -132,19 +153,23 @@ export function setupPalette(getView, commands) {
 
       if (command.preview) {
         // Theme entries: the wordmark printed in that theme's inks
-        const { paper, ink, spot, blend, riso } = command.preview;
+        const { paper, ink, spot, blend, riso, spray } = command.preview;
         const tile = document.createElement('div');
         tile.className = `theme-tile${riso ? ' riso' : ''}`;
         tile.setAttribute('aria-hidden', 'true');
         tile.style.setProperty('--tile-paper', paper);
         tile.style.setProperty('--tile-ink', ink);
-        tile.style.setProperty('--tile-spot', spot);
-        tile.style.setProperty('--tile-blend', blend);
-        const mark = document.createElement('span');
-        mark.className = 'theme-tile-mark';
-        mark.dataset.t = 'clarity';
-        mark.textContent = 'clarity';
-        tile.appendChild(mark);
+        if (spray) {
+          tile.innerHTML = wordmark;
+        } else {
+          tile.style.setProperty('--tile-spot', spot);
+          tile.style.setProperty('--tile-blend', blend);
+          const mark = document.createElement('span');
+          mark.className = 'theme-tile-mark';
+          mark.dataset.t = 'clarity';
+          mark.textContent = 'clarity';
+          tile.appendChild(mark);
+        }
         const text = document.createElement('div');
         text.className = 'command-text';
         text.append(name, desc);

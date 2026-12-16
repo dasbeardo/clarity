@@ -21,6 +21,101 @@ async function run() {
   const view = win.clarityEditor;
   const doc = () => view.state.doc.toString();
 
+  // A G3 on the computer keyboard and a G3 from another source must
+  // have independent lifetimes when focus returns to the score.
+  const engine = win.audioEngine;
+  const keyboard = win.document.getElementById('virtual-keyboard');
+  const held = engine.noteOn(55, { velocity: 0 });
+  keyboard.focus();
+  keyboard.dispatchEvent(new win.KeyboardEvent('keydown', { key: ',', bubbles: true }));
+  const both = engine.handles.size === 2;
+  view.focus();
+  report('keyboard blur releases only its own G3',
+    both && engine.handles.size === 1 && engine.handles.has(held.id));
+  held.off();
+
+  // A strip gesture must use the same history as typing in CodeMirror.
+  const beforeLoop = doc();
+  const loopControl = name => win.document.getElementById('loop-' + name);
+  const tap = key => {
+    for (const name of ['keydown', 'keyup']) {
+      keyboard.dispatchEvent(new win.KeyboardEvent(name, { key, bubbles: true }));
+    }
+  };
+  win.document.querySelector('[data-action="loop"]').click();
+  tap('d');
+  loopControl('extend').click();
+  loopControl('rest').click();
+  report('write, extend and rest are visible in the document',
+    doc().endsWith('  note c4 for 2\n  rest') && loopControl('notes').children.length === 2);
+  loopControl('undo').click();
+  const written = doc();
+  loopControl('try').click();
+  tap('j');
+  report('undo removes one step and Try leaves the score untouched',
+    doc() === written && written.endsWith('  note c4 for 2'));
+  loopControl('play').click();
+  await sleep(90);
+  loopControl('play').click();
+  await sleep(90);
+  report('stop clears the playhead and note highlight',
+    loopControl('head').hidden && !loopControl('notes').querySelector('.current') &&
+    !keyboard.querySelector('.loop-key'));
+  // A new part must keep the old phrase, have its own timing and share
+  // CodeMirror's undo stack. The speaker is a listening control only.
+  loopControl('add').click();
+  const track = (action, name) => loopControl('parts').querySelector('[aria-label="' + action + ' ' + name + '"]');
+  const added = doc().includes('track main\n    note c4 for 2') &&
+    track('Select track', 'part2')?.getAttribute('aria-pressed') === 'true';
+  tap('j');
+  loopControl('unit').value = '1/16';
+  loopControl('unit').dispatchEvent(new win.Event('change'));
+  const twoParts = doc();
+  track('Select track', 'main').click();
+  report('new track writes independently of the original',
+    added && twoParts.endsWith('track part2\n    step 1/16\n    note e4') &&
+    loopControl('unit').value === '1/8' && loopControl('notes').children.length === 1);
+  const sound = loopControl('instrument');
+  sound.value = 'new:tines';
+  sound.dispatchEvent(new win.Event('change'));
+  report('assigning a sound adds an editable instrument to the score',
+    sound.value === 'tines' && doc().includes('track main\n    instrument tines\n    note c4') &&
+    doc().includes('\ninstrument tines\n') && doc().includes('track part2\n    step 1/16\n    note e4'));
+  loopControl('undo').click();
+  report('one undo removes both the assignment and the definition', doc() === twoParts && sound.value === '');
+  loopControl('arrange').click();
+  report('song rows use the names from the loop',
+    doc().endsWith('song\n  2 bars main\n  2 bars main part2') && !loopControl('song').hidden &&
+    loopControl('song-count').textContent === '4 bars');
+  loopControl('undo').click();
+  report('one undo restores free looping', doc() === twoParts && loopControl('song').hidden);
+  loopControl('add-phrase').click();
+  const phrase = loopControl('phrase');
+  tap('j');
+  report('a second phrase has its own notes',
+    phrase.value === 'chorus' && doc().includes('    phrase verse\n      note c4 for 2\n    phrase chorus\n      note e4'));
+  phrase.value = 'verse';
+  phrase.dispatchEvent(new win.Event('change'));
+  report('choosing a phrase follows its notes', loopControl('notes').firstChild?.title.startsWith('c4'));
+  loopControl('undo').click();
+  loopControl('undo').click();
+  report('undo restores the bare track', doc() === twoParts && phrase.hidden);
+  track('Mute', 'part2').click();
+  report('mute leaves the score intact', doc() === twoParts && track('Mute', 'part2').getAttribute('aria-pressed') === 'true');
+  for (let i = 0; i < 3; i++) loopControl('undo').click();
+  report('undo restores the original phrase', doc() === written && loopControl('parts').hidden);
+  loopControl('play').click();
+  const badChord = doc().indexOf('c4 for 2', beforeLoop.length) + 2;
+  view.dispatch({ changes: { from: badChord, insert: ' chord dominat7' } });
+  await sleep(180);
+  report('an incomplete edit keeps the last loop and Stop available',
+    loopControl('status').textContent.includes('last valid') && !loopControl('play').disabled);
+  loopControl('play').click();
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: beforeLoop }, selection: { anchor: 0 } });
+  await sleep(180);
+  report('removing the loop leaves no queued playback', win.document.getElementById('sequencer').hidden &&
+    engine.transport.queue.length === 0);
+
   // Test 1: editing master volume in text flows through the debounced
   // parse into the store (audio params aren't assertable while the
   // headless context is suspended)
@@ -34,7 +129,13 @@ async function run() {
   // Test 2: parse errors appear in the status strip ('note' without a
   // name is a hard error)
   const end = view.state.doc.length;
-  view.dispatch({ changes: { from: end, insert: '\nnote' } });
+  // CodeMirror only renders markers for visible lines.
+  const badLine = '\nnote';
+  view.dispatch({
+    changes: { from: end, insert: badLine },
+    selection: { anchor: end + badLine.length },
+    scrollIntoView: true,
+  });
   await sleep(300);
   const statusEl = win.document.getElementById('parse-status');
   const shown = statusEl && !statusEl.classList.contains('hidden') && /line \d+/.test(statusEl.textContent);
@@ -81,7 +182,8 @@ async function run() {
     const r1 = panel.getBoundingClientRect();
     const movedOk = panel.style.left !== '' &&
       Math.abs(r1.left - (r0.left - 120)) < 5 && Math.abs(r1.top - (r0.top - 50)) < 5;
-    const persisted = (JSON.parse(win.localStorage.getItem('clarity.claude-chat') || '{}').pos || null) !== null;
+    const pos = JSON.parse(win.localStorage.getItem('clarity.claude-chats') || '{}').pos;
+    const persisted = !!pos && Math.abs(pos.x - r1.left) < 1 && Math.abs(pos.y - r1.top) < 1;
     report('claude panel drags + persists', movedOk && persisted,
       `dx=${(r1.left - r0.left).toFixed(0)} dy=${(r1.top - r0.top).toFixed(0)} persisted=${persisted}`);
     fab.click();

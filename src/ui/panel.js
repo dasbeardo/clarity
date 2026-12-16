@@ -10,18 +10,32 @@ import { ExpressionEvaluator } from '../dsl/expression.js';
  * Replaces hard-coded createXXXSection functions.
  */
 
+function sectionLabel(name) {
+  const el = document.createElement('span');
+  el.className = 'module-name';
+  el.textContent = name;
+  el.dataset.t = name;
+  return el;
+}
+
 class UIGenerator {
   constructor(store, schemas) {
     this.store = store;
     this.schemas = schemas;
     this.isUpdatingFromText = false;
+    this.sectionColors = new Map();
+  }
+
+  _paint(section, key) {
+    const ink = this.sectionColors.get(key);
+    if (ink) section.style.setProperty('--sec', ink);
   }
 
   /**
    * Generate entire UI panel from instance store
    * @param {HTMLElement} container - Container element for UI
    */
-  generateUI(container) {
+  generateUI(container, { showKeys = true } = {}) {
     // Clear container
     container.innerHTML = '';
 
@@ -39,8 +53,10 @@ class UIGenerator {
 
     // Named play sections, then key- and pad-specific sections
     this._generateKeyScopes(container, 'play');
-    this._generateKeyScopes(container);
-    this._generateKeyScopes(container, 'pad');
+    if (showKeys) {
+      this._generateKeyScopes(container);
+      this._generateKeyScopes(container, 'pad');
+    }
 
     this._titleLongLabels(container);
   }
@@ -87,6 +103,12 @@ class UIGenerator {
         const section = this._createTriggerSection(scopeKey, context.triggerType);
         if (section) {
           container.appendChild(section);
+          if (context.triggerType === 'instrument') {
+            section.classList.add('instrument-controls');
+            // Let the normal two-column layout balance oscillators, filters
+            // and modulators across the panel, alongside the envelope.
+            container.append(...section.querySelectorAll(':scope > .module-card'));
+          }
         }
       }
     }
@@ -162,7 +184,7 @@ class UIGenerator {
     section.className = 'controls-section module-card module-variable';
 
     const header = document.createElement('h2');
-    header.innerHTML = '<span class="module-name">variables</span>';
+    header.append(sectionLabel('variables'));
     section.appendChild(header);
 
     for (const { name, value, min, max } of group) {
@@ -182,9 +204,7 @@ class UIGenerator {
     section.className = 'controls-section module-card module-variable';
 
     const header = document.createElement('h2');
-    const nameSpan = document.createElement('span');
-    nameSpan.className = 'module-name';
-    nameSpan.textContent = varName;
+    const nameSpan = sectionLabel(varName);
     const kindSpan = document.createElement('span');
     kindSpan.className = 'module-kind';
     kindSpan.textContent = 'variable';
@@ -280,11 +300,10 @@ class UIGenerator {
     const section = document.createElement('div');
     section.className = 'controls-section module-card module-trigger';
     section.id = `${type}-section`;
+    this._paint(section, 'trigger:' + type);
 
     const header = document.createElement('h2');
-    const nameSpan = document.createElement('span');
-    nameSpan.className = 'module-name';
-    nameSpan.textContent = type;
+    const nameSpan = sectionLabel(type);
     header.appendChild(nameSpan);
     section.appendChild(header);
 
@@ -391,7 +410,7 @@ class UIGenerator {
       section.className = 'controls-section module-card module-variable';
 
       const header = document.createElement('h2');
-      header.innerHTML = '<span class="module-name">variables</span>';
+      header.append(sectionLabel('variables'));
       section.appendChild(header);
 
       for (const { name, value, min, max } of group) {
@@ -527,12 +546,11 @@ class UIGenerator {
     section.className = `controls-section module-card module-${role}`;
     section.dataset.componentName = component.name;
     section.dataset.componentType = component.type;
+    this._paint(section, 'component:' + component.name);
 
     // Name first (big), kind after (small): "lead  oscillator"
     const header = document.createElement('h2');
-    const nameSpan = document.createElement('span');
-    nameSpan.className = 'module-name';
-    nameSpan.textContent = component.name;
+    const nameSpan = sectionLabel(component.name);
     const kindSpan = document.createElement('span');
     kindSpan.className = 'module-kind';
     kindSpan.textContent = component.type;
@@ -578,12 +596,17 @@ class UIGenerator {
 
     const section = document.createElement('div');
     section.className = 'controls-section trigger-section module-card module-trigger';
+    this._paint(section, 'trigger:' + scopeKey);
 
     const header = document.createElement('h2');
-    const nameSpan = document.createElement('span');
-    nameSpan.className = 'module-name';
-    nameSpan.textContent = scopeKey;
+    const nameSpan = sectionLabel(triggerType === 'instrument' ? scopeKey.slice('instrument_'.length) : scopeKey);
     header.appendChild(nameSpan);
+    if (triggerType === 'instrument') {
+      const kind = document.createElement('span');
+      kind.className = 'module-kind';
+      kind.textContent = 'instrument';
+      header.appendChild(kind);
+    }
     section.appendChild(header);
 
     // Get trigger schema
