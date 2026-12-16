@@ -408,8 +408,9 @@ export class AudioEngine {
     const tick = (i, at) => {
       if (handle.stopped) return;
       fn(i, at);
-      // Keep the handle's voice list short: finished arp notes drop off
-      if (handle.voices.length > 16) handle.voices.splice(0, handle.voices.length - 16);
+      // A held chord or bass can outlast any number of rhythmic steps.
+      // Drop only voices the engine has already reaped or stolen.
+      handle.voices = handle.voices.filter(({ voiceId }) => this.voices.has(voiceId));
       const event = this.transport.schedule(at + step, (next) => {
         const k = handle.events.indexOf(event);
         if (k >= 0) handle.events.splice(k, 1);

@@ -7,6 +7,7 @@ import {
 import { InstanceStore } from '../src/dsl/instance-store.js';
 import { Parser } from '../src/dsl/parser.js';
 import { AudioEngine } from '../src/engine/engine.js';
+import { PRESETS } from '../src/presets.js';
 
 initializeChordValues();
 
@@ -177,6 +178,49 @@ describe('Engine: chord keys, voicing, play modes, bass', () => {
     expect(scheduled.length).toBe(1);
     handle.off();
     expect(scheduled.length).toBe(0);
+  });
+
+  it.each([
+    ['Bass and Chords', PRESETS.find(p => p.name === 'Bass and Chords').doc, 3],
+    ['an arpeggio over a sustained bass', doc, 1],
+    ['a sustained chord and a named arpeggio', [
+      'oscillator pad',
+      '  wave sine',
+      'oscillator pluck',
+      '  play sparkle',
+      'master',
+      '  chord major',
+      'play sparkle',
+      '  mode arp',
+    ].join('\n'), 3],
+  ])('releases every voice after a long hold with %s', (_, text, heldCount) => {
+    scheduled.length = 0;
+    const { engine, result } = engineFor(text);
+    expect(result.errors).toEqual([]);
+    engine.setTransport(fakeTransport);
+    const handle = engine.noteOn(60);
+    const held = [...engine.voices.values()].filter(v => v.endTime === undefined);
+    expect(held).toHaveLength(heldCount);
+
+    // Deliver the oscillator end events the fake audio graph lacks.
+    function advanceTo(when) {
+      engine.audioContext.currentTime = when;
+      for (const voice of engine.voices.values()) {
+        if (voice.endTime <= when) voice.oscillators[0].osc.onended();
+      }
+    }
+
+    for (let i = 0; i < 20; i++) {
+      const event = scheduled.shift();
+      advanceTo(event.when);
+      event.fn(event.when);
+    }
+    for (const voice of held) expect(voice.endTime).toBeUndefined();
+    expect(handle.voices.map(v => v.voiceId)).toEqual([...engine.voices.keys()]);
+    handle.off();
+    expect(scheduled).toHaveLength(0);
+    advanceTo(engine.audioContext.currentTime + 2);
+    expect(engine.voices.size).toBe(0);
   });
 
   it('bass-only oscillators sound only in the bass part', () => {
