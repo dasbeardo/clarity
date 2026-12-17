@@ -1,6 +1,7 @@
 import { AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils } from '../dsl/schemas.js';
 import { instanceStore } from '../dsl/instance-store.js';
 import { ExpressionEvaluator } from '../dsl/expression.js';
+import { variableSliderRange } from './write-back.js';
 /**
  * ============================================================================
  * GENERIC UI GENERATOR
@@ -16,6 +17,24 @@ class UIGenerator {
     this.schemas = schemas;
     this.isUpdatingFromText = false;
     this.sectionColors = new Map(); // set by the app after each parse
+    // A rangeless variable's slider range, guessed once and kept across
+    // rebuilds (re-guessing from the dragged value would shrink it)
+    this.variableRanges = new Map();
+    // Each drawn control's way of re-reading its value from the store, so
+    // a CC knob or another control's edit shows without a rebuild
+    this._refreshers = [];
+  }
+
+  /**
+   * Bring every drawn control up to date with the store, in place. The
+   * control being dragged (`except`, usually the focused element) is left
+   * alone so its drag isn't fought.
+   */
+  refreshValues(except = null) {
+    for (const { element, refresh } of this._refreshers) {
+      if (element === except || !element.isConnected) continue;
+      try { refresh(); } catch (e) { /* a control whose source went away */ }
+    }
   }
 
   /** Give a card its section's colour (src/ui/section-colors.js) */
@@ -33,6 +52,7 @@ class UIGenerator {
   generateUI(container) {
     // Clear container
     container.innerHTML = '';
+    this._refreshers = [];
 
     // Unnamed sections: master, then play and bass
     for (const type of ['master', 'play', 'bass']) this._generateMasterSection(container, type);
@@ -96,6 +116,7 @@ class UIGenerator {
   generateFocusedUI(container, context) {
     // Clear container
     container.innerHTML = '';
+    this._refreshers = [];
 
     if (!context) {
       // No context - leave blank
@@ -168,9 +189,11 @@ class UIGenerator {
    * consumed by the track gradient
    */
   _applySliderFill(slider) {
-    const min = parseFloat(slider.min) || 0;
-    const max = parseFloat(slider.max) || 100;
-    const value = parseFloat(slider.value) || 0;
+    // (0 is a real bound: a compressor threshold runs -100 to 0)
+    const num = (v, fallback) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : fallback);
+    const min = num(slider.min, 0);
+    const max = num(slider.max, 100);
+    const value = num(slider.value, 0);
     const pct = max > min ? ((value - min) / (max - min)) * 100 : 0;
     slider.style.setProperty('--fill', `${Math.max(0, Math.min(100, pct))}%`);
   }
@@ -227,80 +250,7 @@ class UIGenerator {
     header.append(nameSpan, kindSpan);
     section.appendChild(header);
 
-    const controlContainer = document.createElement('div');
-    controlContainer.className = 'slider-container';
-
-    const label = document.createElement('label');
-    label.textContent = varName;
-
-    // Create slider
-    const slider = document.createElement('input');
-    slider.type = 'range';
-    slider.value = value;
-
-    // Use custom range if specified, otherwise auto-detect
-    if (min !== null && max !== null) {
-      slider.min = min;
-      slider.max = max;
-      // Auto-detect step based on range
-      const range = max - min;
-      if (range <= 1) {
-        slider.step = 0.01;
-      } else if (range <= 20) {
-        slider.step = 0.1;
-      } else {
-        slider.step = 1;
-      }
-    } else {
-      // Auto-detect sensible range based on current value
-      if (value <= 1) {
-        slider.min = 0;
-        slider.max = 1;
-        slider.step = 0.01;
-      } else if (value <= 10) {
-        slider.min = 0;
-        slider.max = 20;
-        slider.step = 0.1;
-      } else if (value <= 100) {
-        slider.min = 0;
-        slider.max = 200;
-        slider.step = 1;
-      } else {
-        slider.min = 0;
-        slider.max = value * 2;
-        slider.step = Math.max(1, Math.floor(value / 100));
-      }
-    }
-
-    const sliderId = this._controlId('variable', varName, 'value');
-    slider.id = sliderId;
-    label.htmlFor = sliderId;
-    this._applySliderFill(slider);
-
-    // Create value display
-    const valueDisplay = document.createElement('span');
-    valueDisplay.className = 'slider-value';
-    valueDisplay.textContent = value;
-
-    slider.addEventListener('input', () => {
-      if (!this.isUpdatingFromText) {
-        const newValue = parseFloat(slider.value);
-        // Update value display
-        valueDisplay.textContent = newValue;
-        this._applySliderFill(slider);
-        // Update just the value, preserve min/max
-        this.store.variables.global[varName].value = newValue;
-        this._updateTextFromUI('variable', varName, '', newValue);
-      }
-    });
-
-    const head = document.createElement('div');
-    head.className = 'control-head';
-    head.appendChild(label);
-    head.appendChild(valueDisplay);
-    controlContainer.appendChild(head);
-    controlContainer.appendChild(slider);
-    section.appendChild(controlContainer);
+    section.appendChild(this._createVariableSlider(varName, value, min, max));
     container.appendChild(section);
   }
 
@@ -340,7 +290,8 @@ class UIGenerator {
         (value) => {
           this.store.setTriggerAttribute(type, attrName, value);
           this._updateTextFromUI(type, '', attrName, value);
-        }
+        },
+        () => this.store.components.triggers[type]?.attributes?.[attrName]
       );
 
       if (control) {
@@ -452,45 +403,16 @@ class UIGenerator {
     const sliderId = this._controlId('variable', name, 'value');
     label.htmlFor = sliderId;
 
-    // Create slider
+    // Create slider: the text's own [min, max], or a guess kept per variable
     const slider = document.createElement('input');
     slider.type = 'range';
     slider.id = sliderId;
+    const range = variableSliderRange(value, min, max, this.variableRanges.get(name));
+    if (!range.explicit) this.variableRanges.set(name, range);
+    slider.min = range.min;
+    slider.max = range.max;
+    slider.step = range.step;
     slider.value = value;
-
-    // Use custom range if specified, otherwise auto-detect
-    if (min !== null && max !== null) {
-      slider.min = min;
-      slider.max = max;
-      // Auto-detect step based on range
-      const range = max - min;
-      if (range <= 1) {
-        slider.step = 0.01;
-      } else if (range <= 20) {
-        slider.step = 0.1;
-      } else {
-        slider.step = 1;
-      }
-    } else {
-      // Auto-detect sensible range based on current value
-      if (value <= 1) {
-        slider.min = 0;
-        slider.max = 1;
-        slider.step = 0.01;
-      } else if (value <= 10) {
-        slider.min = 0;
-        slider.max = 20;
-        slider.step = 0.1;
-      } else if (value <= 100) {
-        slider.min = 0;
-        slider.max = 200;
-        slider.step = 1;
-      } else {
-        slider.min = 0;
-        slider.max = value * 2;
-        slider.step = Math.max(1, Math.floor(value / 100));
-      }
-    }
 
     this._applySliderFill(slider);
 
@@ -502,17 +424,28 @@ class UIGenerator {
     slider.addEventListener('input', () => {
       if (!this.isUpdatingFromText) {
         const newValue = parseFloat(slider.value);
-        // Update value display
         valueDisplay.textContent = newValue;
         this._applySliderFill(slider);
-        // Update just the value, preserve min/max
-        if (typeof this.store.variables.global[name] === 'object') {
-          this.store.variables.global[name].value = newValue;
-        } else {
-          this.store.variables.global[name] = newValue;
-        }
+        // The text is written; the re-parse updates the store (this
+        // variable may live in a note or key section, not the global one)
         this._updateTextFromUI('variable', name, '', newValue);
       }
+    });
+
+    this._refreshers.push({
+      element: slider,
+      refresh: () => {
+        const meta = this.store.getVariableMetadata(name);
+        if (!meta || typeof meta.value !== 'number') return;
+        const r = variableSliderRange(meta.value, meta.min, meta.max, this.variableRanges.get(name));
+        if (!r.explicit) this.variableRanges.set(name, r);
+        slider.min = r.min;
+        slider.max = r.max;
+        slider.step = r.step;
+        slider.value = meta.value;
+        valueDisplay.textContent = meta.value;
+        this._applySliderFill(slider);
+      },
     });
 
     const head = document.createElement('div');
@@ -596,7 +529,8 @@ class UIGenerator {
         (value) => {
           this.store.updateComponentAttribute(component.name, attrName, value);
           this._updateTextFromUI(component.type, component.name, attrName, value);
-        }
+        },
+        () => this.store.getComponent(component.name)?.attributes?.[attrName]
       );
 
       if (control) {
@@ -642,7 +576,8 @@ class UIGenerator {
         (value) => {
           this.store.setTriggerAttribute(scopeKey, attrName, value);
           this._updateTextFromUI(triggerType, scopeKey.replace(`${triggerType}_`, ''), attrName, value);
-        }
+        },
+        () => this.store.components.triggers[scopeKey]?.attributes?.[attrName]
       );
 
       if (control) {
@@ -664,9 +599,10 @@ class UIGenerator {
   }
 
   /**
-   * Create an attribute control
+   * Create an attribute control. `read` returns the attribute's current
+   * value from the store, for refreshing the control in place.
    */
-  _createAttributeControl(attrName, attrValue, attrSchema, ownerType, ownerName, onChange) {
+  _createAttributeControl(attrName, attrValue, attrSchema, ownerType, ownerName, onChange, read = null) {
     const container = document.createElement('div');
     container.className = 'slider-container';
 
@@ -677,14 +613,8 @@ class UIGenerator {
     let currentValue = this._resolveDisplayValue(attrValue, attrSchema);
 
     // Check if this attribute uses a variable (handle both old and new structure)
-    let actualValue = attrValue;
-    if (attrValue && typeof attrValue === 'object' && attrValue.hasOwnProperty('value')) {
-      actualValue = attrValue.value;
-    }
+    const actualValue = this._unwrap(attrValue);
     const usesVariable = actualValue && typeof actualValue === 'object' && actualValue.type === 'variable_ref';
-
-    // Debug logging
-    // console.log('Creating control for', attrName, '- attrValue:', attrValue, 'usesVariable:', usesVariable, 'currentValue:', currentValue);
 
     if (usesVariable) {
       label.append(' (', this._linkVariables(actualValue.value), ')');
@@ -705,24 +635,41 @@ class UIGenerator {
         // An oscillator's play: main, or any named play section
         const named = this.store.getTriggersByType('play')
           .filter(k => k !== 'play').map(k => k.slice('play_'.length));
-        values = [...new Set(['main', ...named, ...(currentValue ? [String(currentValue)] : [])])];
+        values = ['main', ...named];
       }
-      for (const value of values) {
-        const option = document.createElement('option');
-        option.value = value;
-        option.textContent = value;
-        if (value === currentValue) option.selected = true;
-        control.appendChild(option);
-      }
+      // A value typed in the text that isn't a listed choice (a chord
+      // written as intervals, `chord 0 4 7`) still shows as the choice
+      const fill = (current) => {
+        const list = [...new Set([...values.map(String), ...(current !== null && current !== undefined && current !== '' ? [String(current)] : [])])];
+        control.replaceChildren();
+        for (const value of list) {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = value;
+          if (value === String(current)) option.selected = true;
+          control.appendChild(option);
+        }
+      };
+      fill(currentValue);
 
       control.addEventListener('change', () => {
         if (!this.isUpdatingFromText) {
           onChange(control.value);
         }
       });
+      if (read) {
+        this._refreshers.push({
+          element: control,
+          refresh: () => {
+            const v = this._resolveDisplayValue(read(), attrSchema);
+            if (String(v) !== control.value) fill(v);
+          },
+        });
+      }
 
     } else if (attrSchema.type === this.schemas.AttributeType.COMPONENT_REF) {
-      // Component reference dropdown
+      // Component reference dropdown: (none), then each accepted component
+      // once by name (lowpass, highpass, bandpass and notch share a bucket)
       control = document.createElement('select');
       control.id = controlId;
 
@@ -731,39 +678,48 @@ class UIGenerator {
       noneOption.textContent = '(none)';
       control.appendChild(noneOption);
 
-      // Get available components of the right type
-      const acceptedTypes = attrSchema.acceptsComponents || [];
-      for (const compType of acceptedTypes) {
+      const names = new Set();
+      for (const compType of attrSchema.acceptsComponents || []) {
         const instances = this.store.getComponentsByType(compType, 'global');
-        for (const name of Object.keys(instances)) {
-          const option = document.createElement('option');
-          option.value = name;
-          option.textContent = name;
-          if (attrValue && attrValue.value === name) option.selected = true;
-          control.appendChild(option);
+        for (const [name, instance] of Object.entries(instances)) {
+          if (instance?.type && !attrSchema.acceptsComponents.includes(instance.type)) continue;
+          names.add(name);
         }
       }
+      const current = this._refName(attrValue);
+      if (current) names.add(current); // a reference to something not (yet) defined still shows
+      for (const name of names) {
+        const option = document.createElement('option');
+        option.value = name;
+        option.textContent = name;
+        control.appendChild(option);
+      }
+      control.value = current || '';
 
       control.addEventListener('change', () => {
         if (!this.isUpdatingFromText) {
-          if (control.value === '') {
-            onChange(null);
-          } else {
-            onChange({ type: 'component_ref', value: control.value });
-          }
+          // The text gets the name; none removes the line
+          onChange(control.value === '' ? null : { type: 'component_ref', value: control.value });
         }
       });
+      if (read) {
+        this._refreshers.push({
+          element: control,
+          refresh: () => {
+            const name = this._refName(read()) || '';
+            if ([...control.options].some(o => o.value === name)) control.value = name;
+          },
+        });
+      }
 
     } else {
-      // Number slider
+      // Number slider (?? not ||: 0 is a real bound, a threshold runs -100 to 0)
       control = document.createElement('input');
       control.type = 'range';
       control.id = controlId;
-      control.min = attrSchema.min || 0;
-      control.max = attrSchema.max || 100;
-      control.step = attrSchema.step || 1;
-      control.value = currentValue !== null ? currentValue : (attrSchema.default || 0);
-      this._applySliderFill(control);
+      control.min = attrSchema.min ?? 0;
+      control.max = attrSchema.max ?? 100;
+      control.step = attrSchema.step ?? 1;
 
       const unit = this._unitFor(attrSchema);
 
@@ -771,14 +727,20 @@ class UIGenerator {
       const valueDisplay = document.createElement('span');
       valueDisplay.className = 'slider-value';
 
-      // Check if this attribute uses an expression or variable
-      const usesExpression = actualValue && typeof actualValue === 'object' && actualValue.type === 'expression';
-      if (usesExpression) {
-        valueDisplay.append(`${this._formatValue(currentValue, unit)} (`, this._linkVariables(actualValue.value), ')');
-      } else {
-        valueDisplay.textContent = this._formatValue(
-          currentValue !== null ? currentValue : (attrSchema.default || 0), unit);
-      }
+      const render = (raw, resolved) => {
+        const actual = this._unwrap(raw);
+        const shown = resolved !== null && resolved !== undefined ? resolved : (attrSchema.default ?? 0);
+        control.value = shown;
+        this._applySliderFill(control);
+        const usesExpression = actual && typeof actual === 'object' && actual.type === 'expression';
+        if (usesExpression) {
+          valueDisplay.replaceChildren(`${this._formatValue(resolved, unit)} (`, this._linkVariables(actual.value), ')');
+        } else {
+          valueDisplay.textContent = this._formatValue(shown, unit);
+        }
+        return usesExpression;
+      };
+      const usesExpression = render(attrValue, currentValue);
 
       if (usesVariable || usesExpression) {
         control.disabled = true;
@@ -792,6 +754,15 @@ class UIGenerator {
           onChange(value);
         }
       });
+      if (read) {
+        this._refreshers.push({
+          element: control,
+          refresh: () => {
+            const raw = read();
+            render(raw, this._resolveDisplayValue(raw, attrSchema));
+          },
+        });
+      }
 
       // Double-click resets to the schema default
       if (!usesVariable && !usesExpression && attrSchema.default !== undefined) {
@@ -820,6 +791,24 @@ class UIGenerator {
     return container;
   }
 
+  /** The store keeps attributes as { value, modulation }: the value part */
+  _unwrap(attrValue) {
+    if (attrValue && typeof attrValue === 'object' && !attrValue.type &&
+        Object.prototype.hasOwnProperty.call(attrValue, 'value')) {
+      return attrValue.value;
+    }
+    return attrValue;
+  }
+
+  /** The component name a reference attribute points at, or null */
+  _refName(attrValue) {
+    const v = this._unwrap(attrValue);
+    if (v && typeof v === 'object') return v.type === 'component_ref' || v.type === 'variable_ref' ? String(v.value) : null;
+    // (`filter warm # note`: the comment isn't part of the name)
+    const name = typeof v === 'string' ? v.replace(/\s+#.*$/, '').trim() : '';
+    return name || null;
+  }
+
   /**
    * Resolve display value for UI
    */
@@ -845,6 +834,11 @@ class UIGenerator {
       return attrValue.value;
     }
 
+    // `chord 0 4 7 # comment`: the comment isn't part of the value
+    if (typeof attrValue === 'string') {
+      return attrValue.replace(/\s+#.*$/, '');
+    }
+
     // Handle expressions - evaluate them for display
     if (typeof attrValue === 'object' && attrValue.type === 'expression') {
       // Create a variable resolver
@@ -860,11 +854,13 @@ class UIGenerator {
         return resolved;
       };
 
+      // A trailing `# comment` is not part of the expression
+      const expr = String(attrValue.value).replace(/\s#.*$/, '').trim();
       try {
-        const result = ExpressionEvaluator.evaluate(attrValue.value, variableResolver);
+        const result = ExpressionEvaluator.evaluate(expr, variableResolver);
         return result !== null ? result : attrSchema.default;
       } catch (error) {
-        console.error('Error evaluating expression for display:', attrValue.value, error);
+        // The editor already marks a bad expression; the panel shows the default
         return attrSchema.default;
       }
     }
