@@ -7,6 +7,7 @@ import { LoopPlayer } from '../src/engine/loop-player.js';
 import { TrackPlayer } from '../src/engine/track-player.js';
 import { Transport } from '../src/engine/transport.js';
 import { PRESETS } from '../src/presets.js';
+import { voiceChord } from '../src/engine/voicing.js';
 
 schemas.initializeChordValues();
 
@@ -58,7 +59,7 @@ function playerFor(extra = '', Player = LoopPlayer) {
 describe('LoopPlayer', () => {
   it('plays the written pitches through each chord oscillator group, independent of live harmony', () => {
     const { player, engine, score, tick, voices } = playerFor([
-      '  chord minor', '  voicing spread', '  leading on',
+      '  chord minor',
       'play', '  mode arp', 'play pulse', '  mode strum',
       'oscillator overtone', '  play pulse', '  release 10',
       'oscillator low', '  plays bass', 'bass', '  mode root',
@@ -79,6 +80,27 @@ describe('LoopPlayer', () => {
     expect(voices().every(v => v.noteScope === 'note_g3' && v.releaseAt === 1)).toBe(true);
     expect(engine._lastChord).toBeNull();
     expect(engine.handles.size).toBe(0);
+  });
+
+  it('spaces score chords by master voicing and leads them near the written octave', () => {
+    const chordOf = (extra, ...rows) => {
+      const { player, score, tick, voices } = playerFor(extra);
+      player.start(score(...rows), 120);
+      const midi = v => Math.round(69 + 12 * Math.log2(v.frequency / 440));
+      const heard = [voices().map(midi)];
+      tick(0.2);
+      heard.push(voices().filter(v => v.noteScope === 'note_f4').map(midi));
+      return heard.map(notes => [...notes].sort((a, b) => a - b));
+    };
+    const [closeC] = chordOf('', 'note c4 chord major');
+    expect(closeC).toEqual([60, 64, 67]);
+    const [dropC] = chordOf('  voicing drop2', 'note c4 chord major');
+    expect(dropC).toEqual(voiceChord(60, [0, 4, 7], { voicing: 'drop2' }).sort((a, b) => a - b));
+    expect(dropC).not.toEqual(closeC);
+    const [first, second] = chordOf('  leading on', 'note c4 chord major', 'note f4 chord major');
+    expect(first).toEqual([60, 64, 67]);
+    // F major led from C major moves by small steps rather than jumping to root position.
+    expect(second).toEqual([60, 65, 69]);
   });
 
   it('ties common pitches within a held root and reattacks them at a new root', () => {

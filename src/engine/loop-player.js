@@ -1,19 +1,47 @@
 import { midiToFrequency, midiToNoteName } from './engine.js';
-import { resolveChord } from './voicing.js';
+import { resolveChord, voiceChord } from './voicing.js';
 
-// The score supplies the harmony. A bare pitch is one note, and a named
-// chord uses its root-position intervals. Keyboard modifiers, master voicing,
-// arpeggios and automatic bass belong to live playing.
-function pitches(event, table) {
+// The score supplies the harmony: a bare pitch is one note, a named chord
+// is spaced by master's voicing (and voice leading, chord to chord along
+// the track). The written octave stays: leading is pulled back toward it.
+// Keyboard modifiers, arpeggios and automatic bass belong to live playing.
+function pitches(event, table, shape = null, previous = null) {
   if (event.midi == null) return [];
-  return resolveChord(event.chord, table).intervals.map(n => event.midi + n);
+  const intervals = resolveChord(event.chord, table).intervals;
+  if (!shape || intervals.length < 2) return intervals.map(n => event.midi + n);
+  const written = intervals.reduce((sum, n) => sum + event.midi + n, 0) / intervals.length;
+  return voiceChord(event.midi, intervals, {
+    voicing: shape.voicing,
+    leading: shape.leading,
+    previous,
+    register: shape.leading ? written : null,
+  });
+}
+
+// Master's chord spacing, read when a cycle is compiled
+function shapeOf(engine) {
+  const master = attr => engine.store.getTriggerAttribute('master', attr);
+  return { voicing: master('voicing') || 'close', leading: master('leading') === 'on' };
+}
+
+// With voice leading, each chord follows the one before it; a loop's first
+// chord follows its last, so every repeat sounds the same
+function voiced(events, table, shape) {
+  const run = (previous) => events.map(event => {
+    const notes = pitches(event, table, shape, previous);
+    if (notes.length > 1) previous = notes;
+    return notes;
+  });
+  if (!shape.leading) return run(null);
+  const first = run(null);
+  return run(first.findLast(notes => notes.length > 1) ?? null);
 }
 
 function velocityOf(loop) {
   return Math.round((loop.volume ?? 100) * 127 / 100);
 }
 
-function compileCycle(loop, tempo, origin, table, patch) {
+function compileCycle(loop, tempo, origin, table, patch, shape = { voicing: 'close', leading: false }) {
   const seconds = 240 / tempo * loop.step;
   const period = seconds * loop.length;
   if (!(period > 0) || !Number.isFinite(period)) throw new RangeError('Invalid loop duration');
@@ -23,11 +51,12 @@ function compileCycle(loop, tempo, origin, table, patch) {
   const attacks = [];
   let previous;
   let held = new Map();
-  for (const event of loop.events) {
+  const chords = voiced(loop.events, table, shape);
+  for (const [index, event] of loop.events.entries()) {
     const tied = event.groupLine != null && event.groupLine === previous?.groupLine;
     const current = new Map();
     const notes = [];
-    for (const midi of pitches(event, table)) {
+    for (const midi of chords[index]) {
       const old = tied && held.get(midi);
       const tone = old && old.end === event.start ? old : { midi };
       if (tone !== old) notes.push(tone);
@@ -40,7 +69,7 @@ function compileCycle(loop, tempo, origin, table, patch) {
   }
   // Ignore changes to comments, source line numbers and other editor metadata.
   const velocity = velocityOf(loop);
-  const key = JSON.stringify([tempo, loop.step, loop.length, velocity, loop.instrument, attacks]);
+  const key = JSON.stringify([tempo, loop.step, loop.length, velocity, loop.instrument, shape, attacks]);
   return { loop, tempo, origin, seconds, period, attacks, velocity, patch, key };
 }
 
@@ -48,12 +77,13 @@ function compileCycle(loop, tempo, origin, table, patch) {
 // step size. Compile each distinct phrase once, regardless of song length.
 function compile(track, tempo, origin, engine, arranged) {
   const patch = engine.instrumentFor(track.instrument);
-  if (!track.phrases) return compileCycle(track, tempo, origin, engine.chordTable, patch);
+  const shape = shapeOf(engine);
+  if (!track.phrases) return compileCycle(track, tempo, origin, engine.chordTable, patch, shape);
   const phrases = new Map();
   for (const { name, length, events } of track.phrases) {
     if (!length) continue;
     const loop = { ...track, phraseName: name, length, events };
-    const cycle = compileCycle(loop, tempo, origin, engine.chordTable, patch);
+    const cycle = compileCycle(loop, tempo, origin, engine.chordTable, patch, shape);
     if (!arranged) return cycle;
     phrases.set(name, cycle);
   }
@@ -232,7 +262,7 @@ export class LoopPlayer {
     const when = this.clock.currentTime;
     const duration = Math.min(0.6, event.duration * loop.step * 240 / tempo);
     const patch = this.engine.instrumentFor(loop.instrument);
-    for (const midi of pitches(event, this.engine.chordTable)) {
+    for (const midi of pitches(event, this.engine.chordTable, shapeOf(this.engine))) {
       this._sound(this._preview, event.midi, midi, when, when + duration, velocityOf(loop), patch);
     }
   }
