@@ -66,7 +66,6 @@ function initializeNewArchitecture() {
   const transport = new Transport(audioContext);
   engine.setTransport(transport);
   transport.start();
-  console.log('New architecture initialized');
 }
 
 // ============================================================================
@@ -174,14 +173,7 @@ function updateParseStatus(result) {
 function applyParseResult(result, { rebuildUI = true } = {}) {
   lastParseResult = result;
 
-  if (!result.success) {
-    console.error('Parse errors:', result.errors);
-    // Still continue to show UI even with errors
-  }
-  if (result.warnings.length > 0) {
-    console.warn('Parse warnings:', result.warnings);
-  }
-
+  // Errors show in the status strip; the panel and audio still update
   updateParseStatus(result);
 
   // Each section's colour, for the panel, the editor and the keyboard
@@ -594,7 +586,12 @@ if (navigator.requestMIDIAccess) {
         bindMIDIInputs(midiAccess);
       };
     })
-    .catch((err) => console.error('Failed to get MIDI access:', err));
+    // Refused or unavailable MIDI (the usual case without a controller, or
+    // with permission declined) is not a failure: the keyboard still plays
+    .catch((err) => {
+      if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError' || err.name === 'NotSupportedError')) return;
+      console.error('MIDI access failed:', err);
+    });
 }
 
 // ============================================================================
@@ -1216,8 +1213,6 @@ function createAppEditor(initialDoc) {
 
 document.addEventListener('DOMContentLoaded', () => {
   try {
-    console.log('DOM loaded, initializing...');
-
     // Saved theme (or ?theme=<id> for this visit); see src/ui/themes.js
     initTheme();
     mountWordmarks();
@@ -1248,10 +1243,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // A link pasted into a tab that already has Clarity open
     openShareLink(editorView);
     window.addEventListener('hashchange', () => openShareLink(editorView));
-
-    console.log('Initialization complete!');
   } catch (error) {
     console.error('Error during initialization:', error);
-    console.error('Stack trace:', error.stack);
   }
 });

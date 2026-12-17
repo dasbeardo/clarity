@@ -152,7 +152,6 @@ class WaveformVisualizer {
 
     if (this.analyser && sourceNode) {
       sourceNode.connect(this.analyser);
-      console.log('[Visualizer] Analyser connected to audio output');
     }
   }
 
@@ -448,7 +447,6 @@ function initializeVisualizer() {
   // Show it immediately and start visualizing
   waveformVisualizer.show();
 
-  console.log('Waveform visualizer initialized');
 }
 
 export { WaveformVisualizer, waveformVisualizer, initializeVisualizer };

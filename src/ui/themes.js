@@ -178,6 +178,17 @@ export function currentTheme() {
   return current;
 }
 
+// JetBrains Mono is set only in the classic themes, so it is fetched the
+// first time one is applied rather than on every load.
+let classicFontLoaded = false;
+function loadClassicFont() {
+  if (classicFontLoaded) return;
+  classicFontLoaded = true;
+  import('@fontsource/jetbrains-mono/400.css');
+  import('@fontsource/jetbrains-mono/500.css');
+  import('@fontsource/jetbrains-mono/700.css');
+}
+
 export function applyTheme(id, { persist = true } = {}) {
   const theme = findTheme(id) || findTheme(DEFAULT_THEME);
   const root = document.documentElement;
@@ -192,6 +203,7 @@ export function applyTheme(id, { persist = true } = {}) {
   } else {
     root.dataset.theme = theme.id;
     root.style.colorScheme = theme.id;
+    loadClassicFont();
   }
 
   current = theme;

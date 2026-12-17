@@ -1176,7 +1176,6 @@ function initializeParser() {
     SchemaUtils
   }, instanceStore);
 
-  console.log('Parser initialized');
 }
 
 export { ExpressionEvaluator, Parser, parser, initializeParser, stripComment };

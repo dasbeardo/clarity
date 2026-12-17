@@ -161,11 +161,8 @@ class UIGenerator {
     const varName = context.name;
     const variableGroup = context.variableGroup || [varName];
 
-    console.log(`_generateSingleVariable called for ${varName}, group:`, variableGroup);
-
     if (variableGroup.length > 1) {
       // Show the entire group
-      console.log(`Showing group of ${variableGroup.length} variables`);
       const group = variableGroup.map(name => {
         const metadata = this.store.getVariableMetadata(name);
         return { name, ...metadata };
@@ -173,7 +170,6 @@ class UIGenerator {
       this._generateVariableGroup(container, group);
     } else {
       // Show just this variable
-      console.log(`Showing single variable ${varName}`);
       const metadata = this.store.getVariableMetadata(varName);
       if (!metadata) return;
       const { value, min, max } = metadata;
@@ -904,11 +900,10 @@ class UIGenerator {
   }
 
   /**
-   * Update text document from UI changes
-   * This is a placeholder - will need to implement reverse generation
+   * Write a control's new value back into the document (app.js owns the
+   * editor, through window.updateTextFromUIChange)
    */
   _updateTextFromUI(componentType, componentName, attributeName, value) {
-    // Call bridge function in script.js to update text document
     if (typeof window.updateTextFromUIChange === 'function') {
       window.updateTextFromUIChange(componentType, componentName, attributeName, value);
     }
@@ -938,7 +933,6 @@ function initializeUIGenerator() {
     SchemaUtils
   });
 
-  console.log('UI generator initialized');
 }
 
 export { UIGenerator, uiGenerator, initializeUIGenerator };

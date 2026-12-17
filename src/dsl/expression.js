@@ -37,7 +37,7 @@ class ExpressionEvaluator {
       }
       return result;
     } catch (error) {
-      console.error('Expression evaluation error:', error);
+      // A bad or unfinished expression is the writer's, reported by the parser
       return null;
     }
   }
