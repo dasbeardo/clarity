@@ -117,7 +117,9 @@ const COMPONENT_SCHEMAS = {
         step: 1,
         default: 0,
         description: 'Octave offset',
-        ui: { control: 'slider' }
+        ui: { control: 'slider' },
+        modulationUnit: 'steps',
+        modulationTiming: 'note'
       },
       detune: {
         type: AttributeType.INTEGER,
@@ -129,7 +131,6 @@ const COMPONENT_SCHEMAS = {
         description: 'Fine pitch adjustment',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'cents'
       },
       volume: {
@@ -141,7 +142,6 @@ const COMPONENT_SCHEMAS = {
         description: 'Oscillator volume',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'percentage'
       },
       pitch: {
@@ -154,7 +154,6 @@ const COMPONENT_SCHEMAS = {
         description: 'Pitch offset in cents (base detune before modulation)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'cents'
       },
       // Envelope lines are inherited: an oscillator without its own takes
@@ -168,7 +167,22 @@ const COMPONENT_SCHEMAS = {
         inherits: 'master',
         description: "Attack time (master's unless set here)",
         ui: { control: 'slider', label: 'attack time' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
+      },
+      decay: {
+        type: AttributeType.TIME_MS,
+        min: 0,
+        max: 2000,
+        step: 10,
+        default: undefined,
+        inherits: 'master',
+        description: "Decay time (master's unless set here)",
+        ui: { control: 'slider', label: 'decay time' },
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
       },
       sustain: {
         type: AttributeType.PERCENTAGE,
@@ -179,7 +193,8 @@ const COMPONENT_SCHEMAS = {
         inherits: 'master',
         description: "Sustain level (master's unless set here)",
         ui: { control: 'slider', label: 'sustain level' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationTiming: 'note'
       },
       release: {
         type: AttributeType.TIME_MS,
@@ -190,7 +205,9 @@ const COMPONENT_SCHEMAS = {
         inherits: 'master',
         description: "Release time (master's unless set here)",
         ui: { control: 'slider', label: 'release time' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
       },
       filter: {
         type: AttributeType.COMPONENT_REF,
@@ -214,7 +231,8 @@ const COMPONENT_SCHEMAS = {
         unit: 'Hz',
         description: 'LFO rate',
         ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage'
       },
       depth: {
         type: AttributeType.NUMBER,
@@ -223,7 +241,7 @@ const COMPONENT_SCHEMAS = {
         step: 1,
         default: 10,
         unit: 'cents',
-        description: 'Modulation depth (cents for pitch targets, % of base for volume and filter targets)',
+        description: 'Modulation depth, read in the unit of what it modulates (cents for pitch, % of the value for volume and filters; each attribute says)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF]
       },
@@ -250,7 +268,8 @@ const COMPONENT_SCHEMAS = {
         unit: 'Hz',
         description: 'Rate of random value changes (lower = slower drift)',
         ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage'
       },
       depth: {
         type: AttributeType.NUMBER,
@@ -259,7 +278,7 @@ const COMPONENT_SCHEMAS = {
         step: 1,
         default: 2,
         unit: 'cents',
-        description: 'Maximum deviation from base value (cents for pitch targets, % of base for volume and filter targets)',
+        description: 'Maximum deviation, read in the unit of what it modulates (cents for pitch, % of the value for volume and filters; each attribute says)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF]
       }
@@ -281,7 +300,8 @@ const COMPONENT_SCHEMAS = {
         default: 300,
         description: 'Delay time',
         ui: { control: 'slider', label: 'delay time' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage'
       },
       feedback: {
         type: AttributeType.PERCENTAGE,
@@ -319,7 +339,8 @@ const COMPONENT_SCHEMAS = {
         default: 1500,
         description: 'Reverb tail length',
         ui: { control: 'slider', label: 'decay time' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        noModulation: 'a new decay builds a new reverb, so it can\'t move while sounding; modulate mix instead'
       },
       mix: {
         type: AttributeType.PERCENTAGE,
@@ -346,7 +367,11 @@ const COMPONENT_SCHEMAS = {
         default: 25,
         description: 'Drive amount',
         ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        // The curve is built for the written amount; modulation drives the
+        // signal into it harder or softer
+        modulationUnit: 'percentage',
+        modulationNote: 'drives the signal harder into the curve'
       },
       mix: {
         type: AttributeType.PERCENTAGE,
@@ -390,7 +415,9 @@ const COMPONENT_SCHEMAS = {
         default: 100,
         description: 'Attack time',
         ui: { control: 'slider', label: 'attack time' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
       },
       decay: {
         type: AttributeType.TIME_MS,
@@ -400,7 +427,9 @@ const COMPONENT_SCHEMAS = {
         default: 100,
         description: 'Decay time',
         ui: { control: 'slider', label: 'decay time' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
       },
       sustain: {
         type: AttributeType.PERCENTAGE,
@@ -410,7 +439,8 @@ const COMPONENT_SCHEMAS = {
         default: 100,
         description: 'Sustain level',
         ui: { control: 'slider', label: 'sustain level' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationTiming: 'note'
       },
       release: {
         type: AttributeType.TIME_MS,
@@ -420,7 +450,9 @@ const COMPONENT_SCHEMAS = {
         default: 500,
         description: 'Release time',
         ui: { control: 'slider', label: 'release time' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
       },
       depth: {
         type: AttributeType.NUMBER,
@@ -428,7 +460,7 @@ const COMPONENT_SCHEMAS = {
         max: 400,
         step: 1,
         default: 100,
-        description: 'Modulation depth (cents for pitch targets, % of base for gain/frequency targets)',
+        description: 'Modulation depth at the envelope\'s peak, read in the unit of what it modulates (each attribute says)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF]
       }
@@ -449,7 +481,6 @@ const COMPONENT_SCHEMAS = {
         description: 'Filter cutoff frequency',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'frequency'
       },
       resonance: {
@@ -461,7 +492,6 @@ const COMPONENT_SCHEMAS = {
         description: 'Filter resonance (Q factor)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'percentage'
       }
     }
@@ -481,7 +511,6 @@ const COMPONENT_SCHEMAS = {
         description: 'Filter cutoff frequency',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'frequency'
       },
       resonance: {
@@ -493,7 +522,6 @@ const COMPONENT_SCHEMAS = {
         description: 'Filter resonance (Q factor)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'percentage'
       }
     }
@@ -513,7 +541,6 @@ const COMPONENT_SCHEMAS = {
         description: 'Filter center frequency',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'frequency'
       },
       resonance: {
@@ -525,7 +552,6 @@ const COMPONENT_SCHEMAS = {
         description: 'Filter resonance (Q factor)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'percentage'
       }
     }
@@ -545,7 +571,6 @@ const COMPONENT_SCHEMAS = {
         description: 'Filter notch frequency',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'frequency'
       },
       resonance: {
@@ -557,7 +582,6 @@ const COMPONENT_SCHEMAS = {
         description: 'Filter resonance (Q factor)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'percentage'
       }
     }
@@ -586,7 +610,8 @@ const COMPONENT_SCHEMAS = {
         default: 12,
         description: 'Compression ratio',
         ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage'
       },
       knee: {
         type: AttributeType.NUMBER,
@@ -607,7 +632,8 @@ const COMPONENT_SCHEMAS = {
         default: 0.003,
         description: 'Attack time',
         ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage'
       },
       release: {
         type: AttributeType.TIME_SEC,
@@ -617,7 +643,8 @@ const COMPONENT_SCHEMAS = {
         default: 0.25,
         description: 'Release time',
         ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage'
       }
     }
   }
@@ -644,7 +671,6 @@ const TRIGGER_SCHEMAS = {
         description: 'Master volume',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'percentage'
       },
       attack: {
@@ -655,7 +681,9 @@ const TRIGGER_SCHEMAS = {
         default: 100,
         description: 'Master attack time',
         ui: { control: 'slider', label: 'attack time' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
       },
       decay: {
         type: AttributeType.TIME_MS,
@@ -665,7 +693,9 @@ const TRIGGER_SCHEMAS = {
         default: 100,
         description: 'Master decay time',
         ui: { control: 'slider', label: 'decay time' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
       },
       sustain: {
         type: AttributeType.PERCENTAGE,
@@ -675,7 +705,8 @@ const TRIGGER_SCHEMAS = {
         default: 100,
         description: 'Master sustain level',
         ui: { control: 'slider', label: 'sustain level' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationTiming: 'note'
       },
       release: {
         type: AttributeType.TIME_MS,
@@ -685,7 +716,9 @@ const TRIGGER_SCHEMAS = {
         default: 500,
         description: 'Master release time',
         ui: { control: 'slider', label: 'release time' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
       },
       filter: {
         type: AttributeType.COMPONENT_REF,
@@ -742,7 +775,8 @@ const TRIGGER_SCHEMAS = {
         default: 2,
         unit: 'semitones',
         description: 'Pitch bend range of a MIDI controller (strip or wheel)',
-        ui: { control: 'slider' }
+        ui: { control: 'slider' },
+        noModulation: 'it is the range of the controller\'s wheel; to wire the wheel to something, write "modulation bend" there'
       },
       limiter: {
         type: AttributeType.ENUM,
@@ -767,7 +801,9 @@ const TRIGGER_SCHEMAS = {
         unit: 'bpm',
         description: 'Tempo for arpeggios and bass rhythm',
         ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
       }
     }
   },
@@ -794,7 +830,9 @@ const TRIGGER_SCHEMAS = {
         default: 30,
         description: 'Time between strummed tones',
         ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
       },
       direction: {
         type: AttributeType.ENUM,
@@ -811,7 +849,9 @@ const TRIGGER_SCHEMAS = {
         default: 0.125,
         description: 'Arpeggio step as a fraction of a bar (1/16, 1/8, 1/4...)',
         ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
       },
       octaves: {
         type: AttributeType.INTEGER,
@@ -820,7 +860,10 @@ const TRIGGER_SCHEMAS = {
         step: 1,
         default: 1,
         description: 'Octaves the arpeggio climbs through',
-        ui: { control: 'slider' }
+        ui: { control: 'slider' },
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'steps',
+        modulationTiming: 'note'
       },
       gate: {
         type: AttributeType.PERCENTAGE,
@@ -830,7 +873,8 @@ const TRIGGER_SCHEMAS = {
         default: 80,
         description: 'Arpeggio note length, as a share of the step',
         ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationTiming: 'note'
       }
     }
   },
@@ -858,7 +902,9 @@ const TRIGGER_SCHEMAS = {
         step: 1,
         default: -1,
         description: 'Octaves below the played root',
-        ui: { control: 'slider' }
+        ui: { control: 'slider' },
+        modulationUnit: 'steps',
+        modulationTiming: 'note'
       },
       rhythm: {
         type: AttributeType.NUMBER,
@@ -868,7 +914,9 @@ const TRIGGER_SCHEMAS = {
         default: 0,
         description: '0 holds the bass note; otherwise a fraction of a bar (1/4, 1/8...)',
         ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
       }
     }
   },
@@ -943,7 +991,6 @@ const TRIGGER_SCHEMAS = {
         description: 'Pitch offset applied when key is held',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'cents'
       },
       volume: {
@@ -951,12 +998,14 @@ const TRIGGER_SCHEMAS = {
         min: 0,
         max: 100,
         step: 1,
-        default: 50,
+        // No template line: a new key plays its notes at their own level
+        // (elements inherit unless set expressly); unset, it is 100
+        default: undefined,
+        unset: 100,
         unit: '%',
-        description: 'Volume level applied when key is held',
+        description: 'Volume of the notes played while this key is held (100 unless set)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
-        acceptsModulation: ['lfo', 'envelope', 'noise'],
         modulationUnit: 'percentage'
       }
     }
@@ -987,6 +1036,78 @@ for (const schema of [...Object.values(COMPONENT_SCHEMAS), ...Object.values(TRIG
     ui: { control: 'select' },
     allowCustom: true,
   };
+}
+
+/**
+ * ============================================================================
+ * MODULATION: one rule for every number
+ * ============================================================================
+ *
+ * Every attribute that is a number takes a `modulation` line, unless its
+ * schema says why it can't (`noModulation`). What can modulate: an lfo,
+ * envelope or noise by name, or one of the built-in sources below.
+ *
+ * How a modulation's depth reads (`modulationUnit`):
+ *  - 'absolute'   depth in the attribute's own units (cents, points of a %)
+ *  - 'cents'      the same, for pitch
+ *  - 'percentage' depth is a % of the attribute's value
+ *  - 'frequency'  the same, for a filter cutoff
+ *  - 'steps'      depth 100 is one whole step (an octave)
+ * When it is read (`modulationTiming`):
+ *  - 'live'  an AudioParam: it moves while the note sounds
+ *  - 'note'  read as each note (or arpeggio / bass step) starts
+ *
+ * Built-in sources have no depth of their own; they count as depth 100:
+ *  - velocity  how hard the key was struck, 0 to 1
+ *  - key       the note's position: octaves from middle C (c4 0, c5 1, c3 -1)
+ *  - bend      the controller's pitch wheel or strip, -1 to 1
+ */
+const MODULATOR_TYPES = ['lfo', 'envelope', 'noise'];
+const BUILT_IN_SOURCES = {
+  velocity: 'how hard the key was struck, 0 to 1',
+  key: 'which note it is: octaves from middle C (c4 is 0, c5 is 1)',
+  bend: 'the pitch wheel or strip of a controller, -1 to 1',
+};
+const MODULATION_SOURCES = [...MODULATOR_TYPES, ...Object.keys(BUILT_IN_SOURCES)];
+const NUMERIC_TYPES = new Set([
+  AttributeType.NUMBER, AttributeType.INTEGER, AttributeType.PERCENTAGE,
+  AttributeType.TIME_MS, AttributeType.TIME_SEC, AttributeType.FREQUENCY,
+]);
+
+for (const schema of [...Object.values(COMPONENT_SCHEMAS), ...Object.values(TRIGGER_SCHEMAS)]) {
+  for (const attr of Object.values(schema.attributes || {})) {
+    if (!NUMERIC_TYPES.has(attr.type) || attr.noModulation) continue;
+    attr.acceptsModulation = MODULATION_SOURCES;
+    attr.modulationUnit = attr.modulationUnit || 'absolute';
+    attr.modulationTiming = attr.modulationTiming || 'live';
+  }
+}
+
+/**
+ * A variable takes a modulation line too: it acts as if it were written
+ * under every attribute that uses the variable (each in its own unit)
+ */
+const VARIABLE_MODULATION = {
+  acceptsModulation: MODULATION_SOURCES,
+  modulationUnit: 'each use',
+  modulationTiming: 'each use',
+};
+
+/** One line on how an attribute takes modulation, for help and the reference */
+function modulationHelp(attr) {
+  if (!attr) return '';
+  if (attr.noModulation) return `can't be modulated: ${attr.noModulation}`;
+  if (!attr.acceptsModulation) return '';
+  const unitWord = attr.unit && attr.unit !== '%' ? attr.unit : (attr.type === AttributeType.TIME_MS ? 'ms' : 'points');
+  const depth = {
+    absolute: `depth in ${unitWord}`,
+    cents: 'depth in cents',
+    percentage: 'depth is a % of the value',
+    frequency: 'depth is a % of the frequency',
+    steps: 'depth 100 is one whole step',
+  }[attr.modulationUnit] || '';
+  const timing = attr.modulationTiming === 'note' ? 'read as each note starts' : 'moves while the note sounds';
+  return [attr.modulationNote, depth, timing].filter(Boolean).join('; ');
 }
 
 /**
@@ -1100,4 +1221,5 @@ function initializeChordValues() {
 export {
   AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, initializeChordValues,
   SECTION_COLORS, IDENTIFIER, identifierRule,
+  MODULATOR_TYPES, BUILT_IN_SOURCES, MODULATION_SOURCES, VARIABLE_MODULATION, modulationHelp,
 };

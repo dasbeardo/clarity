@@ -9,26 +9,26 @@
  * (`volume 40` -> `80`) as well as a variable. Fallbacks come from the
  * schema defaults, never from numbers written here.
  *
- * Modulation depth semantics (lfo / noise / envelope `depth`), by the
- * target attribute's schema `modulationUnit`:
- *  - 'cents'      -> shape x depth, in cents
+ * Modulation depth semantics (lfo / noise / envelope `depth`; velocity,
+ * key and bend count as depth 100), by the target attribute's schema
+ * `modulationUnit` (see modulation.js deltaFor):
+ *  - 'absolute' / 'cents' -> shape x depth, in the attribute's own units
  *  - 'percentage' -> shape x (depth/100) x base value (volume, resonance)
  *  - 'frequency'  -> shape x (depth/100) x base frequency (filter cutoff)
+ *  - 'steps'      -> shape x depth/100 whole steps
+ * Every live modulation is an AudioParam connection, never a jump.
  */
 import { COMPONENT_SCHEMAS } from '../dsl/schemas.js';
+import {
+  modulationRefs, amountOf, amountKey, deltaFor, isRelativeUnit, controlValue,
+  isBuiltInSource, BUILT_IN_DEPTH,
+} from './modulation.js';
 import { resolveAttr, resolveNumeric } from './resolve.js';
 import { EnvelopeTracker, scheduleADS } from './envelopes.js';
 import { getSharedNoiseBuffer, NOISE_BASE_RATE } from './noise.js';
 import { smoothSet } from './param.js';
 
 const SWAP_FADE = 0.04; // crossfade when a reverb or distortion is regenerated
-
-function depthForUnit(unit, depth, baseValue) {
-  if (unit === 'cents') return depth;
-  if (unit === 'percentage') return (depth / 100) * Math.abs(baseValue ?? 1);
-  if (unit === 'frequency') return (depth / 100) * Math.abs(baseValue || 440);
-  return depth;
-}
 
 /** The schema default of a component attribute (undefined if none) */
 export function schemaDefault(type, attr) {
@@ -48,72 +48,203 @@ function reader(store, component, scopeKey) {
   };
 }
 
+/**
+ * A component attribute's value as a note starts: the written value moved
+ * by its note-time modulations (envelope times, octave)
+ */
+export function noteValue(store, component, attr, scopeKey, info) {
+  const now = currentComponent(store, component);
+  const schema = COMPONENT_SCHEMAS[component.type]?.attributes?.[attr];
+  const base = resolveNumeric(store, now.attributes[attr], scopeKey, schema?.default);
+  return controlValue(store, now.attributes[attr], schema, scopeKey, base, info);
+}
+
+/**
+ * The live modulations written under a component's attributes (and under
+ * the variables they use), as the schema allows them: [{ attr, ref, unit }]
+ */
+export function liveModulationsOf(store, component) {
+  const schema = COMPONENT_SCHEMAS[component.type];
+  const found = [];
+  for (const [attr, value] of Object.entries(component.attributes || {})) {
+    const attrSchema = schema?.attributes?.[attr];
+    if (!attrSchema?.acceptsModulation || attrSchema.modulationTiming !== 'live') continue;
+    for (const ref of modulationRefs(store, value)) {
+      if (!ref.componentType) continue;
+      found.push({ attr, ref, unit: attrSchema.modulationUnit || 'absolute' });
+    }
+  }
+  return found;
+}
+
+/**
+ * Connect a node to a modulation target: an AudioParam, or a facade that
+ * fans out to several (a wet/dry mix: wet up, dry down)
+ */
+function connectTo(ctx, node, target, extras) {
+  if (target && Array.isArray(target.fanout)) {
+    for (const [param, sign] of target.fanout) {
+      if (sign >= 0) {
+        node.connect(param);
+      } else {
+        const invert = ctx.createGain();
+        invert.gain.value = -1;
+        node.connect(invert);
+        invert.connect(param);
+        extras.push(invert);
+      }
+    }
+  } else {
+    node.connect(target);
+  }
+}
+
 // ---------------------------------------------------------------------------
-// MODULATORS (lfo, noise, envelope) — connect to a target AudioParam
+// MODULATORS (lfo, noise, envelope, and the built-in velocity, key, bend)
 // ---------------------------------------------------------------------------
+// A modulator's shape signal runs through one depth gain per target it
+// drives. connect(target, unit, baseValue, when, amount): `baseValue` and
+// `amount` may be functions (a filter cutoff that moves, an amount that
+// follows a variable); refresh() re-reads them.
 
-function buildLfo(ctx, store, component, scopeKey) {
-  const num = reader(store, component, scopeKey);
-  const rateOf = () => Math.max(0.01, num('rate'));
-  const depthOf = () => num('depth');
-  const wave = resolveAttr(store, component.attributes.wave, scopeKey).value || schemaDefault('lfo', 'wave');
-
-  const lfo = ctx.createOscillator();
-  lfo.type = wave;
-  lfo.frequency.value = rateOf();
-  const links = connectionTracker(ctx, depthOf);
-  let started = false;
-
+/**
+ * Depth gains for each param a modulator drives, re-scalable live.
+ */
+function connectionTracker(ctx, depthOf) {
+  const links = [];
+  const extras = [];
+  const baseOf = (b) => (typeof b === 'function' ? b() : b);
+  const gainOf = (link) => deltaFor(link.unit, depthOf(), baseOf(link.baseValue)) * link.amountOf();
   return {
-    connect(param, unit, baseValue, when, amount = 1) {
-      lfo.connect(links.add(param, unit, baseValue, amount));
-      if (!started) { lfo.start(when); started = true; }
+    add(target, unit, baseValue, amount = 1) {
+      const depthGain = ctx.createGain();
+      const link = { depthGain, unit, baseValue, amountOf: typeof amount === 'function' ? amount : () => amount };
+      depthGain.gain.value = gainOf(link);
+      connectTo(ctx, depthGain, target, extras);
+      links.push(link);
+      return link;
     },
-    // Live update while the note sounds (a knob moved a variable)
+    /** What one unit of depth is worth on a link (for depth modulation) */
+    perDepth(link) {
+      return deltaFor(link.unit, 1, baseOf(link.baseValue)) * link.amountOf();
+    },
     refresh() {
-      const rate = rateOf();
-      if (Math.abs(rate - lfo.frequency.value) > 1e-6) smoothSet(ctx, lfo.frequency, rate);
-      links.refresh();
-    },
-    release() {},
-    stop(at) {
-      try { lfo.stop(at); } catch (e) { /* already stopped */ }
+      for (const link of links) {
+        const target = gainOf(link);
+        if (Math.abs(target - link.depthGain.gain.value) > 1e-6) smoothSet(ctx, link.depthGain.gain, target);
+      }
     },
     dispose() {
-      this.stop(ctx.currentTime);
-      links.dispose();
-      try { lfo.disconnect(); } catch (e) { /* fine */ }
+      for (const node of [...links.map(l => l.depthGain), ...extras]) {
+        try { node.disconnect(); } catch (e) { /* fine */ }
+      }
     },
   };
 }
 
 /**
- * Depth gains for each param a modulator drives, re-scalable live.
- * `baseValue` may be a function: a filter's cutoff can itself move, and
- * a percentage depth follows it.
+ * The parts every modulator shares: its depth links, the modulations
+ * written under its own attributes (an lfo whose rate another lfo moves,
+ * an envelope fading a vibrato's depth in), starting once.
+ *
+ * `core` gives: output (the shape node), depthOf(), params ({ attr:
+ * AudioParam } its own modulations can drive), paramScale, start(when),
+ * refresh(), release(when), stop(at), dispose().
  */
-function connectionTracker(ctx, depthOf) {
-  const links = [];
-  const baseOf = (b) => (typeof b === 'function' ? b() : b);
+function assembleModulator(ctx, store, component, scopeKey, env, seen, core) {
+  const links = connectionTracker(ctx, core.depthOf);
+  const num = component ? reader(store, component, scopeKey) : null;
+  const subs = [];
+  if (component) {
+    const inner = new Set(seen).add(component.name);
+    for (const { attr, ref, unit } of liveModulationsOf(store, component)) {
+      if (inner.has(ref.value)) continue; // a loop: the editor reports it
+      const sub = createModulatorFor(ctx, store, ref.value, scopeKey, env, inner);
+      if (sub) subs.push({ attr, unit, sub, amountOf: () => amountOf(store, ref, scopeKey) });
+    }
+  }
+  let started = false;
+  const fed = []; // the depth gains its shape feeds
+
   return {
-    add(param, unit, baseValue, amount) {
-      const depthGain = ctx.createGain();
-      depthGain.gain.value = depthForUnit(unit, depthOf(), baseOf(baseValue)) * amount;
-      depthGain.connect(param);
-      links.push({ depthGain, unit, baseValue, amount });
-      return depthGain;
+    connect(target, unit, baseValue, when, amount = 1) {
+      if (!started) {
+        started = true;
+        core.start(when);
+        // Its own attributes' modulations (rate...) start with it
+        for (const s of subs) {
+          if (s.attr === 'depth') continue;
+          const param = core.params?.[s.attr];
+          if (!param) continue;
+          const scale = core.paramScale?.[s.attr] ?? 1;
+          const unitScale = isRelativeUnit(s.unit) ? 1 : scale;
+          s.sub.connect(param, s.unit, () => num(s.attr) * scale, when, () => s.amountOf() * unitScale);
+        }
+      }
+      const link = links.add(target, unit, baseValue, amount);
+      core.output.connect(link.depthGain);
+      fed.push(link.depthGain);
+      // Depth modulation moves this link's depth gain: a change of depth,
+      // times what one unit of depth is worth here
+      for (const s of subs) {
+        if (s.attr !== 'depth') continue;
+        s.sub.connect(link.depthGain.gain, s.unit, () => core.depthOf(), when,
+          () => s.amountOf() * links.perDepth(link));
+      }
     },
     refresh() {
-      const depth = depthOf();
-      for (const { depthGain, unit, baseValue, amount } of links) {
-        const target = depthForUnit(unit, depth, baseOf(baseValue)) * amount;
-        if (Math.abs(target - depthGain.gain.value) > 1e-6) smoothSet(ctx, depthGain.gain, target);
-      }
+      if (core.refresh) core.refresh();
+      links.refresh();
+      for (const s of subs) s.sub.refresh();
+    },
+    release(when) {
+      let end = when;
+      const own = core.release ? core.release(when) : undefined;
+      if (typeof own === 'number') end = Math.max(end, own);
+      for (const s of subs) s.sub.release(when);
+      return end;
+    },
+    stop(at) {
+      if (core.stop) core.stop(at);
+      for (const s of subs) s.sub.stop(at);
     },
     dispose() {
-      for (const { depthGain } of links) {
-        try { depthGain.disconnect(); } catch (e) { /* fine */ }
+      if (core.stop) core.stop(ctx.currentTime);
+      if (core.dispose) core.dispose();
+      // A shared source (the bend wheel) lets go of its own gains only
+      for (const gain of fed) {
+        try { core.output.disconnect(gain); } catch (e) { /* fine */ }
       }
+      if (!core.shared) {
+        try { core.output.disconnect(); } catch (e) { /* fine */ }
+      }
+      links.dispose();
+      for (const s of subs) s.sub.dispose();
+    },
+  };
+}
+
+function buildLfo(ctx, store, component, scopeKey) {
+  const num = reader(store, component, scopeKey);
+  const rateOf = () => Math.max(0.01, num('rate'));
+  const wave = resolveAttr(store, component.attributes.wave, scopeKey).value || schemaDefault('lfo', 'wave');
+
+  const lfo = ctx.createOscillator();
+  lfo.type = wave;
+  lfo.frequency.value = rateOf();
+
+  return {
+    output: lfo,
+    depthOf: () => num('depth'),
+    params: { rate: lfo.frequency },
+    start(when) { lfo.start(when); },
+    // Live update while the note sounds (a knob moved a variable)
+    refresh() {
+      const rate = rateOf();
+      if (Math.abs(rate - lfo.frequency.value) > 1e-6) smoothSet(ctx, lfo.frequency, rate);
+    },
+    stop(at) {
+      try { lfo.stop(at); } catch (e) { /* already stopped */ }
     },
   };
 }
@@ -121,83 +252,119 @@ function connectionTracker(ctx, depthOf) {
 function buildNoise(ctx, store, component, scopeKey) {
   const num = reader(store, component, scopeKey);
   const playbackOf = () => Math.max(0.01, num('rate')) / NOISE_BASE_RATE;
-  const depthOf = () => num('depth');
 
   const source = ctx.createBufferSource();
   source.buffer = getSharedNoiseBuffer(ctx);
   source.loop = true;
   source.playbackRate.value = playbackOf();
-  const links = connectionTracker(ctx, depthOf);
-  let started = false;
 
   return {
-    connect(param, unit, baseValue, when, amount = 1) {
-      source.connect(links.add(param, unit, baseValue, amount));
-      // Each voice starts at its own random point in the (seamless) loop,
-      // so a chord's notes drift independently
-      if (!started) {
-        const duration = source.buffer.duration || (source.buffer.length / ctx.sampleRate);
-        source.start(when, Math.random() * duration);
-        started = true;
-      }
+    output: source,
+    depthOf: () => num('depth'),
+    params: { rate: source.playbackRate },
+    paramScale: { rate: 1 / NOISE_BASE_RATE },
+    // Each voice starts at its own random point in the (seamless) loop,
+    // so a chord's notes drift independently
+    start(when) {
+      const duration = source.buffer.duration || (source.buffer.length / ctx.sampleRate);
+      source.start(when, Math.random() * duration);
     },
     refresh() {
       const playback = playbackOf();
       if (Math.abs(playback - source.playbackRate.value) > 1e-6) smoothSet(ctx, source.playbackRate, playback);
-      links.refresh();
     },
-    release() {},
     stop(at) {
       try { source.stop(at); } catch (e) { /* already stopped */ }
-    },
-    dispose() {
-      this.stop(ctx.currentTime);
-      links.dispose();
-      try { source.disconnect(); } catch (e) { /* fine */ }
     },
   };
 }
 
-function buildEnvelopeModulator(ctx, store, component, scopeKey) {
+function buildEnvelopeModulator(ctx, store, component, scopeKey, env) {
   const num = reader(store, component, scopeKey);
-  const attack = num('attack') / 1000;
-  const decay = num('decay') / 1000;
-  const sustain = num('sustain') / 100;
-  const depthOf = () => num('depth');
 
   // ConstantSource carries the 0..1 envelope shape; a gain node scales it
-  // to the target unit. The shape's timing is fixed at note-on; its depth
-  // follows the document live.
+  // to the target unit. Its times are read as the note starts (they may
+  // be modulated: velocity can shorten an attack); its depth follows the
+  // document live.
   const shape = ctx.createConstantSource();
   shape.offset.value = 0;
   const tracker = new EnvelopeTracker(shape.offset);
-  const links = connectionTracker(ctx, depthOf);
-  let started = false;
+  let releaseTime = num('release') / 1000;
 
   return {
-    connect(param, unit, baseValue, when, amount = 1) {
-      shape.connect(links.add(param, unit, baseValue, amount));
-      if (!started) {
-        shape.start(when);
-        scheduleADS(tracker, { attack, decay, sustain }, when);
-        started = true;
-      }
-    },
-    refresh() {
-      links.refresh();
+    output: shape,
+    depthOf: () => num('depth'),
+    start(when) {
+      const info = noteInfo(env, when);
+      const at = (attr) => noteValue(store, component, attr, scopeKey, info);
+      shape.start(when);
+      scheduleADS(tracker, { attack: at('attack') / 1000, decay: at('decay') / 1000, sustain: at('sustain') / 100 }, when);
+      releaseTime = at('release') / 1000;
     },
     release(when) {
-      return tracker.release(when, num('release') / 1000);
+      return tracker.release(when, releaseTime);
     },
     stop(at) {
       try { shape.stop(at); } catch (e) { /* already stopped */ }
     },
-    dispose() {
-      this.stop(ctx.currentTime);
-      links.dispose();
-      try { shape.disconnect(); } catch (e) { /* fine */ }
+  };
+}
+
+/** velocity and key: a constant for the note; bend: the controller wheel */
+function buildBuiltIn(ctx, name, env) {
+  if (name === 'bend') {
+    if (!env.bendNode) return null;
+    return { output: env.bendNode, depthOf: () => BUILT_IN_DEPTH, start() {}, shared: true };
+  }
+  const value = name === 'velocity'
+    ? (env.velocity == null ? null : env.velocity / 127)
+    : (env.midi == null ? null : (env.midi - 60) / 12);
+  if (value === null) return null; // no note here (master)
+  const source = ctx.createConstantSource();
+  source.offset.value = value;
+  return {
+    output: source,
+    depthOf: () => BUILT_IN_DEPTH,
+    start(when) { source.start(when); },
+    stop(at) {
+      try { source.stop(at); } catch (e) { /* already stopped */ }
     },
   };
+}
+
+/** The moment a note-time value is read at, from a voice's env */
+export function noteInfo(env = {}, when = 0) {
+  return {
+    origin: env.origin ?? when,
+    at: when,
+    velocity: env.velocity,
+    midi: env.midi,
+    bend: env.bend ? env.bend() : 0,
+    seed: env.seed || 0,
+  };
+}
+
+const MODULATOR_BUILDERS = {
+  lfo: buildLfo,
+  noise: buildNoise,
+  envelope: buildEnvelopeModulator,
+};
+
+/**
+ * A modulator by source name: an lfo, envelope or noise component, or a
+ * built-in source. `env` is the note it plays in ({ velocity, midi,
+ * bendNode, bend, origin, seed }); master passes no note. null when the
+ * source means nothing here.
+ */
+export function createModulatorFor(ctx, store, name, scopeKey, env = {}, seen = new Set()) {
+  if (isBuiltInSource(name)) {
+    const core = buildBuiltIn(ctx, name, env);
+    if (!core) return null;
+    return assembleModulator(ctx, store, null, scopeKey, env, seen, core);
+  }
+  const component = store.getComponent(name);
+  if (!component) return null;
+  return createModulator(ctx, store, component, scopeKey, env, seen);
 }
 
 // ---------------------------------------------------------------------------
@@ -249,6 +416,8 @@ function buildCompressor(ctx, store, component, scopeKey) {
  */
 function mixParam(wetGain, dryGain) {
   return {
+    // A modulation drives both: the wet gain up, the dry gain down
+    fanout: [[wetGain.gain, 1], [dryGain.gain, -1]],
     get value() { return wetGain.gain.value; },
     setValueAtTime(v, t) {
       wetGain.gain.setValueAtTime(v, t);
@@ -322,13 +491,50 @@ function swappable(ctx, input, output, make) {
   };
 }
 
+/**
+ * A WaveShaper curve that clamps a control signal in -1..1 to [lo, hi]
+ */
+function clampCurve(lo, hi, samples = 1025) {
+  const curve = new Float32Array(samples);
+  for (let i = 0; i < samples; i++) {
+    const x = (i * 2) / (samples - 1) - 1;
+    curve[i] = Math.max(lo, Math.min(hi, x));
+  }
+  return curve;
+}
+
+/** Whether an attribute of a component has a live modulation */
+function isModulated(store, component, attr) {
+  return liveModulationsOf(store, component).some(m => m.attr === attr);
+}
+
 function buildDelay(ctx, store, component, scopeKey) {
   const num = reader(store, component, scopeKey);
   const shell = wetDryShell(ctx, num('mix'));
   const delay = ctx.createDelay(2.0);
   delay.delayTime.value = Math.min(2, Math.max(0.001, num('time') / 1000));
   const feedbackGain = ctx.createGain();
-  feedbackGain.gain.value = Math.min(0.95, num('feedback') / 100);
+  const feedback = Math.min(0.95, num('feedback') / 100);
+  const nodes = [...shell.nodes, delay, feedbackGain];
+  let feedbackParam = feedbackGain.gain;
+  let feedbackSource = null;
+  if (isModulated(store, component, 'feedback')) {
+    // A moving feedback must never pass 0.95 (the echoes would grow): the
+    // value and its modulation sum in a constant source, are clamped,
+    // then set the feedback gain
+    feedbackSource = ctx.createConstantSource();
+    feedbackSource.offset.value = feedback;
+    const clamp = ctx.createWaveShaper();
+    clamp.curve = clampCurve(0, 0.95);
+    feedbackGain.gain.value = 0;
+    feedbackSource.connect(clamp);
+    clamp.connect(feedbackGain.gain);
+    feedbackSource.start();
+    feedbackParam = feedbackSource.offset;
+    nodes.push(feedbackSource, clamp);
+  } else {
+    feedbackGain.gain.value = feedback;
+  }
 
   shell.input.connect(delay);
   delay.connect(feedbackGain);
@@ -338,11 +544,16 @@ function buildDelay(ctx, store, component, scopeKey) {
   return {
     input: shell.input,
     output: shell.output,
-    nodes: [...shell.nodes, delay, feedbackGain],
+    nodes,
     params: {
       time: delay.delayTime, // NOTE: bound value is in seconds; text is ms
-      feedback: feedbackGain.gain,
+      feedback: feedbackParam,
       mix: mixParam(shell.wet, shell.dry),
+    },
+    dispose() {
+      if (feedbackSource) {
+        try { feedbackSource.stop(); } catch (e) { /* fine */ }
+      }
     },
     // Live param refresh needs unit conversion
     paramScale: { time: 1 / 1000, feedback: 1 / 100, mix: 1 / 100 },
@@ -413,7 +624,12 @@ function buildDistortion(ctx, store, component, scopeKey) {
   const num = reader(store, component, scopeKey);
   const shell = wetDryShell(ctx, num('mix'));
   let amount = num('amount');
-  const drive = swappable(ctx, shell.input, shell.wet, () => {
+  // Unity unless `amount` is modulated: then it drives the curve harder
+  // or softer (the curve stays the one built for the written amount)
+  const driveGain = ctx.createGain();
+  driveGain.gain.value = 1;
+  shell.input.connect(driveGain);
+  const drive = swappable(ctx, driveGain, shell.wet, () => {
     const shaper = ctx.createWaveShaper();
     shaper.curve = distortionCurve(amount);
     shaper.oversample = '2x';
@@ -423,9 +639,10 @@ function buildDistortion(ctx, store, component, scopeKey) {
   return {
     input: shell.input,
     output: shell.output,
-    nodes: shell.nodes,
+    nodes: [...shell.nodes, driveGain],
     params: { mix: mixParam(shell.wet, shell.dry) },
     paramScale: { mix: 1 / 100 },
+    modTargets: { amount: { param: driveGain.gain, base: () => 1 } },
     // A new amount needs a new curve: regenerate in place
     update() {
       const next = num('amount');
@@ -450,12 +667,6 @@ function buildPan(ctx, store, component, scopeKey) {
   };
 }
 
-const MODULATOR_BUILDERS = {
-  lfo: buildLfo,
-  noise: buildNoise,
-  envelope: buildEnvelopeModulator,
-};
-
 const PROCESSOR_BUILDERS = {
   lowpass: buildFilter,
   highpass: buildFilter,
@@ -468,50 +679,38 @@ const PROCESSOR_BUILDERS = {
   pan: buildPan,
 };
 
-export function createModulator(ctx, store, component, scopeKey) {
+export function createModulator(ctx, store, component, scopeKey, env = {}, seen = new Set()) {
   const build = MODULATOR_BUILDERS[component.type];
   if (!build) {
     console.warn(`No modulator builder for component type "${component.type}"`);
     return null;
   }
-  return build(ctx, store, component, scopeKey);
-}
-
-/**
- * Modulation lines under a component's attributes, as the schema allows
- * them: [{ attr, ref, unit }]
- */
-function modulationsOf(component) {
-  const schema = COMPONENT_SCHEMAS[component.type];
-  const found = [];
-  for (const [attr, value] of Object.entries(component.attributes || {})) {
-    const attrSchema = schema?.attributes?.[attr];
-    const ref = value && typeof value === 'object' && !value.type ? value.modulation : null;
-    if (!ref || ref.type !== 'component_ref' || !attrSchema?.acceptsModulation) continue;
-    found.push({ attr, ref, unit: attrSchema.modulationUnit || 'percentage' });
-  }
-  return found;
+  const core = build(ctx, store, component, scopeKey, env);
+  return assembleModulator(ctx, store, component, scopeKey, env, seen, core);
 }
 
 /**
  * What a built processor can't follow live: its type and its modulation
  * wiring. When this changes the processor must be built again.
  */
-export function processorSignature(component) {
+export function processorSignature(component, store = null) {
   if (!component) return '';
-  const mods = modulationsOf(component).map(({ attr, ref }) => `${attr}<${ref.value}*${ref.amount ?? 1}`);
+  const mods = store
+    ? liveModulationsOf(store, component).map(({ attr, ref }) => `${attr}<${ref.value}*${amountKey(ref)}`)
+    : [];
   return [component.type, component.name, ...mods].join('|');
 }
 
 /**
  * Build a processor: audio in, audio out, with any modulation written
  * under its attributes (an LFO breathing a filter's cutoff, an envelope
- * sweeping it per note). `when` starts the modulators.
+ * sweeping it per note, velocity opening it). `when` starts the
+ * modulators; `env` is the note it plays in (none on master).
  *
  * The result: { input, output, params, signature, refresh(), release(when),
  * stop(at), tail(), dispose() }.
  */
-export function createProcessor(ctx, store, component, scopeKey, { when = ctx.currentTime } = {}) {
+export function createProcessor(ctx, store, component, scopeKey, { when = ctx.currentTime, env = {} } = {}) {
   const build = PROCESSOR_BUILDERS[component.type];
   if (!build) {
     console.warn(`No processor builder for component type "${component.type}"`);
@@ -520,23 +719,27 @@ export function createProcessor(ctx, store, component, scopeKey, { when = ctx.cu
   const built = build(ctx, store, component, scopeKey);
   const modulators = [];
 
-  for (const { attr, ref, unit } of modulationsOf(component)) {
-    const param = built.params?.[attr];
-    const source = store.getComponent(ref.value);
-    if (!param || !source) continue;
-    const modulator = createModulator(ctx, store, source, scopeKey);
+  for (const { attr, ref, unit } of liveModulationsOf(store, component)) {
+    const special = built.modTargets?.[attr];
+    const param = special ? special.param : built.params?.[attr];
+    if (!param) continue;
+    const modulator = createModulatorFor(ctx, store, ref.value, scopeKey, env);
     if (!modulator) continue;
-    const scale = built.paramScale?.[attr] ?? 1;
-    const baseOf = () => resolveNumeric(store, currentComponent(store, component).attributes[attr],
-      scopeKey, schemaDefault(component.type, attr)) * scale;
-    modulator.connect(param, unit, baseOf, when, Number.isFinite(ref.amount) ? ref.amount : 1);
+    const scale = special ? 1 : (built.paramScale?.[attr] ?? 1);
+    const baseOf = special
+      ? special.base
+      : () => resolveNumeric(store, currentComponent(store, component).attributes[attr],
+        scopeKey, schemaDefault(component.type, attr)) * scale;
+    // A change in the attribute's own units is scaled to the param's
+    const unitScale = isRelativeUnit(unit) ? 1 : scale;
+    modulator.connect(param, unit, baseOf, when, () => amountOf(store, ref, scopeKey) * unitScale);
     modulators.push(modulator);
   }
 
   const processor = {
     ...built,
     modulators,
-    signature: processorSignature(component),
+    signature: processorSignature(component, store),
     /** Follow the document: glide params, regenerate what can't glide */
     refresh() {
       const now = currentComponent(store, component);
@@ -547,10 +750,10 @@ export function createProcessor(ctx, store, component, scopeKey, { when = ctx.cu
         if (Math.abs(target - param.value) > 1e-6) smoothSet(ctx, param, target);
       }
       if (built.update) built.update();
-      for (const modulator of modulators) if (modulator.refresh) modulator.refresh();
+      for (const modulator of modulators) modulator.refresh();
     },
     release(at) {
-      for (const modulator of modulators) if (modulator.release) modulator.release(at);
+      for (const modulator of modulators) modulator.release(at);
     },
     stop(at) {
       for (const modulator of modulators) modulator.stop(at);
@@ -559,10 +762,7 @@ export function createProcessor(ctx, store, component, scopeKey, { when = ctx.cu
       return built.tail ? built.tail() : 0;
     },
     dispose() {
-      for (const modulator of modulators) {
-        if (modulator.dispose) modulator.dispose();
-        else modulator.stop(ctx.currentTime);
-      }
+      for (const modulator of modulators) modulator.dispose();
       if (built.dispose) built.dispose();
       for (const node of built.nodes || []) {
         try { node.disconnect(); } catch (e) { /* already disconnected */ }

@@ -260,12 +260,17 @@ describe('CL-4: mistakes the language now reports', () => {
     expect(lines(result.errors)).toEqual([3, 6, 9]);
   });
 
-  it('modulation on an attribute that cannot take it is an error', () => {
-    const result = parse(['lfo l', '  rate 5', '    modulation l', 'oscillator o', '  attack 10', '    modulation l']);
-    expect(result.errors.map(e => [e.line, e.message])).toEqual([
-      [3, '"rate" can\'t be modulated'],
-      [6, '"attack" can\'t be modulated'],
+  it('modulation on an attribute that cannot take it is an error, saying why', () => {
+    const result = parse([
+      'reverb r', '  decay 1500', '    modulation l', // 1-3
+      'oscillator o', '  wave sine', '    modulation l', // 4-6
+      'master', '  bend 2', '    modulation l', '  effect r', // 7-10
+      'lfo l', '  rate 5',
     ]);
+    expect(result.errors.map(e => e.line)).toEqual([3, 6, 9]);
+    expect(result.errors[0].message).toMatch(/^"decay" can't be modulated: a new decay builds a new reverb/);
+    expect(result.errors[1].message).toBe('"wave" can\'t be modulated: it isn\'t a number');
+    expect(result.errors[2].message).toMatch(/^"bend" can't be modulated: .*modulation bend/);
   });
 
   it('play and bass sections cannot contain components', () => {

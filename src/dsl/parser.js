@@ -1,4 +1,7 @@
-import { AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, IDENTIFIER, identifierRule } from './schemas.js';
+import {
+  AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, IDENTIFIER, identifierRule,
+  BUILT_IN_SOURCES, MODULATOR_TYPES, VARIABLE_MODULATION,
+} from './schemas.js';
 import { instanceStore } from './instance-store.js';
 import { ExpressionEvaluator } from './expression.js';
 /**
@@ -16,6 +19,11 @@ import { ExpressionEvaluator } from './expression.js';
  * the line that holds the name.
  */
 
+const NUMERIC_TYPES = new Set([
+  AttributeType.NUMBER, AttributeType.INTEGER, AttributeType.PERCENTAGE,
+  AttributeType.TIME_MS, AttributeType.TIME_SEC, AttributeType.FREQUENCY,
+]);
+
 // A plain number: 50, -3, 0.5, .25
 const NUMBER = /^-?(\d+\.?\d*|\.\d+)$/;
 
@@ -27,6 +35,17 @@ const NUMBER = /^-?(\d+\.?\d*|\.\d+)$/;
 function stripComment(line) {
   const m = /\s#(\s|$)/.exec(line);
   return m ? line.slice(0, m.index) : line;
+}
+
+// Variables a stored value uses
+function variablesIn(value) {
+  if (!value || typeof value !== 'object') return [];
+  if (value.type === 'variable_ref') return [value.value];
+  if (value.type === 'expression') {
+    const check = ExpressionEvaluator.check(value.value);
+    return check.ok ? check.variables : [];
+  }
+  return [];
 }
 
 function orList(items) {
@@ -126,6 +145,8 @@ class ParseContext {
     this.pending = [];
     // Components some attribute refers to
     this.usedNames = new Set();
+    // Components a section (master) refers to: they sound outside any note
+    this.masterUsed = new Set();
   }
 
   getCurrentScope() {
@@ -188,6 +209,7 @@ class Parser {
 
     // PASS 2: resolve every name now that the whole document is known
     this._resolvePending();
+    this._checkModulations();
     this._checkPlayReferences();
     this._checkUnusedComponents();
 
@@ -239,7 +261,7 @@ class Parser {
       ctx.skipIndent = null;
 
       if (first === 'variable') {
-        this._parseVariable(content);
+        this._parseVariable(content, indent);
       } else if (this._isTriggerType(first)) {
         this._parseTrigger(words, indent);
       } else if (this._isComponentType(first)) {
@@ -266,7 +288,7 @@ class Parser {
     }
 
     if (first === 'variable') {
-      this._parseVariable(content);
+      this._parseVariable(content, indent);
       return;
     }
 
@@ -378,8 +400,11 @@ class Parser {
    * Parse variable declaration
    * Format: variable [name] = [value] or variable [name] = [value] [min, max]
    */
-  _parseVariable(content) {
+  _parseVariable(content, indent = 0) {
     const ctx = this.context;
+    // A modulation line under this one belongs to the variable; any other
+    // line ends that (as under an attribute)
+    ctx.currentAttribute = { name: null, indent, owner: { kind: 'variable', name: null }, schema: null, modulationLine: null };
     const match = content.match(/^variable\s+([^\s=]+)\s*=\s*(.*)$/);
     if (!match) {
       ctx.addError(`Write a variable as "variable name = value": ${content}`);
@@ -430,6 +455,7 @@ class Parser {
       }
       this.store.setVariableOverride(name, value, currentScope.key);
       this._recordSource({ kind: 'variable', name });
+      ctx.currentAttribute = { name, indent, owner: { kind: 'override', name }, schema: null, modulationLine: null };
       return;
     }
 
@@ -453,6 +479,7 @@ class Parser {
     }
     if (isGlobal) ctx.variableLines.set(name, ctx.lineNumber);
     this._recordSource({ kind: 'variable', name });
+    ctx.currentAttribute = { name, indent, owner: { kind: 'variable', name }, schema: VARIABLE_MODULATION, modulationLine: null };
   }
 
   /**
@@ -616,7 +643,9 @@ class Parser {
   }
 
   _setModulation(owner, attributeName, ref) {
-    if (owner.kind === 'component') {
+    if (owner.kind === 'variable') {
+      this.store.setVariableModulation(owner.name, ref);
+    } else if (owner.kind === 'component') {
       this.store.updateComponentAttributeModulation(owner.name, attributeName, ref);
     } else {
       this.store.setTriggerAttributeModulation(owner.key, attributeName, ref);
@@ -799,7 +828,9 @@ class Parser {
 
   /**
    * Parse modulation line
-   * Format: modulation [lfoname|envelopename|noisename] [* amount]
+   * Format: modulation <source> [* amount]
+   * The source is an lfo, envelope or noise by name, or velocity, key or
+   * bend; the amount a number, a variable or an expression of them.
    */
   _parseModulation(content, indent) {
     const ctx = this.context;
@@ -809,7 +840,7 @@ class Parser {
       return;
     }
 
-    const match = rest.match(/^([a-zA-Z_][\w]*)(?:\s*\*\s*(-?\d+\.?\d*))?$/);
+    const match = rest.match(/^([a-zA-Z_][\w]*)(?:\s*\*\s*(.+))?$/);
     if (!match) {
       ctx.addError(`Invalid modulation syntax: "${rest}" (expected "name" or "name * amount")`);
       return;
@@ -817,14 +848,25 @@ class Parser {
 
     const attr = ctx.currentAttribute;
     if (!attr) {
-      ctx.addError('Modulation must be nested under an attribute');
+      ctx.addError('Modulation must be nested under an attribute or a variable');
       return;
     }
 
-    this._recordSource(this._ownerNode('modulation', 'modulation'));
+    if (attr.owner.kind === 'variable' || attr.owner.kind === 'override') {
+      this._recordSource({ kind: 'modulation', attribute: 'modulation', variable: attr.owner.name });
+    } else {
+      this._recordSource(this._ownerNode('modulation', 'modulation'));
+    }
 
+    if (attr.owner.kind === 'override') {
+      ctx.addError(`Write the modulation under the variable's own line ("variable ${attr.name} = ..."), not under a section's value for it`);
+      return;
+    }
     if (!attr.schema || !attr.schema.acceptsModulation) {
-      ctx.addError(`"${attr.name}" can't be modulated`);
+      const why = attr.schema?.noModulation
+        || (attr.owner.kind === 'variable' ? 'the variable line above has a mistake' : null)
+        || (attr.schema && !NUMERIC_TYPES.has(attr.schema.type) ? 'it isn\'t a number' : null);
+      ctx.addError(`"${attr.name}" can't be modulated${why ? `: ${why}` : ''}`);
       return;
     }
 
@@ -833,17 +875,46 @@ class Parser {
     }
     attr.modulationLine = ctx.lineNumber;
 
+    const amount = this._readAmount(match[2]);
+    if (amount === undefined) return;
+
     const modulationRef = {
       type: 'component_ref',
       value: match[1],
       componentType: null,  // resolved in pass 2
-      amount: match[2] !== undefined ? parseFloat(match[2]) : 1
+      amount,
     };
     this._setModulation(attr.owner, attr.name, modulationRef);
     ctx.pending.push({
       kind: 'modulation', line: ctx.lineNumber, owner: attr.owner, attributeName: attr.name,
       schema: attr.schema, name: match[1], ref: modulationRef,
     });
+  }
+
+  /**
+   * A modulation amount: a number, or a variable or expression read live.
+   * undefined when it is wrong (the error says why).
+   */
+  _readAmount(text) {
+    const ctx = this.context;
+    if (text === undefined) return 1;
+    const t = text.trim();
+    if (NUMBER.test(t)) return parseFloat(t);
+    const check = ExpressionEvaluator.check(t);
+    if (!check.ok) {
+      ctx.addError(`Modulation amount "${t}" is not a number, a variable or an expression of them`);
+      return undefined;
+    }
+    if (check.variables.length === 0) {
+      const n = ExpressionEvaluator.evaluate(t, () => null);
+      if (n === null) {
+        ctx.addError(`Modulation amount "${t}" is not a number`);
+        return undefined;
+      }
+      return n;
+    }
+    ctx.pending.push({ kind: 'amount', line: ctx.lineNumber, text: t, variables: check.variables });
+    return IDENTIFIER.test(t) ? { type: 'variable_ref', value: t } : { type: 'expression', value: t };
   }
 
   /**
@@ -856,6 +927,7 @@ class Parser {
       const err = (message) => ctx.addError(message, p.line);
       switch (p.kind) {
         case 'component': {
+          if (p.owner.kind === 'trigger') ctx.masterUsed.add(p.name);
           const accepts = p.schema.acceptsComponents || [];
           const wants = orList(accepts.map(article));
           if (!info) {
@@ -923,16 +995,113 @@ class Parser {
         }
         case 'modulation': {
           const accepts = p.schema.acceptsModulation || [];
-          if (!info || info.type === 'variable') {
+          if (Object.hasOwn(BUILT_IN_SOURCES, p.name)) {
+            p.ref.componentType = p.name;
+            p.ref.builtIn = true;
+          } else if (info && info.type === 'variable') {
+            err(`"${p.name}" is a variable, and a variable can't modulate; to scale a modulation by it, write "modulation <lfo> * ${p.name}"`);
+          } else if (!info) {
             err(`Modulator "${p.name}" not found or is not a component`);
           } else if (!accepts.includes(info.type)) {
-            err(`Component "${p.name}" is type "${info.type}", but "${p.attributeName}" can only be modulated by ${orList(accepts.map(article))}`);
+            err(`Component "${p.name}" is type "${info.type}", but "${p.attributeName}" can only be modulated by ${orList(MODULATOR_TYPES.map(article))}, velocity, key or bend`);
           } else {
             p.ref.componentType = info.type;
           }
           break;
         }
+        case 'amount': {
+          const unknown = p.variables.filter(v => this.store.getNameInfo(v)?.type !== 'variable');
+          if (unknown.length) {
+            err(`Unknown variable${unknown.length > 1 ? 's' : ''} ${unknown.map(v => `"${v}"`).join(', ')} in the modulation amount "${p.text}"`);
+          }
+          break;
+        }
       }
+    }
+  }
+
+  /**
+   * After every name is known: modulation loops, velocity and key where no
+   * note is, and a variable's modulation reaching uses that can't move
+   */
+  _checkModulations() {
+    const ctx = this.context;
+    const store = this.store;
+    const mods = ctx.pending.filter(p => p.kind === 'modulation' && p.ref.componentType);
+
+    // What each modulator component is moved by (its own lines and the
+    // lines under the variables its attributes use)
+    const sourcesOf = (name) => {
+      const component = store.getComponent(name);
+      if (!component || !MODULATOR_TYPES.includes(component.type)) return [];
+      const found = [];
+      for (const value of Object.values(component.attributes || {})) {
+        if (!value || typeof value !== 'object' || value.type) continue;
+        if (value.modulation?.componentType) found.push(value.modulation.value);
+        for (const v of variablesIn(value.value)) {
+          const ref = store.getVariableModulation(v);
+          if (ref?.componentType) found.push(ref.value);
+        }
+      }
+      return found;
+    };
+    const reaches = (from, target, seen = new Set()) => {
+      if (from === target) return true;
+      if (seen.has(from)) return false;
+      seen.add(from);
+      return sourcesOf(from).some(next => reaches(next, target, seen));
+    };
+    // Modulator components that use a variable
+    const usersOf = (variable) => {
+      const users = [];
+      for (const instances of Object.values(store.components.global)) {
+        for (const component of Object.values(instances)) {
+          if (!MODULATOR_TYPES.includes(component.type)) continue;
+          const uses = Object.values(component.attributes || {}).some(value =>
+            value && typeof value === 'object' && !value.type && variablesIn(value.value).includes(variable));
+          if (uses) users.push(component.name);
+        }
+      }
+      return users;
+    };
+
+    // Every line of a loop is marked, then none of them plays
+    const looped = [];
+    for (const p of mods) {
+      if (p.ref.builtIn) continue;
+      const owners = p.owner.kind === 'component' ? [p.owner.name]
+        : p.owner.kind === 'variable' ? usersOf(p.owner.name) : [];
+      const loop = owners.find(owner => reaches(p.name, owner));
+      if (loop) {
+        ctx.addError(p.name === loop
+          ? `"${loop}" can't modulate itself`
+          : `"${p.name}" and "${loop}" modulate each other in a loop: take one of the lines out`, p.line);
+        looped.push(p);
+      }
+    }
+    for (const p of looped) p.ref.componentType = null;
+
+    // velocity and key describe a note; master's own output has none
+    for (const p of mods) {
+      if (!['velocity', 'key'].includes(p.name)) continue;
+      const live = p.schema.modulationTiming === 'live';
+      const onMaster = p.owner.kind === 'trigger' && p.owner.type === 'master';
+      const masterComponent = p.owner.kind === 'component' && ctx.masterUsed.has(p.owner.name);
+      if (live && (onMaster || masterComponent)) {
+        ctx.addWarning(`"${p.name}" belongs to a note, and ${onMaster ? 'master' : `"${p.owner.name}" (used by master)`} works on every note at once, so it does nothing here`, p.line);
+      }
+    }
+
+    // A variable's modulation moves only the uses that can move
+    for (const p of mods) {
+      if (p.owner.kind !== 'variable') continue;
+      const stuck = ctx.pending.filter(q =>
+        ((q.kind === 'name' && q.name === p.owner.name) || (q.kind === 'expression' && q.variables.includes(p.owner.name))) &&
+        q.schema && !q.schema.acceptsModulation);
+      if (!stuck.length) continue;
+      const list = stuck.slice(0, 3).map(q => `${q.attributeName} on line ${q.line}`).join(', ');
+      const why = stuck[0].schema.noModulation ? ` (${stuck[0].schema.noModulation})` : '';
+      ctx.addWarning(`"${p.owner.name}" moves only what can be modulated: ${list} stays where it is${why}`, p.line);
     }
   }
 
