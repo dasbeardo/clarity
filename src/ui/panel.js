@@ -55,8 +55,8 @@ class UIGenerator {
     container.innerHTML = '';
     this._refreshers = [];
 
-    // Unnamed sections: master, then play and bass
-    for (const type of ['master', 'play', 'bass']) this._generateMasterSection(container, type);
+    // Unnamed sections: master, then play, bass and display
+    for (const type of ['master', 'play', 'bass', 'display']) this._generateMasterSection(container, type);
 
     // Generate global components
     this._generateGlobalComponents(container);
@@ -142,7 +142,7 @@ class UIGenerator {
         }
       }
     } else if (context.type === 'trigger') {
-      if (['master', 'play', 'bass'].includes(context.triggerType) && !context.name) {
+      if (['master', 'play', 'bass', 'display'].includes(context.triggerType) && !context.name) {
         this._generateMasterSection(container, context.triggerType);
       } else if (context.triggerType === 'variable') {
         // Generate variable control (single or group)

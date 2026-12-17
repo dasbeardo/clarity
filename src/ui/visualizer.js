@@ -62,13 +62,13 @@ export function initializeVisualizer({ audioContext, masterGain }) {
   const cycle = document.getElementById('scope-cycle');
   const analysis = new SignalAnalysis(audioContext, masterGain);
   const history = new SignalHistory(analysis.frame);
-  let palette, view = 'terrain';
+  let palette, view = 'terrain', display = {};
   let animation = null, lastTime = null, lastSignal = -Infinity;
 
   function draw() {
     ctx.fillStyle = palette.paper;
     ctx.fillRect(0, 0, 400, 212);
-    displays[view](ctx, history.rows, palette);
+    displays[view](ctx, history.rows, palette, history.tick ?? 0);
   }
 
   function resize() {
@@ -85,7 +85,7 @@ export function initializeVisualizer({ audioContext, masterGain }) {
   }
 
   function recolor() {
-    palette = visualizerPalette();
+    palette = visualizerPalette(display);
     draw();
   }
 
@@ -144,4 +144,18 @@ export function initializeVisualizer({ audioContext, masterGain }) {
   audioContext.addEventListener('statechange', syncPlayback);
   document.addEventListener('visibilitychange', syncPlayback);
   syncPlayback();
+
+  // The document's display section sets Terrain's colours
+  return {
+    configure(store) {
+      const read = attr => {
+        const raw = store.getTriggerAttribute('display', attr);
+        return raw && typeof raw === 'object' ? raw.value : raw;
+      };
+      const next = { front: read('front'), slices: read('slices') };
+      if (next.front === display.front && next.slices === display.slices) return;
+      display = next;
+      recolor();
+    },
+  };
 }

@@ -24,6 +24,7 @@ const GENERAL = [
   ['oscillator lead\n  release 2000', "attack, decay, sustain and release are master's unless set here"],
   ['key 1\n  chord 0 4 7', 'a chord by name (major, minor7...) or by semitones above the root'],
   ['note c\n  chord minor', 'every C in any octave; note c4 is that one note'],
+  ['display\n  front pink\n  slices colors', "Terrain's colours: the front slice's fill, and a palette colour for each slice (or name them: slices pink blue)"],
   ['# comment', 'ignored, on its own line or after a value'],
 ];
 

@@ -127,6 +127,7 @@ const SYNC_DEBOUNCE_MS = 60;
 let syncTimer = null;
 let lastParseResult = null;
 let currentSectionColors = new Map();
+let visualizer = null;   // the live display (src/ui/visualizer.js)
 
 function getDocumentText() {
   return editorView ? editorView.state.doc.toString() : '';
@@ -194,6 +195,7 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
   if (editorView) editorView.dispatch({ effects: refreshSectionColors.of(null) });
 
   markDefinedKeys();
+  visualizer?.configure(instanceStore);
 
   // With a loop in the document, only a clean parse reaches the engine, so
   // the loop keeps playing its last good sound while the text is mid-edit
@@ -1284,7 +1286,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initializeNewArchitecture();
 
     // Visualizer connects to the engine's persistent master gain
-    initializeVisualizer(audioEngine);
+    visualizer = initializeVisualizer(audioEngine);
 
     // The saved document, else the seed. A share link then opens over it
     // as its own instrument, keeping the saved work in the library

@@ -37,6 +37,10 @@ changes with it: the text is always the instrument.
   `master` `bend`), the sustain pedal, pads on channel 10 (`pad 1` to
   `pad 16`, held like chord keys) and knobs (`cc 74` with `controls cutoff`
   drives a variable across its range).
+- The display under the right pane switches between Terrain and Trace when
+  you tap it. A `display` section colours Terrain: `front pink` fills the
+  front slice, and `slices colors` gives each slice the next palette colour,
+  which it keeps as it moves back (or name them: `slices pink blue yellow`).
 
 ## Writing
 

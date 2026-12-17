@@ -1,3 +1,5 @@
+import { mix } from './themes.js';
+
 // Both displays share a 400 × 212 drawing surface. Text scales more
 // slowly than the plots so the axes stay legible in the narrow side pane.
 function line(ctx, x, y, endX, endY, color, width = 1) {
@@ -41,38 +43,62 @@ function frequencyAxis(ctx, y, color, pad = 6) {
   }
 }
 
+// One slice of terrain: the spectrum `bands` drawn as a ridge at depth u
+// (0 at the back, 1 at the front), its paper hiding the slices behind it.
+function ridge(ctx, bands, u, stroke, width, fill) {
+  const left = 101 - 92 * u;
+  const base = 68 + 84 * u;
+  const dx = (283 + 57 * u) / (bands.length - 1);
+  const height = 63 + 21 * u;
+  ctx.beginPath();
+  ctx.moveTo(left, base - height * bands[0]);
+  for (let j = 1; j < bands.length - 1; j++) {
+    const x = left + dx * j;
+    ctx.quadraticCurveTo(x, base - height * bands[j],
+      x + dx / 2, base - height * (bands[j] + bands[j + 1]) / 2);
+  }
+  const right = left + dx * (bands.length - 1);
+  ctx.lineTo(right, base - height * bands[bands.length - 1]);
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = width;
+  ctx.stroke();
+  ctx.lineTo(right, base + 2);
+  ctx.lineTo(left, base + 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
 // Draw the farthest slice first. The paper behind each ridge obscures
 // older peaks, leaving the newest spectrum and the live waveform in front.
-function terrain(ctx, frames, p) {
-  for (let row = 0; row <= 26; row++) {
-    const u = row / 26;
-    const bands = frames[Math.round((1 - u) * 48)].fine;
-    const left = 101 - 92 * u;
-    const base = 68 + 84 * u;
-    const dx = (283 + 57 * u) / (bands.length - 1);
-    const height = 63 + 21 * u;
-    ctx.beginPath();
-    ctx.moveTo(left, base - height * bands[0]);
-    for (let j = 1; j < bands.length - 1; j++) {
-      const x = left + dx * j;
-      ctx.quadraticCurveTo(x, base - height * bands[j],
-        x + dx / 2, base - height * (bands[j] + bands[j + 1]) / 2);
+function terrain(ctx, frames, p, tick = 0) {
+  if (p.slices?.length) colouredSlices(ctx, frames, p, tick);
+  else {
+    for (let row = 0; row <= 26; row++) {
+      const u = row / 26;
+      ridge(ctx, frames[Math.round((1 - u) * 48)].fine, u, p.contours[row],
+        row === 26 ? 3.5 : 2.1, row === 26 ? p.ridge : p.paper);
     }
-    const right = left + dx * (bands.length - 1);
-    ctx.lineTo(right, base - height * bands[bands.length - 1]);
-    ctx.strokeStyle = p.contours[row];
-    ctx.lineWidth = row === 26 ? 3.5 : 2.1;
-    ctx.stroke();
-    ctx.lineTo(right, base + 2);
-    ctx.lineTo(left, base + 2);
-    ctx.fillStyle = row === 26 ? p.ridge : p.paper;
-    ctx.fill();
   }
   line(ctx, 6, 181, 394, 181, p.grid);
   waveform(ctx, frames[0].wave, 181, 27, p.ink);
   label(ctx, '−1.6 s', 393, 11, p.label, 'right');
   label(ctx, '45', 7, 203, p.label);
   label(ctx, '12k Hz', 393, 203, p.label, 'right');
+}
+
+// With slice colours, each slice is one moment of sound: it takes the next
+// colour when it appears at the front and keeps it as it moves back. Every
+// other frame is a slice, so a slice is the same frame all the way back.
+function colouredSlices(ctx, frames, p, tick) {
+  const last = frames.length - 1;
+  const newest = ((tick % 2) + 2) % 2; // frames[i] was heard at tick - i
+  for (let i = last - ((last - newest) % 2); i >= newest; i -= 2) {
+    const u = 1 - i / last;
+    const colour = p.slices[(((tick - i) / 2) % p.slices.length + p.slices.length) % p.slices.length];
+    const front = i === newest;
+    ridge(ctx, frames[i].fine, u, front ? colour : mix(p.paper, colour, 0.35 + u * 0.65),
+      front ? 3.5 : 2.1, front ? p.ridge : p.paper);
+  }
 }
 
 function peak(frames, key, band, hold) {

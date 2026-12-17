@@ -654,6 +654,13 @@ const COMPONENT_SCHEMAS = {
  * Define trigger schemas
  * Triggers create scopes and can contain components, attributes, and variable overrides
  */
+// The six colours of the palette (style.css --spray-*), in order
+const SECTION_COLORS = ['yellow', 'blue', 'green', 'red', 'pink', 'orange'];
+const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const sliceColorsRule = (value) => (value.split(/\s+/).every(w => SECTION_COLORS.includes(w) || HEX_COLOR.test(w))
+  ? null
+  : `plain, colors, or colours in order, like "pink blue yellow" (${SECTION_COLORS.join(', ')} or #hex)`);
+
 const TRIGGER_SCHEMAS = {
   master: {
     description: 'The whole instrument: level, the envelope oscillators inherit, chord, tempo, filter and effects',
@@ -921,6 +928,33 @@ const TRIGGER_SCHEMAS = {
     }
   },
 
+  display: {
+    description: 'The live display under the right pane: the colours of Terrain',
+    allowsName: false,
+    canHaveAttributes: true,
+    canContainComponents: false,
+    canOverrideVariables: false,
+    attributes: {
+      front: {
+        type: AttributeType.ENUM,
+        values: SECTION_COLORS,
+        default: undefined, // unset: the theme's accent
+        description: 'Colour filling the front slice of Terrain (a palette name or any CSS colour); unset, the theme accent',
+        ui: { control: 'select' },
+        allowCustom: true,
+      },
+      slices: {
+        type: AttributeType.ENUM,
+        values: ['plain', 'colors'],
+        default: 'plain',
+        description: 'plain: every slice in ink; colors: each slice takes the next palette colour and keeps it as it moves back; or name the colours in order',
+        ui: { control: 'select' },
+        allowCustom: true,
+        validate: sliceColorsRule,
+      },
+    }
+  },
+
   note: {
     description: 'One note, such as c4; without an octave (note c) it sets the chord of every C',
     requiresName: true,
@@ -1042,7 +1076,6 @@ TRIGGER_SCHEMAS.pad.attributes.chord.description = 'Chord played while this pad 
 
 // Every section can set its colour (src/ui/section-colors.js): it marks the
 // section's heading, panel card and keys. Unset, one is picked for it.
-const SECTION_COLORS = ['yellow', 'blue', 'green', 'red', 'pink', 'orange'];
 for (const schema of [...Object.values(COMPONENT_SCHEMAS), ...Object.values(TRIGGER_SCHEMAS)]) {
   schema.attributes = schema.attributes || {};
   schema.attributes.color = {
