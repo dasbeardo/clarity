@@ -934,7 +934,9 @@ const TRIGGER_SCHEMAS = {
         values: ['none'], // Populated from chords.js via initializeChordValues()
         default: 'none',
         description: 'Chord played for this note (overrides the master chord)',
-        ui: { control: 'select' }
+        ui: { control: 'select' },
+        allowCustom: true,
+        validate: chordRule
       }
     }
   },

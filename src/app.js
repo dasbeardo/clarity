@@ -1136,7 +1136,7 @@ function createAppEditor(initialDoc) {
     },
     {
       name: 'Format Document',
-      description: 'Tidy indentation, spacing and blank lines (⇧⌥F)',
+      description: 'Tidy indentation, spacing and blank lines (Shift + Alt + F)',
       run: (view) => formatDocumentCommand(view),
     },
     {

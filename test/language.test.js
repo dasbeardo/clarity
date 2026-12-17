@@ -341,3 +341,14 @@ describe('CL-4: mistakes the language now reports', () => {
     expect(store.getVariable('y')).toBe(0.25);
   });
 });
+
+describe('Typed chords on a note', () => {
+  it('note c4 takes a chord written as semitones, like key, pad and master', () => {
+    const r = parse(['oscillator a', '  wave sine', '', 'note c4', '  chord 0 3 7']);
+    expect(r.errors).toEqual([]);
+  });
+  it('a nonsense chord on a note is still an error', () => {
+    const r = parse(['oscillator a', '  wave sine', '', 'note c4', '  chord banana']);
+    expect(r.errors.length).toBe(1);
+  });
+});

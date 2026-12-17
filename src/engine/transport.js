@@ -1,10 +1,9 @@
 /**
  * Transport — lookahead scheduler seam ("A Tale of Two Clocks").
  *
- * Implemented and tested now, wired to nothing: Level-4 sequencing drives
- * the engine's time-addressable API (`when` timestamps) through this
- * without any engine changes. Quantized edit application is
- * transport.schedule(nextBarTime, () => engine.applySnapshot(...)).
+ * Drives arpeggios and the bass line (see app.js): steps are scheduled
+ * ahead of time through the engine's time-addressable API (`when`
+ * timestamps), so timing holds when the main thread is busy.
  */
 export class Transport {
   constructor(audioContext, { lookahead = 0.1, tickMs = 25 } = {}) {
