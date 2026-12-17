@@ -496,18 +496,19 @@ describe('Filter sweeps', () => {
     const osc = voice.oscillators[0].osc;
     expect(osc.connections).toContain(filters[0]);
     // The envelope shape starts at the note and is released with it
-    const shapes = ctx.nodesOf('constant').filter(n => n !== engine.bendSource);
+    const shapes = ctx.nodesOf('constant').filter(n => n !== engine.bendSource && n !== engine.bendPosition);
     expect(shapes).toHaveLength(3);
     expect(shapes[0].starts[0][0]).toBe(0);
     voice.release(1);
     expect(shapes[0].offset.events.some(([k, v, t]) => k === 'ramp' && v === 0 && t > 1)).toBe(true);
   });
 
-  it('master envelope lines no longer offer modulation', () => {
+  it('master envelope lines take modulation, read as each note starts', () => {
     for (const stage of ['attack', 'decay', 'sustain', 'release']) {
-      expect(TRIGGER_SCHEMAS.master.attributes[stage].acceptsModulation).toBeUndefined();
+      expect(TRIGGER_SCHEMAS.master.attributes[stage].acceptsModulation).toBeTruthy();
+      expect(TRIGGER_SCHEMAS.master.attributes[stage].modulationTiming).toBe('note');
     }
-    expect(TRIGGER_SCHEMAS.master.attributes.volume.acceptsModulation).toBeTruthy();
+    expect(TRIGGER_SCHEMAS.master.attributes.volume.modulationTiming).toBe('live');
   });
 
   it('modulation on master volume is a tremolo on the output', () => {

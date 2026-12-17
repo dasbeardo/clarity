@@ -17,7 +17,8 @@
  */
 import { resolveAttr, resolveNumeric } from './resolve.js';
 import { EnvelopeTracker, scheduleADS } from './envelopes.js';
-import { createModulator, createProcessor, currentComponent, ringsOut, roleOf } from './component-factory.js';
+import { createModulatorFor, createProcessor, currentComponent, noteInfo, noteValue, ringsOut, roleOf } from './component-factory.js';
+import { modulationRefs, amountOf, controlValue } from './modulation.js';
 import { smoothSet } from './param.js';
 import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, ComponentRole } from '../dsl/schemas.js';
 
@@ -36,19 +37,24 @@ export function playGroupOf(store, oscComponent, scopeKey) {
  * the attribute `inherits` from a section (or the component has no such
  * attribute at all), that section's line, then that section's default.
  */
-export function envelopeOf(store, component, scopeKey) {
+export function envelopeOf(store, component, scopeKey, info = null) {
   const schema = COMPONENT_SCHEMAS[component.type]?.attributes || {};
   const result = {};
   for (const stage of ENVELOPE_STAGES) {
     const own = component.attributes?.[stage];
     const parent = schema[stage] ? schema[stage].inherits : 'master';
     let value;
+    // A modulation comes with the line the value comes from: the
+    // oscillator's own, else master's (read as the note starts)
     if (own !== undefined && own !== null) {
       value = resolveNumeric(store, own, scopeKey, undefined);
+      if (value !== undefined) value = controlValue(store, own, schema[stage], scopeKey, value, info);
     }
     if (value === undefined && parent) {
-      const fallback = TRIGGER_SCHEMAS[parent]?.attributes?.[stage]?.default;
-      value = resolveNumeric(store, store.getTriggerAttribute(parent, stage), scopeKey, fallback);
+      const parentSchema = TRIGGER_SCHEMAS[parent]?.attributes?.[stage];
+      const raw = store.components?.triggers?.[parent]?.attributes?.[stage];
+      value = resolveNumeric(store, raw, scopeKey, parentSchema?.default);
+      value = controlValue(store, raw, parentSchema, scopeKey, value, info);
     }
     if (value === undefined) value = schema[stage]?.default ?? 0;
     result[stage] = stage === 'sustain' ? Math.max(0, Math.min(1, value / 100)) : Math.max(0, value / 1000);
@@ -81,6 +87,8 @@ export class Voice {
     this.playGroup = opts.playGroup || ''; // chord part: '' = main play, else a named play
     this.chordSize = opts.chordSize || 1; // tones sounding together, for master `balance`
     this.bendSource = opts.bendSource || null; // controller pitch bend, in cents
+    // What modulation reads: { velocity, midi, bendNode, bend(), origin, seed }
+    this.env = opts.env || { velocity: this.velocity };
     this.onEnded = opts.onEnded || (() => {});
 
     this.startTime = 0;
@@ -147,8 +155,12 @@ export class Voice {
     }
     this._sumTarget = sumTarget;
 
-    // Key-scope modulation (held modifier keys)
-    this.actions = this.keyScope ? this.store.collectActions(this.keyScope) : [];
+    // A held key's pitch and volume modulations (its own lines and its
+    // variables')
+    const keyRefs = (attr) => (this.keyScope
+      ? modulationRefs(this.store, this.store.components.triggers[this.keyScope]?.attributes?.[attr])
+      : []);
+    this._keyMods = { pitch: keyRefs('pitch'), volume: keyRefs('volume') };
 
     for (const oscComponent of Object.values(this.components.oscillators || {})) {
       const plays = resolveAttr(this.store, oscComponent.attributes.plays, this.scopeKey).value || 'both';
@@ -159,7 +171,7 @@ export class Voice {
   }
 
   _buildProcessor(component, when) {
-    const proc = createProcessor(this.ctx, this.store, component, this.scopeKey, { when });
+    const proc = createProcessor(this.ctx, this.store, component, this.scopeKey, { when, env: this.env });
     if (!proc) return null;
     this._procs.push(proc);
     return proc;
@@ -179,15 +191,17 @@ export class Voice {
     const osc = ctx.createOscillator();
     osc.type = resolveAttr(store, attrs.wave, this.scopeKey).value || COMPONENT_SCHEMAS.oscillator.attributes.wave.default;
 
-    const octave = resolveNumeric(store, attrs.octave, this.scopeKey, 0);
+    // Octave is read as the note starts (velocity or key can move it)
+    const info = noteInfo(this.env, when);
+    const octave = Math.round(noteValue(store, component, 'octave', this.scopeKey, info) || 0);
     const baseFreq = this.frequency * Math.pow(2, octave);
     osc.frequency.value = baseFreq;
 
-    const detune = resolveAttr(store, attrs.detune, this.scopeKey);
-    const pitch = resolveAttr(store, attrs.pitch, this.scopeKey);
-    const volume = resolveAttr(store, attrs.volume, this.scopeKey);
-    const keyVolumeMods = this.actions.filter(a => a.type === 'apply_modulation' && a.target === 'volume');
-    const keyPitchMods = this.actions.filter(a => a.type === 'apply_modulation' && a.target === 'pitch');
+    const mods = (attr) => modulationRefs(store, attrs[attr]).filter(ref => ref.componentType);
+    const pitchMods = [...mods('pitch'), ...mods('detune')];
+    const volumeMods = mods('volume');
+    const keyVolumeMods = this._keyMods.volume.filter(ref => ref.componentType);
+    const keyPitchMods = this._keyMods.pitch.filter(ref => ref.componentType);
 
     // osc -> [filter] -> envGain -> [tremGain] -> levelGain -> sum
     let head = osc;
@@ -208,7 +222,7 @@ export class Voice {
     let tail = envGain;
 
     let tremGain = null;
-    if (volume.modulation || keyVolumeMods.length) {
+    if (volumeMods.length || keyVolumeMods.length) {
       tremGain = ctx.createGain();
       tremGain.gain.value = 1;
       tail.connect(tremGain);
@@ -221,8 +235,8 @@ export class Voice {
     levelGain.connect(this._sumTarget);
     this._nodes.push(osc, envGain, levelGain);
 
-    for (const action of keyPitchMods) this._modulate(osc.detune, action.modulator, 'cents', baseFreq, when);
-    for (const action of keyVolumeMods) this._modulate(tremGain.gain, action.modulator, 'percentage', 1, when);
+    for (const ref of keyPitchMods) this._modulate(osc.detune, ref, 'cents', baseFreq, when);
+    for (const ref of keyVolumeMods) this._modulate(tremGain.gain, ref, 'percentage', 1, when);
 
     // Static detune and level, re-read live by refresh()
     const live = {
@@ -243,12 +257,12 @@ export class Voice {
       (this._bendTargets ||= []).push(osc.detune);
     }
 
-    if (pitch.modulation) this._modulate(osc.detune, pitch.modulation, 'cents', baseFreq, when);
-    if (detune.modulation) this._modulate(osc.detune, detune.modulation, 'cents', baseFreq, when);
-    if (volume.modulation) this._modulate(tremGain.gain, volume.modulation, 'percentage', 1, when);
+    for (const ref of pitchMods) this._modulate(osc.detune, ref, 'cents', baseFreq, when);
+    for (const ref of volumeMods) this._modulate(tremGain.gain, ref, 'percentage', 1, when);
 
-    // The envelope: own lines, else master's
-    const env = envelopeOf(store, component, this.scopeKey);
+    // The envelope: own lines, else master's (with their modulations,
+    // read as the note starts)
+    const env = envelopeOf(store, component, this.scopeKey, info);
     const tracker = new EnvelopeTracker(envGain.gain);
     scheduleADS(tracker, { attack: env.attack, decay: env.decay, sustain: env.sustain, peak: 1 }, when);
 
@@ -258,17 +272,10 @@ export class Voice {
 
   _modulate(param, modulatorRef, unit, baseValue, when) {
     if (!modulatorRef || modulatorRef.type !== 'component_ref') return;
-    const component = this.store.getComponent(modulatorRef.value);
-    if (!component) {
-      console.warn(`Modulator "${modulatorRef.value}" not found`);
-      return;
-    }
-    const modulator = createModulator(this.ctx, this.store, component, this.scopeKey);
-    if (modulator) {
-      const amount = Number.isFinite(modulatorRef.amount) ? modulatorRef.amount : 1;
-      modulator.connect(param, unit, baseValue, when, amount);
-      this.modulators.push(modulator);
-    }
+    const modulator = createModulatorFor(this.ctx, this.store, modulatorRef.value, this.scopeKey, this.env);
+    if (!modulator) return;
+    modulator.connect(param, unit, baseValue, when, () => amountOf(this.store, modulatorRef, this.scopeKey));
+    this.modulators.push(modulator);
   }
 
   /**
@@ -373,6 +380,7 @@ export class Voice {
       try { this.bendSource.disconnect(param); } catch (e) { /* already gone */ }
     }
     this._bendTargets = [];
+    for (const modulator of this.modulators) modulator.dispose();
     for (const proc of this._procs) proc.dispose();
     for (const node of this._nodes) {
       try { node.disconnect(); } catch (e) { /* already disconnected */ }

@@ -2,7 +2,7 @@
  * Syntax cheatsheet — generated from the schemas, so it can never drift
  * from what the parser actually accepts.
  */
-import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS } from '../dsl/schemas.js';
+import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, BUILT_IN_SOURCES, modulationHelp } from '../dsl/schemas.js';
 
 const GENERAL = [
   ['variable name = 50', 'reusable value'],
@@ -12,6 +12,11 @@ const GENERAL = [
   ['rate vibrato_rate + 2', 'math expressions (+ - * / parentheses)'],
   ['    modulation vibrato', 'modulate the attribute above (4-space indent)'],
   ['    modulation vibrato * 0.5', 'modulation at half depth'],
+  ['    modulation vibrato * wobble', 'the amount can be a variable or an expression'],
+  ['    modulation velocity', 'how hard the key was struck (0 to 1)'],
+  ['    modulation key * 0.5', 'which note: octaves from middle C, so higher notes go further'],
+  ['    modulation bend', 'the pitch wheel or strip (-1 to 1)'],
+  ['variable cutoff = 800\n  modulation sweep', 'a modulated variable moves everything that uses it'],
   ['# comment', 'ignored by the parser'],
 ];
 
@@ -81,6 +86,10 @@ const BASICS = [
   ['variable vibrato_rate = 4\n\nlfo vibrato\n  rate vibrato_rate + 2', 'math expressions (+ - * / parentheses)'],
   ['oscillator lead\n  pitch 0\n    modulation vibrato\n\nlfo vibrato\n  rate 5', 'modulate the attribute above (4-space indent)'],
   ['oscillator lead\n  pitch 0\n    modulation vibrato * 0.5\n\nlfo vibrato\n  rate 5', 'modulation at half depth'],
+  ['variable wobble = 0.5 [0, 1]\n\noscillator lead\n  pitch 0\n    modulation vibrato * wobble\n\nlfo vibrato\n  rate 5', 'the amount can be a variable (or an expression of them)'],
+  ['oscillator lead\n  wave sawtooth\n  filter tone\n  attack 300\n    modulation velocity * -0.5\n\nlowpass tone\n  frequency 800\n    modulation key * 0.5', 'built-in sources: velocity (0 to 1), key (octaves from middle C), bend (-1 to 1); they count as depth 100'],
+  ['variable cutoff = 800 [200, 4000]\n  modulation sweep\n\nlfo sweep\n  rate 0.2\n  depth 30\n\nlowpass tone\n  frequency cutoff\n\nmaster\n  filter tone', 'a modulation under a variable moves every attribute that uses it'],
+  ['play\n  mode arp\n  rate 1/8\n    modulation speed\n\nlfo speed\n  rate 0.1\n  depth 50', 'note-time numbers (arpeggio, strum, envelope times) are read as each note or step starts'],
   ['# a comment on its own line\noscillator lead\n  volume 50   # or after a value', 'comments are ignored by the parser'],
 ];
 
@@ -113,6 +122,7 @@ function exampleValue(attrName, attr) {
     return { value: 'cutoff', needs: ['variable cutoff = 2000 [200, 8000]', ''] };
   }
   if (attr.default !== undefined && attr.default !== null) return { value: String(attr.default), needs: [] };
+  if (attr.unset !== undefined) return { value: String(attr.unset), needs: [] };
   if (attr.values) return { value: attr.values.find(v => v !== 'none') ?? attr.values[0], needs: [] };
   return { value: String(attr.min ?? 0), needs: [] };
 }
@@ -151,6 +161,8 @@ export function syntaxMarkdown() {
         if (attrSchema.acceptsComponents) comment += ` (the name of a ${attrSchema.acceptsComponents.join(', ')})`;
         else if (attrSchema.values) comment += ` (one of: ${attrSchema.values.join(', ')}${attrSchema.allowCustom ? ', ...' : ''})`;
         else if (attrSchema.min !== undefined && attrSchema.max !== undefined) comment += ` (${attrSchema.min}..${attrSchema.max}${attrSchema.unit ? ' ' + attrSchema.unit : ''})`;
+        const wiring = modulationHelp(attrSchema);
+        if (wiring) comment += `. Modulation: ${wiring}`;
         const example = exampleValue(attrName, attrSchema);
         for (const line of example.needs) needs.push(line);
         if (comment) body.push(`  # ${comment.trim()}`);
@@ -175,7 +187,10 @@ export function syntaxMarkdown() {
     '## Wiring notes',
     '',
     '- `master` `filter` / `compressor` / `effect` attributes take a component NAME (e.g. `effect echo`); a filter or effect master does not name does nothing.',
-    '- An attribute like `pitch 0` can carry `    modulation <lfo|envelope|noise name>` (4-space indent), optionally scaled: `modulation vibrato * 0.5`.',
+    '- Every number can carry `    modulation <source>` (4-space indent), optionally scaled: `modulation vibrato * 0.5`, or by a variable: `modulation vibrato * wobble`. Each attribute above says how its depth reads and whether it moves while sounding or is read as each note starts.',
+    `- Sources: an lfo, envelope or noise by name, or built in: ${Object.entries(BUILT_IN_SOURCES).map(([k, v]) => `\`${k}\` (${v})`).join(', ')}. Built-in sources count as depth 100.`,
+    '- A `variable` line can carry a modulation too: it moves every attribute that uses the variable, as if written under each.',
+    '- An lfo, envelope or noise can be modulated itself (`rate`, `depth`), but not in a loop.',
     '- Components declared inside a `note`/`key` section apply per-voice (e.g. a per-note filter).',
     '- Variables: `variable name = value` or with a range `variable cutoff = 2000 [200, 8000]`; reference them by bare name in attribute values and math expressions (`rate vibrato_rate + 2`).',
     '- Numbers are written alone, without units (`attack 100`, not `attack 100ms`); values outside an attribute\'s range are clamped, with a warning.',

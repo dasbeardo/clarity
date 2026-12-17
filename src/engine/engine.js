@@ -20,7 +20,8 @@
  */
 import { CHORD_DEFINITIONS } from '../dsl/chords.js';
 import { Voice, playGroupOf } from './voice.js';
-import { createProcessor, createModulator, createLimiter, processorSignature, roleOf } from './component-factory.js';
+import { createProcessor, createModulatorFor, createLimiter, processorSignature, roleOf } from './component-factory.js';
+import { modulationRefs, amountOf, amountKey, controlValue } from './modulation.js';
 import { resolveAttr, resolveNumeric } from './resolve.js';
 import { smoothSet } from './param.js';
 import { cancelAndHold } from './envelopes.js';
@@ -81,10 +82,16 @@ export class AudioEngine {
     // Pitch bend: one constant source (in cents) feeds every oscillator's
     // detune, so a bend moves held voices and new ones alike
     this.bendSource = null;
+    // The wheel's position itself (-1..1), for `modulation bend`
+    this.bendPosition = null;
+    this._bend = 0;
     if (typeof audioContext.createConstantSource === 'function') {
       this.bendSource = audioContext.createConstantSource();
       this.bendSource.offset.value = 0;
       this.bendSource.start();
+      this.bendPosition = audioContext.createConstantSource();
+      this.bendPosition.offset.value = 0;
+      this.bendPosition.start();
     }
 
     this._rebuildBus();
@@ -95,12 +102,23 @@ export class AudioEngine {
    * (semitones). A short ramp keeps a fast strip from zippering.
    */
   setBend(amount) {
+    const position = Math.max(-1, Math.min(1, Number(amount) || 0));
+    this._bend = position;
     if (!this.bendSource) return;
     const semitones = this._num('master', 'bend', 2);
-    const cents = Math.max(-1, Math.min(1, amount)) * semitones * 100;
+    const cents = position * semitones * 100;
     const t = this.audioContext.currentTime;
     this.bendSource.offset.cancelScheduledValues(t);
     this.bendSource.offset.setTargetAtTime(cents, t, 0.005);
+    if (this.bendPosition) {
+      this.bendPosition.offset.cancelScheduledValues(t);
+      this.bendPosition.offset.setTargetAtTime(position, t, 0.005);
+    }
+  }
+
+  /** What a modulator on the master chain can use: the wheel, no note */
+  _masterEnv() {
+    return { bendNode: this.bendPosition, bend: () => this._bend };
   }
 
   setTransport(transport) {
@@ -135,10 +153,10 @@ export class AudioEngine {
     return value ?? TRIGGER_SCHEMAS.master.attributes[attr]?.default;
   }
 
-  /** Modulation written under master `volume` (a tremolo on the whole output) */
-  _masterVolumeModulation() {
-    const ref = this.store.getTriggerAttributeWithModulation('master', 'volume').modulation;
-    return ref && ref.type === 'component_ref' ? ref : null;
+  /** Modulations of master `volume` (a tremolo on the whole output) */
+  _masterVolumeModulations() {
+    const raw = this.store.getTriggerAttributeWithModulation('master', 'volume');
+    return modulationRefs(this.store, raw).filter(ref => ref.componentType);
   }
 
   /** What the master chain is made of; a change means building it again */
@@ -147,11 +165,10 @@ export class AudioEngine {
     const parts = [];
     for (const name of [refs.compressor, refs.filter, refs.effect]) {
       const component = name && this.store.getComponent(name);
-      if (component && roleOf(component.type) === ComponentRole.PROCESSOR) parts.push(processorSignature(component));
+      if (component && roleOf(component.type) === ComponentRole.PROCESSOR) parts.push(processorSignature(component, this.store));
     }
     if (this._masterSetting('limiter') === 'on') parts.push('limiter');
-    const mod = this._masterVolumeModulation();
-    if (mod && this.store.getComponent(mod.value)) parts.push(`volume<${mod.value}*${mod.amount ?? 1}`);
+    for (const mod of this._masterVolumeModulations()) parts.push(`volume<${mod.value}*${amountKey(mod)}`);
     return parts.join(' > ');
   }
 
@@ -172,19 +189,19 @@ export class AudioEngine {
       if (!name) continue;
       const component = this.store.getComponent(name);
       if (!component || roleOf(component.type) !== ComponentRole.PROCESSOR) continue;
-      const processor = createProcessor(ctx, this.store, component, null, { when: t });
+      const processor = createProcessor(ctx, this.store, component, null, { when: t, env: this._masterEnv() });
       if (processor) append(name, processor);
     }
     if (this._masterSetting('limiter') === 'on') append(null, createLimiter(ctx));
 
-    const mod = this._masterVolumeModulation();
-    const modComponent = mod && this.store.getComponent(mod.value);
-    if (modComponent) {
+    const mods = this._masterVolumeModulations();
+    if (mods.length) {
       const tremolo = ctx.createGain();
       tremolo.gain.value = 1;
-      const modulator = createModulator(ctx, this.store, modComponent, null);
-      if (modulator) {
-        modulator.connect(tremolo.gain, 'percentage', 1, t, Number.isFinite(mod.amount) ? mod.amount : 1);
+      for (const mod of mods) {
+        const modulator = createModulatorFor(ctx, this.store, mod.value, null, this._masterEnv());
+        if (!modulator) continue;
+        modulator.connect(tremolo.gain, 'percentage', 1, t, () => amountOf(this.store, mod, null));
         chain.modulators.push(modulator);
       }
       tail.connect(tremolo);
@@ -218,10 +235,7 @@ export class AudioEngine {
     const first = chain.processors[0]?.processor.input || chain.tremolo || chain.out;
     try { this.busIn.disconnect(first); } catch (e) { /* fine */ }
     for (const { processor } of chain.processors) processor.dispose();
-    for (const modulator of chain.modulators) {
-      if (modulator.dispose) modulator.dispose();
-      else modulator.stop(this.audioContext.currentTime);
-    }
+    for (const modulator of chain.modulators) modulator.dispose();
     for (const node of [chain.tremolo, chain.out]) {
       if (!node) continue;
       try { node.disconnect(); } catch (e) { /* fine */ }
@@ -279,8 +293,27 @@ export class AudioEngine {
     return resolveNumeric(this.store, this.store.getTriggerAttribute(scope, attr), scopeKey, fallback);
   }
 
-  _barSeconds() {
-    const tempo = Math.max(20, this._num('master', 'tempo', 100));
+  /**
+   * A section's number as a note (or step) starts: the written value moved
+   * by its modulations. `raw` is the stored { value, modulation }.
+   */
+  _noteNumber(sectionType, attr, raw, fallback, scopeKey, info) {
+    const base = resolveNumeric(this.store, raw, scopeKey, fallback);
+    const schema = TRIGGER_SCHEMAS[sectionType]?.attributes?.[attr];
+    return controlValue(this.store, raw, schema, scopeKey, base, info);
+  }
+
+  _rawAttr(scope, attr) {
+    return this.store.components.triggers[scope]?.attributes?.[attr];
+  }
+
+  /** The moment a note-time value is read: the key press and now */
+  _info(handleInfo, at) {
+    return handleInfo ? { ...handleInfo, at, bend: this._bend } : null;
+  }
+
+  _barSeconds(info = null) {
+    const tempo = Math.max(20, this._noteNumber('master', 'tempo', this._rawAttr('master', 'tempo'), 100, null, info));
     return 240 / tempo;
   }
 
@@ -290,13 +323,16 @@ export class AudioEngine {
    * key or pad's `mode` overrides the main play only: oscillators given
    * their own play keep it.
    */
-  _playSettings(keyScope, group = '') {
+  _playSettings(keyScope, group = '', info = null) {
     const scope = group ? `play_${group}` : 'play';
-    const raw = (attr) => {
-      const own = this.store.getTriggerAttribute(scope, attr);
-      return own !== undefined && own !== null ? own : this.store.getTriggerAttribute('play', attr);
+    // The whole stored attribute (value and modulation) the play uses
+    const stored = (attr) => {
+      const own = this._rawAttr(scope, attr);
+      const has = own && own.value !== undefined && own.value !== null;
+      return has ? own : this._rawAttr('play', attr);
     };
-    const num = (attr, fallback) => resolveNumeric(this.store, raw(attr), keyScope, fallback);
+    const raw = (attr) => resolveAttr(this.store, stored(attr), keyScope).value;
+    const num = (attr, fallback) => this._noteNumber('play', attr, stored(attr), fallback, keyScope, info);
     const keyMode = !group && keyScope && this.store.getTriggerAttribute(keyScope, 'mode');
     return {
       mode: keyMode || raw('mode') || 'chord',
@@ -321,11 +357,12 @@ export class AudioEngine {
     return [...groups];
   }
 
-  _bassSettings() {
+  _bassSettings(info = null) {
+    const num = (attr, fallback) => this._noteNumber('bass', attr, this._rawAttr('bass', attr), fallback, null, info);
     return {
       mode: this.store.getTriggerAttribute('bass', 'mode') || 'off',
-      octave: Math.round(this._num('bass', 'octave', -1)),
-      rhythm: Math.max(0, this._num('bass', 'rhythm', 0)),
+      octave: Math.round(num('octave', -1)),
+      rhythm: Math.max(0, num('rhythm', 0)),
     };
   }
 
@@ -407,6 +444,9 @@ export class AudioEngine {
     const { notes, label } = this.chordNotes(midiNote, keyScope);
     const rootPc = ((midiNote % 12) + 12) % 12;
 
+    // What note-time modulation reads: the key press, how hard, which key
+    const handleInfo = { origin: t, velocity, midi: midiNote, seed: Math.random() };
+
     const handle = {
       id: `h${this._handleSeq++}`,
       root: noteName,
@@ -425,6 +465,7 @@ export class AudioEngine {
       const voiceId = this.voiceOn(noteName, frequency, {
         velocity, keyScope, when: at, part, playGroup, chordSize,
         isSynthetic: ((m % 12) + 12) % 12 !== rootPc,
+        origin: t, seed: handleInfo.seed,
       });
       handle.voices.push({ voiceId, frequency, isRoot: m === midiNote, repeating: handle.repeating });
       return voiceId;
@@ -433,26 +474,35 @@ export class AudioEngine {
     // Each play group plays the same chord its own way: one oscillator can
     // hold it while another arpeggiates it
     for (const group of this._playGroups(noteName, keyScope)) {
-      this._playChord(handle, notes, t, this._playSettings(keyScope, group),
-        (m, at, size) => sound(m, at, 'chord', group, size));
+      this._playChord(handle, notes, t, (at) => this._playSettings(keyScope, group, this._info(handleInfo, at)),
+        (m, at, size) => sound(m, at, 'chord', group, size), handleInfo);
     }
 
-    this._startBass(handle, midiNote, t, (m, at, part, size) => sound(m, at, part, '', size));
+    this._startBass(handle, midiNote, t, (m, at, part, size) => sound(m, at, part, '', size), handleInfo);
 
     this.handles.set(handle.id, handle);
     return handle;
   }
 
-  _playChord(handle, notes, t, play, sound) {
+  /**
+   * `playAt(at)` gives the play settings at a moment: an arpeggio reads
+   * its rate, gate and octaves again at every step, so a modulation on
+   * them (an lfo, velocity...) moves the pattern while it plays
+   */
+  _playChord(handle, notes, t, playAt, sound, handleInfo = null) {
+    const play = playAt(t);
     if (play.mode === 'arp' && this.transport && notes.length > 0) {
-      const sequence = orderNotes(notes, play.direction, play.octaves);
-      const step = Math.max(MIN_STEP, play.rate * this._barSeconds());
-      this._repeat(handle, t, step, (i, at) => {
-        const m = play.direction === 'random'
+      const stepAt = (at, now = playAt(at)) =>
+        Math.max(MIN_STEP, now.rate * this._barSeconds(this._info(handleInfo, at)));
+      this._repeat(handle, t, stepAt, (i, at) => {
+        const now = playAt(at);
+        const sequence = orderNotes(notes, now.direction, now.octaves);
+        const step = stepAt(at, now);
+        const m = now.direction === 'random'
           ? sequence[Math.floor(Math.random() * sequence.length)]
           : sequence[i % sequence.length];
         const id = sound(m, at, 1);
-        this.voiceOff(id, { when: at + step * play.gate, maxRelease: this._tailLimit(step) });
+        this.voiceOff(id, { when: at + step * now.gate, maxRelease: this._tailLimit(step) });
       });
     } else if (play.mode === 'strum' && notes.length > 1) {
       const ordered = play.direction === 'random'
@@ -464,8 +514,8 @@ export class AudioEngine {
     }
   }
 
-  _startBass(handle, midiNote, t, sound) {
-    const bass = this._bassSettings();
+  _startBass(handle, midiNote, t, sound, handleInfo = null) {
+    const bass = this._bassSettings(this._info(handleInfo, t));
     if (bass.mode === 'off') return;
     const root = midiNote + 12 * bass.octave;
     const pattern = bass.mode === 'fifth' ? [root, root + 7] : [root];
@@ -474,8 +524,13 @@ export class AudioEngine {
       pattern.forEach(m => sound(m, t, 'bass', pattern.length));
       return;
     }
-    const step = Math.max(MIN_STEP, bass.rhythm * this._barSeconds());
-    this._repeat(handle, t, step, (i, at) => {
+    // The rhythm is read again at every step (it may be modulated)
+    const stepAt = (at) => {
+      const rhythm = this._bassSettings(this._info(handleInfo, at)).rhythm || bass.rhythm;
+      return Math.max(MIN_STEP, rhythm * this._barSeconds(this._info(handleInfo, at)));
+    };
+    this._repeat(handle, t, stepAt, (i, at) => {
+      const step = stepAt(at);
       const id = sound(pattern[i % pattern.length], at, 'bass', 1);
       this.voiceOff(id, { when: at + step * 0.9, maxRelease: this._tailLimit(step) });
     });
@@ -494,10 +549,11 @@ export class AudioEngine {
    * Steps already in the past (a background tab slowed the timers) are
    * skipped rather than played in a burst; the pattern keeps its phase.
    */
-  _repeat(handle, t, step, fn) {
+  _repeat(handle, t, stepOf, fn) {
     const tick = (i, at) => {
       if (handle.stopped) return;
       const now = this.audioContext.currentTime;
+      const step = typeof stepOf === 'function' ? stepOf(at) : stepOf;
       if (at < now - 0.005) {
         const behind = Math.ceil((now - at) / step);
         i += behind;
@@ -559,7 +615,10 @@ export class AudioEngine {
   /**
    * Start a single voice (chord-agnostic). Returns its id.
    */
-  voiceOn(noteName, frequency, { velocity = 127, keyScope = null, when = 0, isSynthetic = false, part = 'chord', playGroup = '', chordSize = 1 } = {}) {
+  voiceOn(noteName, frequency, {
+    velocity = 127, keyScope = null, when = 0, isSynthetic = false, part = 'chord', playGroup = '', chordSize = 1,
+    origin = null, seed = 0,
+  } = {}) {
     this._resumeIfNeeded();
     const t = this._time(when);
 
@@ -590,6 +649,15 @@ export class AudioEngine {
       playGroup,
       chordSize,
       bendSource: this.bendSource,
+      // What its modulations can read: how hard, which note, the wheel
+      env: {
+        velocity,
+        midi: 69 + 12 * Math.log2(frequency / 440),
+        bendNode: this.bendPosition,
+        bend: () => this._bend,
+        origin: origin ?? t,
+        seed,
+      },
       onEnded: (v) => this.voices.delete(v.id),
     });
 

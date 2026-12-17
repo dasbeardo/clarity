@@ -57,6 +57,18 @@ class InstanceStore {
     // Maps name -> { scope, type, scopeKey }. A Map, so names such as
     // "constructor" or "toString" are ordinary names
     this.nameRegistry = new Map();
+
+    // A modulation line under a (global) variable: name -> component_ref.
+    // It moves every attribute that uses the variable.
+    this.variableModulations = new Map();
+  }
+
+  setVariableModulation(name, ref) {
+    this.variableModulations.set(name, ref);
+  }
+
+  getVariableModulation(name) {
+    return this.variableModulations.get(name) || null;
   }
 
   // ============================================================================
