@@ -22,6 +22,7 @@
   <header class="topbar">
     <button id="wordmark" class="wordmark overprint" data-t="clarity" data-wordmark title="About Clarity, help and shortcuts">clarity</button>
     <nav class="topbar-links" aria-label="Clarity">
+      <button data-action="loop" title="Add a loop to this instrument">+ loop</button>
       <button data-action="share" title="Copy a link that opens this exact instrument">share</button>
       <button data-action="starters" title="Open a starter instrument">starters</button>
       <button data-action="help" title="About Clarity, help and shortcuts">help</button>
@@ -53,8 +54,10 @@
     <!-- Right Pane: Visualizer & Input -->
     <div class="right-pane">
       <!-- Audio Visualizer -->
-      <div id="waveform-container" class="waveform-container">
-        <canvas id="waveform-canvas"></canvas>
+      <div id="waveform-container" class="waveform-container" role="region" aria-label="Audio visualizer">
+        <button type="button" id="scope-cycle" aria-label="Next visualizer">
+          <canvas id="waveform-canvas" aria-hidden="true"></canvas>
+        </button>
       </div>
 
       <!-- Note Display -->
@@ -68,6 +71,68 @@
       <!-- All UI sections are generated dynamically from the document -->
     </div>
   </div>
+
+  <section id="sequencer" hidden aria-label="Loop sequencer">
+    <div class="loop-toolbar">
+      <button type="button" id="loop-play" aria-label="Play loop">
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M3 1L19 10 3 19Z"/></svg>
+        <span>play</span>
+      </button>
+      <button id="loop-name" title="Go to the loop in the editor"></button>
+      <div class="loop-metrics">
+        <label><input type="number" inputmode="numeric" min="40" max="240" id="loop-bpm" aria-label="Tempo in beats per minute"> bpm</label>
+        <select id="loop-phrase" hidden aria-label="Track phrase" title="Choose a phrase or add one"></select>
+        <span id="loop-count"></span>
+        <label><select id="loop-unit" aria-label="Step size">
+          <option>1/1</option><option>1/2</option><option>1/4</option>
+          <option>1/8</option><option>1/16</option><option>1/32</option>
+        </select> step</label>
+        <label id="loop-level" hidden><input type="number" inputmode="numeric" min="0" max="100" id="loop-volume" aria-label="Track volume in percent"> % vol</label>
+      </div>
+      <div id="loop-sound" hidden>
+        <label for="loop-instrument">sound</label>
+        <select id="loop-instrument" aria-label="Track instrument"></select>
+        <button type="button" id="loop-edit" title="Go to the instrument definition in the score">edit</button>
+      </div>
+      <button id="loop-add" title="Add a track to the loop and start writing">+ track</button>
+      <button id="loop-add-phrase" title="Keep these notes as a verse and write another phrase" hidden>+ phrase</button>
+      <button id="loop-arrange" title="Arrange these tracks in the score" hidden>+ song</button>
+      <span id="loop-status" role="status"></span>
+      <div class="loop-tools">
+        <button id="loop-undo" title="Undo the last loop edit" hidden>undo</button>
+        <button id="loop-rest" title="Append a rest" hidden>rest</button>
+        <button id="loop-extend" title="Hold the selected note one step longer" hidden>extend</button>
+        <div role="group" aria-label="Keyboard mode" class="loop-mode">
+          <button id="loop-try" aria-pressed="true" title="Play the keyboard without adding notes">try</button>
+          <button id="loop-write" aria-pressed="false" title="Stop playback and append one step per key press">write</button>
+        </div>
+      </div>
+    </div>
+    <div id="loop-song" hidden>
+      <button id="loop-song-name" title="Go to the song in the editor">song</button>
+      <span id="loop-song-label" hidden></span>
+      <span id="loop-song-count"></span>
+      <button id="loop-song-map" aria-label="Find a song section in the score">
+        <svg aria-hidden="true" preserveAspectRatio="none"><path></path><path></path></svg>
+        <span hidden></span><i hidden></i>
+      </button>
+      <span id="loop-song-time"></span>
+    </div>
+    <div class="loop-score">
+      <div id="loop-parts" role="group" aria-label="Tracks" hidden></div>
+      <div class="loop-viewport">
+        <div class="loop-track">
+          <div id="loop-notes" role="group" aria-label="Loop events"></div>
+          <div id="loop-ruler" aria-hidden="true"></div>
+          <div id="loop-head" aria-hidden="true" hidden></div>
+        </div>
+      </div>
+      <div id="loop-empty" hidden>
+        <span>Play a key in Write to add a note.</span>
+        <button id="loop-example">insert Dusk</button>
+      </div>
+    </div>
+  </section>
 
   <!-- Keyboard strip: chord keys first, then every note key low to high -->
   <footer class="keyboard-strip">

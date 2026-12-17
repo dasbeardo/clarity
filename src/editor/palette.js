@@ -13,6 +13,7 @@ import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS } from '../dsl/schemas.js';
 import { nextColor } from '../ui/section-colors.js';
 import { instanceStore } from '../dsl/instance-store.js';
 import { variable_names } from '../dsl/name-pool.js';
+import { newInstrument } from '../track-instruments.js';
 
 const TRIGGER_DEFAULT_NAMES = { note: 'c4', key: 'f', pad: '1', cc: '74' };
 
@@ -153,6 +154,25 @@ export function buildCommands(appCommands = []) {
   }
 
   for (const [type, schema] of Object.entries(TRIGGER_SCHEMAS)) {
+    if (type === 'instrument') {
+      commands.push({
+        name: 'New Instrument',
+        description: 'Add an editable felt sound for a track',
+        run(view) {
+          // At the end of the document, so a track being written stays whole
+          const { definition } = newInstrument('felt', instanceStore);
+          const doc = view.state.doc;
+          const gap = doc.length ? (doc.line(doc.lines).length ? '\n\n' : '\n') : '';
+          view.dispatch({
+            changes: { from: doc.length, insert: gap + definition },
+            selection: { anchor: doc.length + gap.length + definition.indexOf('\n') },
+            scrollIntoView: true, userEvent: 'input.complete',
+          });
+          view.focus();
+        },
+      });
+      continue;
+    }
     const name = TRIGGER_DEFAULT_NAMES[type];
     const header = name ? `${type} ${name}` : type;
     commands.push({

@@ -50,7 +50,7 @@ class UIGenerator {
    * Generate entire UI panel from instance store
    * @param {HTMLElement} container - Container element for UI
    */
-  generateUI(container) {
+  generateUI(container, { showKeys = true } = {}) {
     // Clear container
     container.innerHTML = '';
     this._refreshers = [];
@@ -69,8 +69,12 @@ class UIGenerator {
 
     // Named play sections, then key- and pad-specific sections
     this._generateKeyScopes(container, 'play');
-    this._generateKeyScopes(container);
-    this._generateKeyScopes(container, 'pad');
+    // While the cursor is in a score, the keys are already printed on the
+    // keyboard just below it
+    if (showKeys) {
+      this._generateKeyScopes(container);
+      this._generateKeyScopes(container, 'pad');
+    }
 
     this._titleLongLabels(container);
   }
@@ -149,6 +153,12 @@ class UIGenerator {
         const section = this._createTriggerSection(scopeKey, context.triggerType);
         if (section) {
           container.appendChild(section);
+          if (context.triggerType === 'instrument') {
+            section.classList.add('instrument-controls');
+            // Let the normal two-column layout balance an instrument's
+            // oscillators, filters and modulators beside its envelope
+            container.append(...section.querySelectorAll(':scope > .module-card'));
+          }
         }
       }
     }

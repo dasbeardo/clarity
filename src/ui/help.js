@@ -31,6 +31,8 @@ export function content() {
     <p>Click the keyboard strip along the bottom, then play your computer keys. The letter rows are notes,
     from C3 on <kbd>Z</kbd> upwards. In the starting document, hold a number key from <kbd>1</kbd> to <kbd>8</kbd>
     for a chord while you play a letter for its root. A MIDI keyboard works too. <kbd>Esc</kbd> takes you back to the text.</p>
+    <p>Choose <em>+ loop</em> to write a phrase one key press at a time, then add tracks and arrange them into a song.
+    Open the Dusk or First Light starters to hear one. Tap the visualizer to switch between Terrain and Trace.</p>
 
     <h3>commands</h3>
     <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere, for every command:
@@ -40,6 +42,7 @@ export function content() {
     · <a href="${REPO_URL}#readme" target="_blank" rel="noopener">How it works, and running it on your computer</a></p>
 
     <p class="help-foot">Built in 2026 by Nick Pyati · <a href="${REPO_URL}" target="_blank" rel="noopener">source</a>.
+    The sequencer, the First Light starters and the Terrain and Trace displays are by Corey (dasbeardo).
     Set in <a href="https://github.com/Omnibus-Type/Archivo" target="_blank" rel="noopener">Archivo</a> by Omnibus-Type,
     <a href="https://github.com/hafontia/Fredoka-One" target="_blank" rel="noopener">Fredoka</a> by the Fredoka Project Authors,
     and <a href="https://www.jetbrains.com/lp/mono/" target="_blank" rel="noopener">JetBrains Mono</a> by JetBrains, all under the SIL Open Font License.</p>`;

@@ -10,10 +10,10 @@
 import { Transaction } from '@codemirror/state';
 import { SEED_DOCUMENT } from './seed-document.js';
 import { TRIGGER_SCHEMAS, initializeChordValues } from './dsl/schemas.js';
-import { instanceStore } from './dsl/instance-store.js';
+import { InstanceStore, instanceStore } from './dsl/instance-store.js';
 import { parser, initializeParser } from './dsl/parser.js';
 import { uiGenerator, initializeUIGenerator } from './ui/panel.js';
-import { waveformVisualizer, initializeVisualizer } from './ui/visualizer.js';
+import { initializeVisualizer } from './ui/visualizer.js';
 import { audioEngine, initializeAudioEngine } from './engine/engine.js';
 import { Transport } from './engine/transport.js';
 import { PRESETS } from './presets.js';
@@ -38,6 +38,7 @@ import { sectionColors } from './ui/section-colors.js';
 import { sectionColorHighlight, refreshSectionColors } from './editor/section-colors.js';
 import { initFilter, applyFilter } from './ui/filter.js';
 import { variableLinks, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
+import { createSequencer } from './ui/sequencer.js';
 
 // ============================================================================
 // BOOTSTRAP
@@ -46,6 +47,7 @@ import { variableLinks, goToVariable, goToDefinitionCommand } from './editor/var
 let audioContext;
 let editorView = null;
 let panelFilter = null; // the top bar's panel filter (src/ui/filter.js)
+let sequencer = null;   // the loop sequencer under the panes (src/ui/sequencer.js)
 
 function initializeNewArchitecture() {
   initializeChordValues();
@@ -61,7 +63,9 @@ function initializeNewArchitecture() {
       onChange: () => updateFocusedPanel(),
     });
   }
-  const engine = initializeAudioEngine(audioContext, instanceStore);
+  // The parser resets its store on every keystroke. The engine keeps its
+  // own, so a half-typed score can't change the patch a loop is playing
+  const engine = initializeAudioEngine(audioContext, new InstanceStore());
   // Arpeggios and bass rhythms schedule through the lookahead transport
   const transport = new Transport(audioContext);
   engine.setTransport(transport);
@@ -152,6 +156,14 @@ function scheduleSync() {
   }, SYNC_DEBOUNCE_MS);
 }
 
+// A key press or transport action may arrive before the typing debounce
+function flushSync() {
+  if (syncTimer === null) return;
+  clearTimeout(syncTimer);
+  syncTimer = null;
+  syncUIFromText();
+}
+
 // Surface parse errors in the status strip under the editor
 function updateParseStatus(result) {
   const statusEl = document.getElementById('parse-status');
@@ -183,12 +195,17 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
 
   markDefinedKeys();
 
+  // With a loop in the document, only a clean parse reaches the engine, so
+  // the loop keeps playing its last good sound while the text is mid-edit
+  if (audioEngine && (result.success || (!result.loop && !sequencer?.hasLoop))) {
+    // InstanceStore.reset replaces the registry objects on each parse
+    Object.assign(audioEngine.store, instanceStore);
+    audioEngine.applySnapshot();
+  }
+  sequencer?.sync(result);
+
   if (rebuildUI) {
     updateFocusedPanel();
-  }
-
-  if (audioEngine) {
-    audioEngine.applySnapshot();
   }
 }
 
@@ -224,6 +241,12 @@ function focusedContextForLine(lineNumber) {
 
   let node = sourceMap.lineToNode(lineNumber);
   if (!node) return null;
+
+  // In a score, the panel shows the selected track's instrument, even
+  // when its definition is pages further down
+  if ((node.kind === 'loop' || node.kind === 'song') && sequencer?.instrument) {
+    return { type: 'trigger', triggerType: 'instrument', name: sequencer.instrument };
+  }
 
   // Attribute/modulation lines focus their owning component/trigger
   if ((node.kind === 'attribute' || node.kind === 'modulation') && node.owner) {
@@ -275,7 +298,8 @@ function updateFocusedPanel() {
   if (context) {
     uiGenerator.generateFocusedUI(container, context);
   } else {
-    uiGenerator.generateUI(container);
+    const kind = getSourceMap()?.lineToNode(line)?.kind;
+    uiGenerator.generateUI(container, { showKeys: kind !== 'loop' && kind !== 'song' });
   }
   uiGenerator.setUpdatingFromText(false);
   if (panelFilter?.active) applyFilter(container, panelFilter.query);
@@ -360,12 +384,18 @@ setInterval(() => {
   noteDisplayLive = !!sounding;
 }, 120);
 
-function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope() } = {}) {
+// The keyboard plays the selected track's instrument. A re-voiced note
+// keeps the instrument it started with, and isn't written into the score
+function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope(), revoice = false, instrument } = {}) {
   if (!audioEngine) return;
+  if (!revoice) {
+    flushSync();
+    instrument = sequencer?.instrument;
+  }
   stopNote(inputId);
-  heldNotes.set(inputId, { midiNote, velocity });
-  noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope }));
-  if (waveformVisualizer) waveformVisualizer.ensureConnected();
+  heldNotes.set(inputId, { midiNote, velocity, instrument });
+  noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope, instrument }));
+  if (!revoice) sequencer?.record(midiNote, keyScope);
   updateNoteDisplay();
 }
 
@@ -381,6 +411,7 @@ function stopNote(inputId) {
 
 function stopAllNotes() {
   sustainedNotes.clear();
+  sequencer?.stop();
   if (audioEngine) audioEngine.allOff();
   noteHandles.clear();
   heldNotes.clear();
@@ -395,12 +426,18 @@ function stopAllNotes() {
 // is a live region: it is written only when what it says changes, or a
 // screen reader would hear it on every tick of the refresh below
 let lastNoteDisplay = null;
+
+// "c major" for each chord the loop is sounding now
+function sequencerChordLabels() {
+  return (sequencer?.events ?? []).filter(e => e.chord)
+    .map(e => e.pitch.replace(/-?\d+$/, '') + ' ' + e.chord);
+}
 function updateNoteDisplay() {
   const noteDisplayText = document.getElementById('note-display-text');
   if (!noteDisplayText || !audioEngine) return;
   const html = readoutHTML({
     voices: audioEngine.activeVoiceInfo(),
-    labels: audioEngine.heldChordLabels(),
+    labels: [...sequencerChordLabels(), ...audioEngine.heldChordLabels()],
     holding: noteHandles.size > 0,
     previous: lastNoteDisplay,
   });
@@ -658,8 +695,8 @@ function isChordKey(key) {
 }
 
 function revoiceHeldNotes() {
-  for (const [inputId, { midiNote, velocity }] of [...heldNotes]) {
-    startNote(inputId, midiNote, { velocity });
+  for (const [inputId, { midiNote, velocity, instrument }] of [...heldNotes]) {
+    startNote(inputId, midiNote, { velocity, instrument, revoice: true });
   }
 }
 
@@ -816,6 +853,7 @@ document.addEventListener('blur', (e) => {
 let cursorSyncTimer = null;
 
 function onDocChanged(update) {
+  sequencer?.changed();
   const fromPanel = update.transactions.some(tr => tr.annotation(uiEditAnnotation));
   if (fromPanel) {
     // Value edit from a panel control: update store + audio immediately,
@@ -830,6 +868,7 @@ function onCursorLine(lineNumber, update) {
   const fromPanel = update.transactions.some(tr => tr.annotation(uiEditAnnotation));
   if (fromPanel) return;
   if (update.docChanged) return; // scheduleSync's full sync rebuilds the panel
+  sequencer?.select(lineNumber);
 
   // Don't regenerate the panel out from under an active control
   const activeEl = document.activeElement;
@@ -905,6 +944,7 @@ function showInstrumentName() {
 // last instrument's text under the new one's name.)
 function replaceDocument(view, text) {
   stopAllNotes();
+  sequencer?.reset();
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: text },
     annotations: Transaction.addToHistory.of(false),
@@ -1100,6 +1140,7 @@ function layoutCommands() {
 
 function wireTopBar() {
   const actions = {
+    loop: () => sequencer.open(),
     share: () => copyShareLink(),
     starters: () => openPalette('Open Starter'),
     themes: () => openPalette('Theme:'),
@@ -1117,6 +1158,16 @@ function createAppEditor(initialDoc) {
   const host = document.getElementById('parameters');
 
   const appCommands = [
+    {
+      name: 'New Loop',
+      description: 'Add a loop to this instrument or find its existing score',
+      run: () => sequencer.open(),
+    },
+    {
+      name: 'Play or Stop Loop',
+      description: 'Space when the keyboard is focused',
+      run: () => sequencer.toggle(),
+    },
     {
       name: 'Help',
       description: 'Readme: what Clarity is, how it works, shortcuts',
@@ -1233,12 +1284,15 @@ document.addEventListener('DOMContentLoaded', () => {
     initializeNewArchitecture();
 
     // Visualizer connects to the engine's persistent master gain
-    initializeVisualizer();
+    initializeVisualizer(audioEngine);
 
     // The saved document, else the seed. A share link then opens over it
     // as its own instrument, keeping the saved work in the library
     const saved = loadSavedDocument();
     createAppEditor(saved !== null ? saved : SEED_DOCUMENT);
+    sequencer = createSequencer({
+      engine: audioEngine, view: editorView, flush: flushSync, updateDisplay: updateNoteDisplay,
+    });
     window.clarityEditor = editorView; // debug/e2e handle
 
     // First parse + panel + audio configuration

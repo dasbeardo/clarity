@@ -670,26 +670,32 @@ body {
   gap: var(--space-6);
 }
 
-/* Audio Visualizer */
+/* Audio visualizer. The whole plot is one button: a tap switches
+   between Terrain and Trace. */
 .waveform-container {
-  position: sticky;
-  top: 0;
-  z-index: 100;
-  background: var(--bg-deep);
+  position: relative;
+  flex: none;
   border-bottom: 1px solid var(--border);
-  padding: var(--space-4);
-  height: 240px;
+  padding-bottom: var(--space-4);
 }
 
 .waveform-container.hidden {
   display: none;
 }
 
+#scope-cycle {
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#scope-cycle, #waveform-canvas { display: block; width: 100%; }
 #waveform-canvas {
-  width: 100%;
-  height: 100%;
+  aspect-ratio: 400 / 212;
   background: var(--bg-surface);
-  border-radius: var(--radius);
 }
 
 /* Note Display */

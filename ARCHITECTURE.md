@@ -91,6 +91,7 @@ Elements inherit unless set expressly.
 | `expression.js` | Safe arithmetic over numbers and variable names (`rate vibrato_rate * 2`). |
 | `chords.js` | Chord names and their intervals. |
 | `name-pool.js` | Words for naming what the palette inserts. |
+| `loop.js`, `song.js` | The `loop` block (tracks, phrases, steps) and the `song` block that arranges it, parsed apart from the store. |
 
 The source map is `Map<line, node>`, where a node is a section, component,
 variable, attribute or modulation line, and an attribute's node points to
@@ -108,6 +109,7 @@ find the line a control writes to, and to place diagnostics.
 | `envelopes.js` | ADSR scheduling that records breakpoints, so a release starts from the exact current level without clicks. |
 | `voicing.js` | Chord voicing as pure functions: close, open, drop2, spread, register, voice leading. |
 | `transport.js` | Lookahead scheduler for arpeggio and bass steps; times are absolute, so the engine's `when` arguments work for scheduled and live notes alike. |
+| `loop-player.js`, `track-player.js` | Play a loop's tracks, phrases and song sections on the transport, through the engine's voices. A track can name an `instrument`. |
 | `resolve.js` | Turns a stored value (number, variable, expression) into a number for a given scope. |
 | `param.js`, `noise.js` | Smooth AudioParam changes; the shared noise buffer. |
 
@@ -128,6 +130,7 @@ The visualizer and recorder tap the master gain.
 | `doc-merge.js` | Applies outside edits (Claude, Format) as small diffs, so the caret and undo behave. |
 | `variable-links.js` | A variable's name links to its definition (Cmd/Ctrl-click or F12). |
 | `section-colors.js`, `appearance.js` | Section colour dots; text size and line spacing. |
+| `loop-edits.js` | Text edits the sequencer makes: add a loop, track, phrase or song, append and extend steps. |
 
 ### `src/ui/` — everything around the text
 
@@ -139,7 +142,8 @@ The visualizer and recorder tap the master gain.
 | `help.js`, `cheatsheet.js`, `dialog.js` | The About dialog, the schema-generated syntax cheatsheet, and the focus handling they share. Only one is open at a time. |
 | `notice.js` | The one-line status under the editor ("Yours is kept as ..., go back"). |
 | `readout.js` | What is playing, shown above the keyboard. |
-| `visualizer.js` | Oscilloscope and spectrum. |
+| `visualizer.js`, `scope-displays.js`, `signal-analysis.js` | The live display: Terrain or Trace, a tap switches between them. |
+| `sequencer.js`, `track-list.js`, `song-map.js` | The loop sequencer under the panes: play and stop, try and write, the tracks and the song map. |
 | `section-colors.js` | A colour for every section, from `color` or picked automatically. |
 | `themes.js`, `theme.js` | Design tokens. Choosing a theme is switched off for now (`THEMES_ENABLED`); the app wears one look. |
 | `wordmark.js` | The drawn wordmark, built from `design/wordmark.svg` by `scripts/build-wordmark.mjs`. |
@@ -152,7 +156,9 @@ The visualizer and recorder tap the master gain.
 | `main.js` | Entry point: fonts, then `app.js`. |
 | `app.js` | Wires it all together: the parse and apply pipeline, write-back, the computer keyboard and MIDI (notes, bend, sustain, pads, CC), recording, the instrument library, share links, palette commands and layout. |
 | `seed-document.js` | The instrument a first visit opens with. |
-| `presets.js` | The seven starters, plain documents like the seed. |
+| `presets.js` | The starters, plain documents like the seed. |
+| `first-light.js` | The First Light starters: a multi-track loop and its full song. |
+| `track-instruments.js` | The sounds a track can choose, and new instrument definitions. |
 | `instruments.js` | The named-instrument library in localStorage. Unnamed work about to be replaced is kept there as "untitled, <date>". |
 | `share.js` | Share links: the document, deflate-compressed and base64url-encoded, in `#doc=`. Older uncompressed links still open. |
 

@@ -48,6 +48,7 @@ export const KEYS = [
   ['Cmd/Ctrl + P', 'command palette, anywhere'],
   ['Cmd/Ctrl + ↑ / ↓', 'nudge the number under the cursor (add Shift for ×10)'],
   ['Cmd/Ctrl + K', 'focus the playing keyboard'],
+  ['Space', 'play or stop the loop or song, with the keyboard focused'],
   ['Cmd/Ctrl + S', 'save instrument'],
   ['Cmd/Ctrl + /', 'comment a line in or out'],
   ['Cmd/Ctrl-click, F12', "go to a variable's definition"],

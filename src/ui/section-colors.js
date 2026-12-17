@@ -21,6 +21,9 @@ export function colorValue(name) {
   return PALETTE.includes(value) ? `var(--spray-${value})` : value;
 }
 
+/** A loop's tracks take the palette in order, so each keeps its ink as others are added. */
+export const sectionInk = i => colorValue(PALETTE[i % PALETTE.length]);
+
 // Section key: 'component:lead' | 'trigger:key_q'
 export function sectionKey(node) {
   if (!node) return null;
