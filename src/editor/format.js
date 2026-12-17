@@ -12,6 +12,7 @@
  *  - Comments keep their text and move with the section they sit above.
  */
 import { SchemaUtils } from '../dsl/schemas.js';
+import { changeBetween } from './doc-merge.js';
 
 const INDENT = '  ';
 
@@ -48,8 +49,15 @@ export function formatDocument(text) {
   for (const line of lines) {
     const content = line.trim();
     if (content === '') { entries.push({ kind: 'blank' }); continue; }
-    if (content.startsWith('#')) { entries.push({ kind: 'comment', content }); continue; }
     const r = rawIndent(line);
+    if (content.startsWith('#')) {
+      // The level its own indentation gives it, without opening a scope
+      let depth = stack.length;
+      while (depth > 1 && stack[depth - 1] > r) depth--;
+      const own = r > stack[depth - 1] ? depth : depth - 1;
+      entries.push({ kind: 'comment', content, own });
+      continue;
+    }
     while (stack.length > 1 && stack.at(-1) > r) stack.pop();
     if (r > stack.at(-1)) stack.push(r);
     entries.push({ kind: 'code', level: stack.length - 1, content: tidyCode(content) });
@@ -63,23 +71,32 @@ export function formatDocument(text) {
     ...SchemaUtils.getAllComponentTypes(),
     ...SchemaUtils.getAllTriggerTypes(),
   ]);
+  // (one level below the line above, so a second run reads it the same way)
   let prevCode = null;
   for (const e of entries) {
+    if (e.kind === 'comment') {
+      // Deepest level an indented comment can keep: inside the block above
+      e.maxOwn = prevCode ? prevCode.level + 1 : 0;
+      continue;
+    }
     if (e.kind !== 'code') continue;
     if (e.level === 0 && prevCode && !headers.has(kindOf(e.content))) {
-      e.level = kindOf(e.content) === 'modulation'
-        ? Math.max(2, prevCode.level + 1)
-        : 1;
+      e.level = kindOf(e.content) === 'modulation' ? prevCode.level + 1 : 1;
     }
     prevCode = e;
   }
 
-  // A comment takes the level of the code line below it (or 0 at the end)
+  // A comment takes the level of the code line below it (or 0 at the end),
+  // except a comment at the end of a block, before a dedent: it keeps its
+  // own indentation, so it stays inside the block it was written in
   let nextLevel = 0;
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
     if (e.kind === 'code') nextLevel = e.level;
-    else if (e.kind === 'comment') e.level = nextLevel;
+    else if (e.kind === 'comment') {
+      const own = Math.min(e.own, e.maxOwn);
+      e.level = own > nextLevel ? own : nextLevel;
+    }
   }
 
   // 2. Group into sections: a level-0 code line, the comments directly
@@ -149,16 +166,8 @@ export function formatDocumentCommand(view) {
   const after = formatDocument(before);
   if (after === before) return true;
 
-  let start = 0;
-  while (start < before.length && start < after.length && before[start] === after[start]) start++;
-  let endBefore = before.length;
-  let endAfter = after.length;
-  while (endBefore > start && endAfter > start && before[endBefore - 1] === after[endAfter - 1]) {
-    endBefore--;
-    endAfter--;
-  }
   view.dispatch({
-    changes: { from: start, to: endBefore, insert: after.slice(start, endAfter) },
+    changes: changeBetween(before, after),
     userEvent: 'input.format',
   });
   return true;

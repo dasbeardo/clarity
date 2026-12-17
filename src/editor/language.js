@@ -17,6 +17,8 @@ function matchWord(stream, word) {
 }
 
 export const clarityLanguage = StreamLanguage.define({
+  // `#` comments: lets Mod-/ (toggleComment) comment a line in and out
+  languageData: { commentTokens: { line: '#' } },
   startState: () => ({ role: null }),
   token(stream, state) {
     if (stream.sol()) state.role = null;

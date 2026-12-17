@@ -19,6 +19,7 @@ import { PRESETS } from './presets.js';
 import { createLibrary } from './instruments.js';
 import { createEditor, uiEditAnnotation } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
+import { mergeUpdate } from './editor/doc-merge.js';
 import { buildCommands, setupPalette, openPalette, setSectionColorSource } from './editor/palette.js';
 import { formatDocumentCommand } from './editor/format.js';
 import { clarityDiagnostics } from './editor/diagnostics.js';
@@ -138,16 +139,15 @@ function getDocumentText() {
   return editorView ? editorView.state.doc.toString() : '';
 }
 
-// Full-document replacement from outside the editor (Claude panel edits).
-// Unannotated, so it flows through the normal debounced parse -> audio ->
-// panel pipeline like any user edit; CodeMirror maps the cursor through.
-function setDocumentText(text) {
+// Text from outside the editor (Claude panel edits), applied as just the
+// changed lines (src/editor/doc-merge.js): the caret stays where it is and
+// typing elsewhere during a turn survives. `base` is the text the outside
+// edit started from. Unannotated, so it flows through the normal debounced
+// parse -> audio -> panel pipeline like any user edit.
+function setDocumentText(text, base = null) {
   if (!editorView) return;
-  const current = editorView.state.doc.toString();
-  if (current === text) return;
-  editorView.dispatch({
-    changes: { from: 0, to: current.length, insert: text },
-  });
+  const changes = mergeUpdate(editorView.state.doc.toString(), base, text);
+  if (changes.length) editorView.dispatch({ changes });
 }
 
 function getSourceMap() {
