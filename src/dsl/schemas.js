@@ -219,7 +219,7 @@ const COMPONENT_SCHEMAS = {
       depth: {
         type: AttributeType.NUMBER,
         min: 0,
-        max: 50,
+        max: 100,
         step: 1,
         default: 10,
         unit: 'cents',
