@@ -2,6 +2,7 @@ import { AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils } from '
 import { instanceStore } from '../dsl/instance-store.js';
 import { ExpressionEvaluator } from '../dsl/expression.js';
 import { variableSliderRange } from './write-back.js';
+import { sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables } from './panel-layout.js';
 /**
  * ============================================================================
  * GENERIC UI GENERATOR
@@ -122,7 +123,11 @@ class UIGenerator {
       // No context - leave blank
       return;
     }
+    this._renderFocused(container, context);
+    this._titleLongLabels(container);
+  }
 
+  _renderFocused(container, context) {
     if (context.type === 'component') {
       // Find the component
       const component = this.store.getComponent(context.name);
@@ -327,68 +332,29 @@ class UIGenerator {
 
     if (Object.keys(globalVars).length === 0) return;
 
-    // Convert to array with metadata and sort by line number
     const varArray = Object.entries(globalVars).map(([name, varData]) => {
       const metadata = typeof varData === 'object' ? varData : { value: varData, min: null, max: null, lineNumber: null };
       return { name, ...metadata };
     });
 
-    console.log('Variables before sorting:', varArray);
+    // One card; each run of consecutive lines in the document is a group,
+    // spaced apart as the blank lines space them in the text
+    const section = document.createElement('div');
+    section.className = 'controls-section module-card module-variable';
 
-    // Sort by line number (variables without line numbers go to end)
-    varArray.sort((a, b) => {
-      if (a.lineNumber === null) return 1;
-      if (b.lineNumber === null) return -1;
-      return a.lineNumber - b.lineNumber;
+    const header = document.createElement('h2');
+    header.innerHTML = '<span class="module-name">variables</span>';
+    section.appendChild(header);
+
+    groupVariables(varArray).forEach((group, i) => {
+      group.forEach(({ name, value, min, max }, j) => {
+        const slider = this._createVariableSlider(name, value, min, max);
+        if (i > 0 && j === 0) slider.classList.add('group-start');
+        section.appendChild(slider);
+      });
     });
 
-    console.log('Variables after sorting:', varArray);
-
-    // Group consecutive variables (line numbers differ by 1)
-    const groups = [];
-    let currentGroup = [];
-    let lastLineNumber = null;
-
-    for (const varItem of varArray) {
-      if (lastLineNumber === null || varItem.lineNumber === lastLineNumber + 1) {
-        // Continue current group
-        currentGroup.push(varItem);
-        console.log(`Adding ${varItem.name} to current group (line ${varItem.lineNumber})`);
-      } else {
-        // Start new group
-        if (currentGroup.length > 0) {
-          groups.push(currentGroup);
-          console.log(`Starting new group. Previous group had ${currentGroup.length} variables`);
-        }
-        currentGroup = [varItem];
-        console.log(`New group started with ${varItem.name} (line ${varItem.lineNumber})`);
-      }
-      lastLineNumber = varItem.lineNumber;
-    }
-
-    // Add final group
-    if (currentGroup.length > 0) {
-      groups.push(currentGroup);
-    }
-
-    console.log(`Total groups: ${groups.length}`, groups);
-
-    // Create a section for each group
-    for (const group of groups) {
-      const section = document.createElement('div');
-      section.className = 'controls-section module-card module-variable';
-
-      const header = document.createElement('h2');
-      header.innerHTML = '<span class="module-name">variables</span>';
-      section.appendChild(header);
-
-      for (const { name, value, min, max } of group) {
-        const sliderContainer = this._createVariableSlider(name, value, min, max);
-        section.appendChild(sliderContainer);
-      }
-
-      container.appendChild(section);
-    }
+    container.appendChild(section);
   }
 
   /**
@@ -478,13 +444,72 @@ class UIGenerator {
   _generateKeyScopes(container, type = 'key') {
     const keyTriggers = this.store.getTriggersByType(type);
 
+    // Keys and pads that only set a chord (or a strum) share one card, a
+    // row each, so eight chord keys don't make eight cards
+    const compact = type === 'key' || type === 'pad'
+      ? keyTriggers.filter(k => k !== type && isCompactKeySection(this.store.components.triggers[k]))
+      : [];
+    if (compact.length > 1) {
+      const card = this._createCompactKeysCard(compact, type);
+      if (card) container.appendChild(card);
+    }
+
     for (const scopeKey of keyTriggers) {
       if (scopeKey === type) continue; // the unnamed section has its own place
+      if (compact.length > 1 && compact.includes(scopeKey)) continue;
       const section = this._createTriggerSection(scopeKey, type);
       if (section) {
         container.appendChild(section);
       }
     }
+  }
+
+  /** One card for several value-only key (or pad) sections: a row per key */
+  _createCompactKeysCard(scopeKeys, type) {
+    const triggerSchema = this.schemas.SchemaUtils.getTriggerSchema(type);
+    const section = document.createElement('div');
+    section.className = 'controls-section trigger-section module-card module-trigger compact-keys';
+    section.dataset.componentType = type;
+
+    const header = document.createElement('h2');
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'module-name';
+    nameSpan.textContent = compactCardTitle(type);
+    header.appendChild(nameSpan);
+    section.appendChild(header);
+
+    for (const scopeKey of scopeKeys) {
+      const trigger = this.store.components.triggers[scopeKey];
+      const color = this.sectionColors.get(`trigger:${scopeKey}`);
+      for (const [attrName, attrValue] of Object.entries(trigger.attributes || {})) {
+        const attrSchema = triggerSchema?.attributes[attrName];
+        if (!attrSchema) continue;
+        const control = this._createAttributeControl(
+          attrName,
+          attrValue,
+          attrSchema,
+          scopeKey,
+          null,
+          (value) => {
+            this.store.setTriggerAttribute(scopeKey, attrName, value);
+            this._updateTextFromUI(type, scopeKey.replace(`${type}_`, ''), attrName, value);
+          },
+          () => this.store.components.triggers[scopeKey]?.attributes?.[attrName],
+          {
+            label: compactControlLabel(scopeKey, attrName, attrSchema.ui?.label || attrName),
+            ariaLabel: `${sectionTitle(scopeKey)} ${attrSchema.ui?.label || attrName}`,
+          }
+        );
+        if (!control) continue;
+        control.classList.add('compact-row');
+        if (color) {
+          control.classList.add('has-section-color');
+          control.style.setProperty('--sec', color.css);
+        }
+        section.appendChild(control);
+      }
+    }
+    return section;
   }
 
   /**
@@ -550,12 +575,13 @@ class UIGenerator {
 
     const section = document.createElement('div');
     section.className = 'controls-section trigger-section module-card module-trigger';
+    section.dataset.sectionName = scopeKey;
     this._paint(section, `trigger:${scopeKey}`);
 
     const header = document.createElement('h2');
     const nameSpan = document.createElement('span');
     nameSpan.className = 'module-name';
-    nameSpan.textContent = scopeKey;
+    nameSpan.textContent = sectionTitle(scopeKey);
     header.appendChild(nameSpan);
     section.appendChild(header);
 
@@ -602,12 +628,12 @@ class UIGenerator {
    * Create an attribute control. `read` returns the attribute's current
    * value from the store, for refreshing the control in place.
    */
-  _createAttributeControl(attrName, attrValue, attrSchema, ownerType, ownerName, onChange, read = null) {
+  _createAttributeControl(attrName, attrValue, attrSchema, ownerType, ownerName, onChange, read = null, opts = {}) {
     const container = document.createElement('div');
     container.className = 'slider-container';
 
     const label = document.createElement('label');
-    label.textContent = attrSchema.ui?.label || attrName;
+    label.textContent = opts.label || attrSchema.ui?.label || attrName;
 
     // Resolve current value
     let currentValue = this._resolveDisplayValue(attrValue, attrSchema);
@@ -616,19 +642,29 @@ class UIGenerator {
     const actualValue = this._unwrap(attrValue);
     const usesVariable = actualValue && typeof actualValue === 'object' && actualValue.type === 'variable_ref';
 
-    if (usesVariable) {
-      label.append(' (', this._linkVariables(actualValue.value), ')');
-    }
+    // Where a value comes from when the text doesn't give a number (a
+    // variable, a sum): its own line under the value, the names linked
+    const source = document.createElement('span');
+    source.className = 'slider-source';
+    const showSource = (raw) => {
+      const v = this._unwrap(raw);
+      const text = v && typeof v === 'object' && (v.type === 'variable_ref' || v.type === 'expression')
+        ? String(v.value).replace(/\s#.*$/, '').trim() : '';
+      source.replaceChildren(...(text ? [this._linkVariables(text)] : []));
+      source.hidden = !text;
+    };
+    showSource(attrValue);
 
     // Create appropriate control based on attribute type
     let control;
 
     const controlId = this._controlId(ownerType, ownerName, attrName);
     label.htmlFor = controlId;
+    const named = (el) => { if (opts.ariaLabel) el.setAttribute('aria-label', opts.ariaLabel); return el; };
 
     if (attrSchema.type === this.schemas.AttributeType.ENUM) {
       // Dropdown
-      control = document.createElement('select');
+      control = named(document.createElement('select'));
       control.id = controlId;
       let values = attrSchema.values;
       if (attrSchema.ui && attrSchema.ui.options === 'plays') {
@@ -670,7 +706,7 @@ class UIGenerator {
     } else if (attrSchema.type === this.schemas.AttributeType.COMPONENT_REF) {
       // Component reference dropdown: (none), then each accepted component
       // once by name (lowpass, highpass, bandpass and notch share a bucket)
-      control = document.createElement('select');
+      control = named(document.createElement('select'));
       control.id = controlId;
 
       const noneOption = document.createElement('option');
@@ -714,7 +750,7 @@ class UIGenerator {
 
     } else {
       // Number slider (?? not ||: 0 is a real bound, a threshold runs -100 to 0)
-      control = document.createElement('input');
+      control = named(document.createElement('input'));
       control.type = 'range';
       control.id = controlId;
       control.min = attrSchema.min ?? 0;
@@ -733,11 +769,8 @@ class UIGenerator {
         control.value = shown;
         this._applySliderFill(control);
         const usesExpression = actual && typeof actual === 'object' && actual.type === 'expression';
-        if (usesExpression) {
-          valueDisplay.replaceChildren(`${this._formatValue(resolved, unit)} (`, this._linkVariables(actual.value), ')');
-        } else {
-          valueDisplay.textContent = this._formatValue(shown, unit);
-        }
+        valueDisplay.textContent = this._formatValue(usesExpression ? resolved : shown, unit);
+        showSource(raw);
         return usesExpression;
       };
       const usesExpression = render(attrValue, currentValue);
@@ -781,12 +814,14 @@ class UIGenerator {
       head.appendChild(valueDisplay);
       container.appendChild(head);
       container.appendChild(control);
+      container.appendChild(source);
 
       return container;
     }
 
     container.appendChild(label);
     container.appendChild(control);
+    container.appendChild(source);
 
     return container;
   }

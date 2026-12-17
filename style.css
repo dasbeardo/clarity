@@ -1,3 +1,9 @@
+/* The two faces the first screen is set in: declared here, in the page's own
+   stylesheet, so they are known before the script runs (index.html preloads
+   the files). */
+@import '@fontsource-variable/archivo/wdth.css';
+@import '@fontsource-variable/fredoka/wdth.css';
+
 /* ==========================================================================
    Design tokens — the single source of truth for color, type, and spacing.
    JS consumers read these via src/ui/theme.js; everything else uses var().
@@ -157,6 +163,44 @@
    overprinting (multiply on light stock, screen on dark), and Archivo
    (variable, so one family gives the condensed and expanded cuts).
    ========================================================================== */
+
+/* The default look (DEFAULT_THEME, spray) as plain CSS, so the first paint
+   is already right: index.html starts as data-theme="riso" and these hold
+   until the script sets the same values inline. Kept equal to
+   risoTokens(spray) by test/first-paint.test.js. */
+:root[data-theme="riso"] {
+  color-scheme: light;
+  --paper: #F3F1EC;
+  --ink: #1C1C1C;
+  --spot: #A8A196;
+  --spot-blend: multiply;
+  --bg-deep: #F3F1EC;
+  --bg-surface: #F3F1EC;
+  --bg-raised: #e8e6e2;
+  --border: #c4c2be;
+  --border-strong: #888784;
+  --edge: #1C1C1C;
+  --text: #1C1C1C;
+  --text-muted: #5d5c5a;
+  --text-faint: #7d7c7a;
+  --accent: #1C1C1C;
+  --accent-soft: rgba(168, 161, 150, 0.28);
+  --accent-warm: #706c65;
+  --accent-warm-bright: #706c65;
+  --accent-warm-soft: rgba(168, 161, 150, 0.22);
+  --syntax-keyword: #1C1C1C;
+  --syntax-number: #1C1C1C;
+  --syntax-string: #1C1C1C;
+  --syntax-name: #1C1C1C;
+  --syntax-comment: #7d7c7a;
+  --module-source: #1C1C1C;
+  --module-modulator: #A8A196;
+  --module-processor: #A8A196;
+  --module-trigger: #1C1C1C;
+  --module-variable: #7d7c7a;
+  --font-mono: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-ui: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
+}
 
 
 /* Overprint: a second pass of the text in spot ink, slightly off register,
@@ -537,6 +581,9 @@ body {
 /* Left Pane - Text Editor */
 .left-pane {
   flex: 1;
+  /* A long notice or error line clips; it never widens the editor over the
+     panel. Never narrower than the wordmark that hangs over it. */
+  min-width: 240px;
   background: var(--bg-surface);
   display: flex;
   flex-direction: column;
@@ -618,6 +665,7 @@ body {
 /* Middle Pane - Instrument Controls */
 .middle-pane {
   width: 360px;
+  min-width: 280px; /* narrow windows take room from the scope first, then the editor */
   background: var(--bg-deep);
   border-right: 1px solid var(--edge);
   display: flex;
@@ -625,9 +673,13 @@ body {
   height: 100vh;
 }
 
-.middle-pane #oscillators-container {
+.middle-pane .panel-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+}
+
+.middle-pane #oscillators-container {
   padding: var(--space-2) var(--space-5) var(--space-5);
   display: flex;
   flex-direction: column;
@@ -637,6 +689,7 @@ body {
 /* Right Pane - Visualizer & Input */
 .right-pane {
   width: 320px;
+  min-width: 200px;
   background: var(--bg-deep);
   overflow-y: auto;
   padding: var(--space-5);
@@ -811,6 +864,11 @@ select:focus {
   border-color: var(--accent);
 }
 
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 /* Sliders — hairline value-fill track + square tick thumb */
 input[type="range"] {
   width: 100%;
@@ -828,6 +886,12 @@ input[type="range"] {
     var(--border-strong) var(--fill),
     var(--border-strong) 100%
   );
+}
+
+/* The track draws its own look, so its focus ring is set here */
+input[type="range"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 
 input[type="range"]:disabled {
@@ -876,14 +940,14 @@ input[type="range"]::-moz-range-thumb:hover {
 
 /* Scrollbars */
 .right-pane::-webkit-scrollbar,
-#oscillators-container::-webkit-scrollbar,
+.panel-scroll::-webkit-scrollbar,
 #parameters::-webkit-scrollbar,
 #command-list::-webkit-scrollbar {
   width: 8px;
 }
 
 .right-pane::-webkit-scrollbar-track,
-#oscillators-container::-webkit-scrollbar-track,
+.panel-scroll::-webkit-scrollbar-track,
 #command-list::-webkit-scrollbar-track {
   background: var(--bg-deep);
 }
@@ -893,7 +957,7 @@ input[type="range"]::-moz-range-thumb:hover {
 }
 
 .right-pane::-webkit-scrollbar-thumb,
-#oscillators-container::-webkit-scrollbar-thumb,
+.panel-scroll::-webkit-scrollbar-thumb,
 #parameters::-webkit-scrollbar-thumb,
 #command-list::-webkit-scrollbar-thumb {
   background: var(--border-strong);
@@ -1565,7 +1629,7 @@ input[type="range"]::-moz-range-thumb:hover {
   font-family: var(--font-mono);
   background: var(--bg-deep);
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: 0;
 }
 
 .claude-tool {
@@ -1729,7 +1793,7 @@ body {
   .middle-pane { width: 560px; }
   .middle-pane #oscillators-container {
     display: block;
-    columns: 2;
+    columns: 2; /* not height-bound: .panel-scroll scrolls, so no column runs off the side */
     column-gap: var(--space-6);
   }
   .middle-pane #oscillators-container > .controls-section {
@@ -1741,7 +1805,8 @@ body {
 /* Controls on one line: label | control | value */
 .slider-container {
   display: grid;
-  grid-template-columns: minmax(0, 84px) minmax(64px, 1fr) minmax(36px, auto);
+  /* the label column never collapses: a label wraps, it is never cut */
+  grid-template-columns: minmax(64px, 84px) minmax(56px, 1fr) minmax(36px, auto);
   align-items: center;
   column-gap: var(--space-3);
   margin-bottom: var(--space-3);
@@ -1750,14 +1815,39 @@ body {
 .slider-container label {
   grid-column: 1;
   line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere; /* a long label wraps rather than being cut */
 }
 .slider-container input[type="range"] { grid-column: 2; grid-row: 1; }
 .slider-container .slider-value { grid-column: 3; grid-row: 1; max-width: 104px; line-height: 1.2; }
+.slider-container .slider-value { white-space: nowrap; }
 .slider-container select { grid-column: 2 / -1; }
-.slider-container > :not(label):not(.control-head):not(input):not(select):not(.slider-value) { grid-column: 1 / -1; }
+.slider-container > :not(label):not(.control-head):not(input):not(select):not(.slider-value):not(.slider-source) { grid-column: 1 / -1; }
+/* Where the value comes from (a variable, a sum), on its own line under it */
+.slider-container .slider-source {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  justify-self: end;
+  margin-top: 2px;
+  font-size: var(--text-sm);
+  line-height: 1.3;
+  color: var(--text-muted);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.slider-container .slider-source[hidden] { display: none; }
+/* Variables: a blank line in the document is a gap in the card */
+.slider-container.group-start { margin-top: var(--space-5); }
+/* Chord keys share one card: a short row per key, the key's colour as a dot */
+.compact-keys .slider-container.compact-row { margin-bottom: var(--space-2); }
+.compact-keys .compact-row label { display: flex; align-items: center; gap: var(--space-2); }
+.compact-keys .compact-row.has-section-color label::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--sec);
+}
 
 /* Readout: "playing", then the chord big, then the notes */
 .note-display {
@@ -1814,8 +1904,16 @@ body {
   border: 0;
   padding: 0;
 }
-#virtual-keyboard:focus { background: none; }
-#virtual-keyboard:focus .keyboard-hint { color: var(--accent-warm); }
+/* Playing: the keys are framed in ink and the hint says how to get back */
+#virtual-keyboard:focus {
+  background: none;
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+#virtual-keyboard .hint-playing { display: none; }
+#virtual-keyboard:focus .hint-idle { display: none; }
+#virtual-keyboard:focus .hint-playing { display: inline; }
+#virtual-keyboard:focus .keyboard-hint { color: var(--text); font-weight: 700; }
 .keyboard-hint {
   flex: 0 0 64px;
   margin: 0;
@@ -1898,8 +1996,10 @@ body {
   margin-bottom: -58px; /* hang below the rule without growing the bar */
 }
 #wordmark[data-wordmark] svg { height: 120px; }
-/* Start the document below the hanging wordmark */
-:root:not([data-topbar="off"]) #parameters .cm-content { padding-top: 84px; }
+/* The editor starts below the hanging wordmark (it hangs about 48px under
+   the bar), so text scrolled up never passes behind it */
+:root:not([data-topbar="off"]) .left-pane { padding-top: 52px; }
+:root:not([data-topbar="off"]) #parameters .cm-content { padding-top: 32px; }
 
 /* Spray palette: section colours (src/ui/section-colors.js), matching the
    wordmark's shadows. Sampled from spray paint, pulled a little deeper

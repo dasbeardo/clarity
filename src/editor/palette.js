@@ -199,12 +199,16 @@ export function setupPalette(getView, commands) {
   function render() {
     list.innerHTML = '';
     if (filtered.length === 0) {
-      list.innerHTML = '<div class="command-item no-results">No commands found</div>';
+      list.innerHTML = '<div class="command-item no-results" role="option" aria-disabled="true">No commands found</div>';
+      search.removeAttribute('aria-activedescendant');
       return;
     }
     filtered.forEach((command, index) => {
       const item = document.createElement('div');
       item.className = `command-item ${index === selectedIndex ? 'selected' : ''}`;
+      item.id = `command-option-${index}`;
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', String(index === selectedIndex));
 
       const name = document.createElement('div');
       name.className = 'command-name';
@@ -247,6 +251,7 @@ export function setupPalette(getView, commands) {
     });
     // Arrowing past the visible rows keeps the selected one in sight
     list.children[selectedIndex]?.scrollIntoView?.({ block: 'nearest' });
+    search.setAttribute('aria-activedescendant', `command-option-${selectedIndex}`);
   }
 
   function filter(term) {
@@ -261,6 +266,7 @@ export function setupPalette(getView, commands) {
   function show(view, { term = '', anchor = null } = {}) {
     open = true;
     modal.classList.remove('hidden');
+    search.setAttribute('aria-expanded', 'true');
     search.value = term;
     filter(term);
 
@@ -282,6 +288,7 @@ export function setupPalette(getView, commands) {
     if (!open) return;
     open = false;
     modal.classList.add('hidden');
+    search.setAttribute('aria-expanded', 'false');
     const view = getView();
     if (refocus && view) view.focus();
   }

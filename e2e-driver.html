@@ -40,7 +40,10 @@ async function run() {
   const shown = statusEl && !statusEl.classList.contains('hidden') && /line \d+/.test(statusEl.textContent);
   report('parse error surfaced', !!shown, statusEl ? JSON.stringify(statusEl.textContent.slice(0, 60)) : 'no status el');
 
-  // Lint diagnostics render squiggles/gutter markers (lint delay ~300ms)
+  // Lint diagnostics render squiggles/gutter markers (lint delay ~300ms).
+  // CodeMirror only draws the lines in view, so bring the bad line into
+  // view first: at the end of the seed it is below the fold
+  view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
   await sleep(700);
   const marks = win.document.querySelectorAll('.cm-lintRange-error, .cm-lint-marker-error').length;
   report('lint diagnostics rendered', marks > 0, `markers=${marks}`);
@@ -81,7 +84,8 @@ async function run() {
     const r1 = panel.getBoundingClientRect();
     const movedOk = panel.style.left !== '' &&
       Math.abs(r1.left - (r0.left - 120)) < 5 && Math.abs(r1.top - (r0.top - 50)) < 5;
-    const persisted = (JSON.parse(win.localStorage.getItem('clarity.claude-chat') || '{}').pos || null) !== null;
+    // (chats are stored under clarity.claude-chats since the panel kept several)
+    const persisted = (JSON.parse(win.localStorage.getItem('clarity.claude-chats') || '{}').pos || null) !== null;
     report('claude panel drags + persists', movedOk && persisted,
       `dx=${(r1.left - r0.left).toFixed(0)} dy=${(r1.top - r0.top).toFixed(0)} persisted=${persisted}`);
     fab.click();

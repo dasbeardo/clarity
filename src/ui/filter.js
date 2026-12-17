@@ -50,7 +50,8 @@ export function completions(query, { recent = [], types = [], names = [] } = {})
 
 /** Name and type of a panel section, read from its header */
 function describe(card) {
-  const name = card.querySelector(':scope > h2 .module-name')?.textContent || '';
+  // (a key section is titled "key 1"; its name in the store is key_1)
+  const name = card.dataset.sectionName || card.querySelector(':scope > h2 .module-name')?.textContent || '';
   const type = card.dataset.componentType
     || card.querySelector(':scope > h2 .module-kind')?.textContent
     || name.split('_')[0];

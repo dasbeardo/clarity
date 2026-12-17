@@ -164,6 +164,12 @@ const RISO_TOKEN_NAMES = Object.keys(risoTokens(RISO_THEMES[0]));
 let current = null;
 const listeners = new Set();
 
+/** Is this theme a dark one (light text on a dark ground)? */
+export function themeIsDark(theme) {
+  if (!theme) return false;
+  return theme.paper ? luminance(theme.paper) < 0.2 : theme.id === 'dark';
+}
+
 export function findTheme(id) {
   return ALL_THEMES.find(t => t.id === id) || null;
 }
@@ -182,7 +188,7 @@ export function applyTheme(id, { persist = true } = {}) {
     root.dataset.theme = 'riso';
     const tokens = risoTokens(theme);
     for (const [name, value] of Object.entries(tokens)) root.style.setProperty(name, value);
-    root.style.colorScheme = luminance(theme.paper) < 0.2 ? 'dark' : 'light';
+    root.style.colorScheme = themeIsDark(theme) ? 'dark' : 'light';
   } else {
     root.dataset.theme = theme.id;
     root.style.colorScheme = theme.id;

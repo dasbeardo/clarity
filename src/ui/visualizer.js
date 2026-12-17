@@ -13,6 +13,42 @@ import { visualizerPalette, onThemeChange } from './theme.js';
 const SPECTRUM_MIN_HZ = 30;
 const SPECTRUM_MAX_HZ = 12000;
 const FREQ_MARKERS = [50, 100, 250, 500, 1000, 2500, 5000, 10000];
+// When the scope is too narrow for every label, the ones kept first
+const LABEL_PRIORITY = [100, 1000, 10000, 500, 5000, 50, 250, 2500];
+// Frames of silence before the scope stops redrawing, and how often it
+// then looks for sound again
+const SILENT_FRAMES = 30;
+const IDLE_POLL_MS = 200;
+
+export function freqLabel(freq) {
+  return freq >= 1000 ? `${freq / 1000}k` : `${freq}`;
+}
+
+/**
+ * Which frequency labels to draw so none overprint: most important first,
+ * each kept only if it clears the ones already placed by `gap` pixels and
+ * stays inside the width. `xOf(freq)` is the label's centre, `widthOf(text)`
+ * its drawn width. Returns [{ freq, text, x }] left to right.
+ */
+export function placeFreqLabels(xOf, widthOf, width, { gap = 6, edge = 2 } = {}) {
+  const placed = [];
+  for (const freq of LABEL_PRIORITY) {
+    const text = freqLabel(freq);
+    const x = xOf(freq);
+    const half = widthOf(text) / 2;
+    if (x - half < edge || x + half > width - edge) continue;
+    const clear = placed.every(p => x + half + gap <= p.x - p.half || x - half - gap >= p.x + p.half);
+    if (clear) placed.push({ freq, text, x, half });
+  }
+  return placed.sort((a, b) => a.x - b.x).map(({ freq, text, x }) => ({ freq, text, x }));
+}
+
+/** No sound in this frame: the wave sits on the midline and the spectrum is empty */
+export function isSilentFrame(timeData, freqData) {
+  for (let i = 0; i < timeData.length; i++) if (Math.abs(timeData[i] - 128) > 1) return false;
+  for (let i = 0; i < freqData.length; i++) if (freqData[i] > 0) return false;
+  return true;
+}
 
 class WaveformVisualizer {
   constructor(canvasId, containerId, audioContextGetter) {
@@ -36,7 +72,14 @@ class WaveformVisualizer {
     this.colors = visualizerPalette();
     onThemeChange(() => {
       this.colors = visualizerPalette();
+      this._redrawIfIdle();
     });
+
+    // Silence: after SILENT_FRAMES quiet frames the scope stops redrawing
+    // and only polls the analyser now and then, until sound comes back
+    this.silentFrames = 0;
+    this.idle = false;
+    this.idleTimer = null;
 
     // Initialize canvas size
     this.resizeCanvas();
@@ -53,6 +96,11 @@ class WaveformVisualizer {
     this.ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
     this.canvasWidth = rect.width;
     this.canvasHeight = rect.height;
+    this._redrawIfIdle();
+  }
+
+  _redrawIfIdle() {
+    if (this.idle && this.analyser) this.drawFrame();
   }
 
   /**
@@ -133,22 +181,38 @@ class WaveformVisualizer {
       this.initializeAnalyser();
     }
 
-    // Only connect if we have an analyser, audio engine is ready, and context is running
-    if (this.analyser && window.audioEngine && window.audioEngine.masterGain) {
-      const audioContext = window.audioEngine.audioContext;
-
-      // Only connect when context is running (not suspended)
-      if (audioContext.state === 'running') {
-        // Check if already connected by testing if analyser has any connections
-        // We'll use a flag to track connection state
-        if (!this.isConnected) {
-          const masterGain = window.audioEngine.masterGain;
-          masterGain.connect(this.analyser);
-          this.isConnected = true;
-          console.log('[Visualizer] Connected to audio engine');
-        }
-      }
+    // Connected once, at start: a node can be wired while the context is
+    // still suspended, so the very first note shows too
+    if (this.analyser && !this.isConnected && window.audioEngine && window.audioEngine.masterGain) {
+      window.audioEngine.masterGain.connect(this.analyser);
+      this.isConnected = true;
     }
+    this.wake();
+  }
+
+  /** Sound may be coming (a note was played): redraw every frame again */
+  wake() {
+    this.silentFrames = 0;
+    if (!this.idle) return;
+    this.idle = false;
+    clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+    if (this.isAnimating && !this.animationId) this.animate();
+  }
+
+  _sleep() {
+    this.idle = true;
+    if (this.animationId) cancelAnimationFrame(this.animationId);
+    this.animationId = null;
+    const poll = () => {
+      this.idleTimer = null;
+      if (!this.idle || !this.isAnimating) return;
+      this.analyser.getByteTimeDomainData(this.dataArray);
+      this.analyser.getByteFrequencyData(this.frequencyData);
+      if (isSilentFrame(this.dataArray, this.frequencyData)) this.idleTimer = setTimeout(poll, IDLE_POLL_MS);
+      else this.wake();
+    };
+    this.idleTimer = setTimeout(poll, IDLE_POLL_MS);
   }
 
   /**
@@ -168,6 +232,7 @@ class WaveformVisualizer {
     }
 
     this.isAnimating = true;
+    this.ensureConnected();
     this.animate();
   }
 
@@ -176,6 +241,9 @@ class WaveformVisualizer {
    */
   stop() {
     this.isAnimating = false;
+    this.idle = false;
+    clearTimeout(this.idleTimer);
+    this.idleTimer = null;
     if (this.animationId) {
       cancelAnimationFrame(this.animationId);
       this.animationId = null;
@@ -189,7 +257,18 @@ class WaveformVisualizer {
     if (!this.isAnimating) return;
 
     this.animationId = requestAnimationFrame(() => this.animate());
+    this.drawFrame();
 
+    // Quiet for a while: draw nothing more until there is sound again
+    if (isSilentFrame(this.dataArray, this.frequencyData)) {
+      if (++this.silentFrames >= SILENT_FRAMES) this._sleep();
+    } else {
+      this.silentFrames = 0;
+    }
+  }
+
+  /** Read the analyser and draw one frame */
+  drawFrame() {
     // Get both waveform and frequency data
     this.analyser.getByteTimeDomainData(this.dataArray);
     this.analyser.getByteFrequencyData(this.frequencyData);
@@ -262,15 +341,16 @@ class WaveformVisualizer {
     ctx.fillText('waveform', 8, 15);
     ctx.fillText('spectrum', 8, canvasHeight / 2 + 15);
 
-    // Frequency labels sit exactly on the log-axis gridlines
+    // Frequency labels sit exactly on the log-axis gridlines; when the
+    // scope is narrow, the less important ones give way
     const markerY = canvasHeight - 5;
     ctx.textAlign = 'center';
-    for (const freq of FREQ_MARKERS) {
-      const fx = this._freqToX(freq);
-      if (fx <= 0.02 || fx >= 0.98) continue;
-      const text = freq >= 1000 ? `${freq / 1000}k` : `${freq}`;
-      ctx.fillText(text, fx * canvasWidth, markerY);
-    }
+    const labels = placeFreqLabels(
+      (freq) => this._freqToX(freq) * canvasWidth,
+      (text) => ctx.measureText(text).width,
+      canvasWidth,
+    );
+    for (const { text, x } of labels) ctx.fillText(text, x, markerY);
   }
 
   /**
@@ -301,8 +381,6 @@ class WaveformVisualizer {
     ctx.save();
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = colors.waveform;
-    ctx.shadowColor = colors.waveform;
-    ctx.shadowBlur = 6;
     ctx.beginPath();
 
     const sliceWidth = canvasWidth / windowLength;
@@ -331,11 +409,8 @@ class WaveformVisualizer {
     const nyquist = (this.sampleRate || 48000) / 2;
     const binWidthHz = nyquist / bufferLength;
 
-    // One vertical gradient for all bars: accent fading down
-    const gradient = ctx.createLinearGradient(0, spectrumTop, 0, canvasHeight);
-    gradient.addColorStop(0, colors.spectrum);
-    gradient.addColorStop(1, colors.grid);
-    ctx.fillStyle = gradient;
+    // Flat bars in one ink
+    ctx.fillStyle = colors.spectrum;
 
     // Walk pixel columns; each column covers a log-frequency span and
     // shows the loudest bin inside it

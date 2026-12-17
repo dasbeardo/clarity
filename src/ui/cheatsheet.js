@@ -2,6 +2,7 @@
  * Syntax cheatsheet — generated from the schemas, so it can never drift
  * from what the parser actually accepts.
  */
+import { holdFocus } from './dialog.js';
 import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS } from '../dsl/schemas.js';
 
 const GENERAL = [
@@ -187,10 +188,21 @@ export function syntaxMarkdown() {
 
 let panel = null;
 
+let release = null;
+let onKey = null;
+
+function closeCheatsheet({ restore = true } = {}) {
+  if (!panel) return;
+  panel.remove();
+  panel = null;
+  document.removeEventListener('keydown', onKey);
+  release?.({ restore });
+  release = null;
+}
+
 export function toggleCheatsheet() {
   if (panel) {
-    panel.remove();
-    panel = null;
+    closeCheatsheet();
     return;
   }
 
@@ -206,7 +218,7 @@ export function toggleCheatsheet() {
   close.className = 'cheat-close';
   close.textContent = '✕';
   close.setAttribute('aria-label', 'Close cheatsheet');
-  close.addEventListener('click', () => toggleCheatsheet());
+  close.addEventListener('click', () => closeCheatsheet());
   header.appendChild(close);
 
   const body = document.createElement('div');
@@ -217,11 +229,9 @@ export function toggleCheatsheet() {
   panel.appendChild(body);
   document.body.appendChild(panel);
 
-  const onKey = (e) => {
-    if (e.key === 'Escape' && panel) {
-      toggleCheatsheet();
-      document.removeEventListener('keydown', onKey);
-    }
+  onKey = (e) => {
+    if (e.key === 'Escape') closeCheatsheet();
   };
   document.addEventListener('keydown', onKey);
+  release = holdFocus(panel, () => closeCheatsheet({ restore: false }));
 }
