@@ -5,6 +5,7 @@
  * rather than duplicating it.
  */
 import { toggleCheatsheet } from './cheatsheet.js';
+import { holdFocus } from './dialog.js';
 
 const REPO_URL = 'https://github.com/npyati/clarity';
 
@@ -84,16 +85,19 @@ function content() {
 }
 
 let dialog = null;
+let release = null;
 
 function onKey(e) {
   if (e.key === 'Escape') closeHelp();
 }
 
-export function closeHelp() {
+export function closeHelp({ restore = true } = {}) {
   if (!dialog) return;
   dialog.remove();
   dialog = null;
   document.removeEventListener('keydown', onKey);
+  release?.({ restore });
+  release = null;
 }
 
 export function toggleHelp() {
@@ -119,4 +123,5 @@ export function toggleHelp() {
 
   document.body.appendChild(dialog);
   document.addEventListener('keydown', onKey);
+  release = holdFocus(dialog, () => closeHelp({ restore: false }));
 }

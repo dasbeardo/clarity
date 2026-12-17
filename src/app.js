@@ -21,7 +21,7 @@ import { createLibrary } from './instruments.js';
 import { encodeShare, decodeShare, sharePayload } from './share.js';
 import { showNotice, hideNotice } from './ui/notice.js';
 import { writeBackQuery, writeBackLine, writeBackChange } from './ui/write-back.js';
-import { createEditor, uiEditAnnotation } from './editor/editor.js';
+import { createEditor, uiEditAnnotation, setEditorDark } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
 import { mergeUpdate } from './editor/doc-merge.js';
 import { buildCommands, setupPalette, openPalette, setSectionColorSource } from './editor/palette.js';
@@ -31,7 +31,8 @@ import { changeFontSize, changeLineHeight } from './editor/appearance.js';
 import { toggleCheatsheet } from './ui/cheatsheet.js';
 import { toggleHelp } from './ui/help.js';
 import { initClaudePanel } from './ui/claude-panel.js';
-import { initTheme, themeCommands } from './ui/themes.js';
+import { readoutHTML } from './ui/readout.js';
+import { initTheme, themeCommands, themeIsDark, currentTheme, onThemeApplied } from './ui/themes.js';
 import { mountWordmarks } from './ui/wordmark.js';
 import { sectionColors } from './ui/section-colors.js';
 import { sectionColorHighlight, refreshSectionColors } from './editor/section-colors.js';
@@ -345,8 +346,12 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
 const noteHandles = new Map(); // 'kb-z' | 'midi-60' -> NoteHandle
 const heldNotes = new Map();   // inputId -> { midiNote, velocity } (for re-voicing)
 
-// Arpeggios and bass rhythms change the sounding notes between key events
-setInterval(() => { if (heldNotes.size > 0) updateNoteDisplay(); }, 120);
+// Arpeggios and bass rhythms change the sounding notes between key events,
+// and a release tail ends after the last key event: keep the readout
+// current until it is back to "--"
+setInterval(() => {
+  if (heldNotes.size > 0 || (lastNoteDisplay !== null && lastNoteDisplay !== '--')) updateNoteDisplay();
+}, 120);
 
 function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope() } = {}) {
   if (!audioEngine) return;
@@ -379,37 +384,22 @@ function stopAllNotes() {
 // NOTE DISPLAY
 // ============================================================================
 
-// Convert frequency to note name for display (e.g., 440Hz -> A4)
-function frequencyToNoteName(frequency) {
-  const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-  const midiNote = Math.round(12 * Math.log2(frequency / 440) + 69);
-  const octave = Math.floor(midiNote / 12) - 1;
-  return `${noteNames[midiNote % 12]}${octave}`;
-}
-
-// Root notes in teal, synthetic (chord) tones in muted gray
+// Root notes in teal, synthetic (chord) tones in muted gray. The readout
+// is a live region: it is written only when what it says changes, or a
+// screen reader would hear it on every tick of the refresh below
+let lastNoteDisplay = null;
 function updateNoteDisplay() {
   const noteDisplayText = document.getElementById('note-display-text');
   if (!noteDisplayText || !audioEngine) return;
-
-  const voices = audioEngine.activeVoiceInfo();
-  if (voices.length === 0) {
-    noteDisplayText.textContent = '--';
-    return;
-  }
-
-  const labels = [...new Set(audioEngine.heldChordLabels())].filter(l => /\s/.test(l));
-  const esc = (t) => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-  const notes = voices.map(v => {
-    const noteName = frequencyToNoteName(v.frequency).toLowerCase();
-    return v.isSynthetic
-      ? `<span class="note-synthetic">${noteName}</span>`
-      : `<span class="note-played">${noteName}</span>`;
-  }).join('<span class="note-sep"> · </span>');
-  const chord = labels.length
-    ? `<span class="note-chord overprint" data-t="${esc(labels.join(', '))}">${esc(labels.join(', '))}</span>`
-    : '';
-  noteDisplayText.innerHTML = `${chord}<span class="note-list">${notes}</span>`;
+  const html = readoutHTML({
+    voices: audioEngine.activeVoiceInfo(),
+    labels: audioEngine.heldChordLabels(),
+    holding: noteHandles.size > 0,
+    previous: lastNoteDisplay,
+  });
+  if (html === lastNoteDisplay) return;
+  lastNoteDisplay = html;
+  noteDisplayText.innerHTML = html;
 }
 
 // ============================================================================
@@ -530,7 +520,8 @@ function renderMIDIStatus() {
   const el = document.getElementById('midi-status');
   if (!el) return;
   el.hidden = !midiDeviceLabel;
-  el.textContent = midiActivity ? `${midiDeviceLabel} · ${midiActivity}` : midiDeviceLabel;
+  const text = midiActivity ? `${midiDeviceLabel} · ${midiActivity}` : midiDeviceLabel;
+  if (el.textContent !== text) el.textContent = text;
 }
 function showMIDIActivity(text) {
   midiActivity = text;
@@ -674,6 +665,14 @@ function releaseKey(key) {
 
 document.addEventListener('keydown', (e) => {
   if (e.target.id !== 'virtual-keyboard') return;
+  // Esc leaves the keyboard for the editor (blurring stops held notes)
+  if (e.key === 'Escape' && !e.repeat) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (editorView) editorView.focus();
+    else e.target.blur();
+    return;
+  }
   if (pressKey(e.key.toLowerCase())) {
     e.preventDefault();
     e.stopPropagation();
@@ -1115,6 +1114,7 @@ function createAppEditor(initialDoc) {
     doc: initialDoc,
     onDocChanged,
     onCursorLine,
+    dark: themeIsDark(currentTheme()),
     extensions: [
       clarityDiagnostics(() => lastParseResult),
       sectionColorHighlight(() => lastParseResult, () => currentSectionColors),
@@ -1133,6 +1133,8 @@ function createAppEditor(initialDoc) {
       { key: 'Mod-[', run: (view) => { changeLineHeight(view, -0.1); return true; } },
     ],
   });
+
+  onThemeApplied((theme) => { if (editorView) setEditorDark(editorView, themeIsDark(theme)); });
 
   return editorView;
 }

@@ -5,7 +5,7 @@
  * multi-line selection, paste, and caret behavior are native here.
  */
 import { EditorView, keymap, drawSelection } from '@codemirror/view';
-import { EditorState, Annotation } from '@codemirror/state';
+import { EditorState, Annotation, Compartment } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { syntaxHighlighting, indentUnit } from '@codemirror/language';
 import { clarityLanguage, clarityHighlightStyle } from './language.js';
@@ -37,7 +37,17 @@ const clarityTheme = EditorView.theme({
     border: 'none',
     color: 'var(--text-faint)',
   },
-}, { dark: true });
+});
+
+// Whether the editor sits on a dark ground, told to the browser (scrollbars,
+// native controls); follows the theme through setEditorDark
+const darkCompartment = new Compartment();
+const darkFlag = (dark) => EditorView.darkTheme.of(!!dark);
+
+/** Tell the editor whether the current theme is dark */
+export function setEditorDark(view, dark) {
+  view.dispatch({ effects: darkCompartment.reconfigure(darkFlag(dark)) });
+}
 
 // Tab indents the current line(s) by two spaces; Shift-Tab outdents.
 // (Line-based like the old editor, not insert-at-cursor.)
@@ -85,8 +95,9 @@ function outdentLines(view) {
  * @param {Array} opts.extensions - Additional extensions (e.g. linter)
  * @param {function} opts.onDocChanged - (update) after any doc change
  * @param {function} opts.onCursorLine - (lineNumber, update) on selection moves
+ * @param {boolean} opts.dark - The theme is dark (see setEditorDark)
  */
-export function createEditor({ parent, doc, extraKeymap = [], extensions = [], onDocChanged, onCursorLine }) {
+export function createEditor({ parent, doc, extraKeymap = [], extensions = [], onDocChanged, onCursorLine, dark = false }) {
   const updateListener = EditorView.updateListener.of((update) => {
     if (update.docChanged && onDocChanged) {
       onDocChanged(update);
@@ -106,6 +117,7 @@ export function createEditor({ parent, doc, extraKeymap = [], extensions = [], o
       drawSelection(),
       indentUnit.of('  '),
       clarityTheme,
+      darkCompartment.of(darkFlag(dark)),
       appearanceExtension,
       keymap.of([
         ...extraKeymap,
