@@ -5,7 +5,7 @@
  * a single source of truth and follows theme changes.
  */
 
-import { onThemeApplied } from './themes.js';
+import { mix, onThemeApplied } from './themes.js';
 
 export function token(name, fallback = '') {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -13,15 +13,18 @@ export function token(name, fallback = '') {
 }
 
 export function visualizerPalette() {
+  const paper = token('--bg-surface', '#282a2e');
+  const ink = token('--text', '#c5c8c6');
+  const spot = token('--spot') || token('--accent', '#5fd3bc');
   return {
-    background: token('--bg-surface', '#282a2e'),
-    grid: token('--border', '#33363a'),
-    centerLine: token('--border-strong', '#44484d'),
-    waveform: token('--accent', '#5fd3bc'),
-    // Riso themes draw the spectrum in the second ink
-    spectrum: token('--spot') || token('--syntax-name', '#81a2be'),
-    label: token('--text-faint', '#969896'),
-    font: token('--font-mono', '"JetBrains Mono", monospace'),
+    paper, ink,
+    grid: mix(paper, ink, 0.15),
+    center: mix(paper, ink, 0.38),
+    label: token('--text-muted', '#9a9e9c'),
+    ridge: mix(paper, spot, 0.6),
+    // Older terrain slices fade toward the paper; the newest is full ink.
+    contours: Array.from({ length: 27 }, (_, i) => i === 26 ? ink : mix(paper, ink, 0.35 + i / 26 * 0.65)),
+    trace: spot,
   };
 }
 
