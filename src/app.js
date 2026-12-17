@@ -17,6 +17,7 @@ import { audioEngine, initializeAudioEngine } from './engine/engine.js';
 import { Transport } from './engine/transport.js';
 import { PRESETS } from './presets.js';
 import { createLibrary } from './instruments.js';
+import { writeBackQuery, writeBackLine, writeBackChange } from './ui/write-back.js';
 import { createEditor, uiEditAnnotation } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
 import { buildCommands, setupPalette, openPalette, setSectionColorSource } from './editor/palette.js';
@@ -217,6 +218,9 @@ function syncStoreFromText() {
   const text = getDocumentText();
   autosaveDocument(text);
   applyParseResult(parser.parse(text), { rebuildUI: false });
+  // Other controls follow (a CC knob, a variable shown in an expression);
+  // the one being dragged is left to the hand on it
+  if (uiGenerator) uiGenerator.refreshValues(document.activeElement);
 }
 
 // Full sync: store, audio engine, and instrument panel
@@ -320,37 +324,23 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
   const sourceMap = getSourceMap();
   if (!editorView || !sourceMap) return false;
 
-  let line = null;
-  if (componentOrTrigger === 'variable') {
-    line = sourceMap.nodeToLine({ kind: 'variable', name });
-  } else {
-    const isTrigger = componentOrTrigger in TRIGGER_SCHEMAS;
-    const owner = isTrigger
-      ? { kind: 'trigger', scopeKey: name ? `${componentOrTrigger}_${name}` : componentOrTrigger }
-      : { kind: 'component', name };
-    line = sourceMap.nodeToLine({ kind: 'attribute', attribute, owner });
-  }
-
-  if (line === null) {
+  const query = writeBackQuery(componentOrTrigger, name, attribute, Object.keys(TRIGGER_SCHEMAS));
+  const line = writeBackLine(sourceMap.lines, query);
+  if (line === null || line > editorView.state.doc.lines) {
     console.warn('Could not locate line to update:', componentOrTrigger, name, attribute);
     return false;
   }
 
+  // Only the value changes: comments, indent, a variable's range and the
+  // caret stay where they are (CodeMirror maps the selection through)
   const docLine = editorView.state.doc.line(line);
-  let newText;
-  if (componentOrTrigger === 'variable') {
-    const metadata = instanceStore.getVariableMetadata(name);
-    newText = `variable ${name} = ${value}`;
-    if (metadata && metadata.min !== null && metadata.max !== null) {
-      newText += ` [${metadata.min}, ${metadata.max}]`;
-    }
-  } else {
-    const indent = /^\s*/.exec(docLine.text)[0];
-    newText = `${indent}${attribute} ${value}`;
-  }
+  const kind = componentOrTrigger === 'variable' ? 'variable' : 'attribute';
+  const change = writeBackChange(docLine, kind, value, editorView.state.doc.length);
+  if (!change) return false;
+  if (editorView.state.sliceDoc(change.from, change.to) === change.insert) return true;
 
   editorView.dispatch({
-    changes: { from: docLine.from, to: docLine.to, insert: newText },
+    changes: change,
     annotations: uiEditAnnotation.of(true),
   });
   return true;
