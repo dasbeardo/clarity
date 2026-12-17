@@ -155,14 +155,16 @@ describe('Parser errors', () => {
   it('reports unknown component types with line numbers', () => {
     const result = parse(['oscillatr lead', '  wave sine']);
     expect(result.success).toBe(false);
+    expect(result.errors).toHaveLength(1);
     expect(result.errors[0].line).toBe(1);
+    expect(result.errors[0].message).toMatch(/Unknown component or section "oscillatr".*did you mean "oscillator"/);
   });
 
   it('reports attributes outside any scope', () => {
     const result = parse(['volume 50']);
     expect(result.success).toBe(false);
     expect(result.errors[0].line).toBe(1);
-    expect(result.errors[0].message).toMatch(/inside a component or trigger/);
+    expect(result.errors[0].message).toMatch(/must be indented inside a component or section/);
   });
 
   it('reports duplicate names', () => {

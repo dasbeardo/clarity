@@ -54,8 +54,9 @@ class InstanceStore {
     };
 
     // Name registry to ensure uniqueness
-    // Maps name -> { scope, type, scopeKey }
-    this.nameRegistry = {};
+    // Maps name -> { scope, type, scopeKey }. A Map, so names such as
+    // "constructor" or "toString" are ordinary names
+    this.nameRegistry = new Map();
   }
 
   // ============================================================================
@@ -173,11 +174,10 @@ class InstanceStore {
    * Register a name in the global registry
    */
   _registerName(name, scope, type, scopeKey = null) {
-    if (this.nameRegistry[name]) {
-      console.warn(`Name "${name}" is already registered`);
+    if (this.nameRegistry.has(name)) {
       return false;
     }
-    this.nameRegistry[name] = { scope, type, scopeKey };
+    this.nameRegistry.set(name, { scope, type, scopeKey });
     return true;
   }
 
@@ -185,21 +185,21 @@ class InstanceStore {
    * Unregister a name from the global registry
    */
   _unregisterName(name) {
-    delete this.nameRegistry[name];
+    this.nameRegistry.delete(name);
   }
 
   /**
    * Check if a name is registered
    */
   isNameRegistered(name) {
-    return this.nameRegistry.hasOwnProperty(name);
+    return this.nameRegistry.has(name);
   }
 
   /**
    * Get registration info for a name
    */
   getNameInfo(name) {
-    return this.nameRegistry[name] || null;
+    return this.nameRegistry.get(name) || null;
   }
 
   /**
@@ -263,7 +263,7 @@ class InstanceStore {
    * @returns {object|null} Component instance or null
    */
   getComponent(name) {
-    const info = this.nameRegistry[name];
+    const info = this.nameRegistry.get(name);
     if (!info || info.type === 'variable') return null;
 
     const storageKey = this._getComponentStorageKey(info.type);
@@ -422,7 +422,7 @@ class InstanceStore {
    */
   addVariable(name, value, scope = ScopeType.GLOBAL, scopeKey = null, min = null, max = null, lineNumber = null) {
     // Check if variable already exists (during reparse)
-    const existingInfo = this.nameRegistry[name];
+    const existingInfo = this.nameRegistry.get(name);
     const isUpdate = existingInfo && existingInfo.type === 'variable' && existingInfo.scope === scope;
 
     // Register name (or update existing)
@@ -507,7 +507,7 @@ class InstanceStore {
    * @returns {any|null} Variable value or null
    */
   getVariable(name) {
-    const info = this.nameRegistry[name];
+    const info = this.nameRegistry.get(name);
     if (!info || info.type !== 'variable') return null;
 
     if (info.scope === ScopeType.GLOBAL) {
@@ -525,7 +525,7 @@ class InstanceStore {
    * @returns {object|null} { value, min, max } or null
    */
   getVariableMetadata(name) {
-    const info = this.nameRegistry[name];
+    const info = this.nameRegistry.get(name);
     if (!info || info.type !== 'variable') return null;
 
     let varData;
@@ -662,7 +662,7 @@ class InstanceStore {
    * @returns {boolean} Success
    */
   removeComponent(name) {
-    const info = this.nameRegistry[name];
+    const info = this.nameRegistry.get(name);
     if (!info || info.type === 'variable') return false;
 
     const storageKey = this._getComponentStorageKey(info.type);
@@ -686,7 +686,7 @@ class InstanceStore {
    * @returns {boolean} Success
    */
   removeVariable(name) {
-    const info = this.nameRegistry[name];
+    const info = this.nameRegistry.get(name);
     if (!info || info.type !== 'variable') return false;
 
     if (info.scope === ScopeType.GLOBAL) {
@@ -706,7 +706,7 @@ class InstanceStore {
     console.log('=== INSTANCE STORE ===');
     console.log('Components:', JSON.stringify(this.components, null, 2));
     console.log('Variables:', JSON.stringify(this.variables, null, 2));
-    console.log('Name Registry:', JSON.stringify(this.nameRegistry, null, 2));
+    console.log('Name Registry:', JSON.stringify(Object.fromEntries(this.nameRegistry), null, 2));
   }
 }
 

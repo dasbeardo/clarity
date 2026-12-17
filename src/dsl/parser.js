@@ -1,4 +1,4 @@
-import { AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils } from './schemas.js';
+import { AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, IDENTIFIER, identifierRule } from './schemas.js';
 import { instanceStore } from './instance-store.js';
 import { ExpressionEvaluator } from './expression.js';
 /**
@@ -7,10 +7,51 @@ import { ExpressionEvaluator } from './expression.js';
  * ============================================================================
  *
  * Parses the document text and builds the instance store.
- * Handles 4 element types: triggers, components, attributes, variables
- * Uses schemas for validation and type checking.
+ * Handles 4 element types: triggers (sections), components, attributes,
+ * variables. Uses schemas for validation and type checking.
+ *
+ * Pass 1 reads every line. Names (variables, components) may be used
+ * before they are declared, so every name a value refers to is resolved in
+ * pass 2, once the whole document is known; errors there still point at
+ * the line that holds the name.
  */
 
+// A plain number: 50, -3, 0.5, .25
+const NUMBER = /^-?(\d+\.?\d*|\.\d+)$/;
+
+/**
+ * Remove a trailing comment: whitespace, then # followed by whitespace or
+ * the end of the line. A # inside a value (a CSS colour such as #ff0000)
+ * is kept.
+ */
+function stripComment(line) {
+  const m = /\s#(\s|$)/.exec(line);
+  return m ? line.slice(0, m.index) : line;
+}
+
+function orList(items) {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
+}
+
+function article(word) {
+  return /^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`;
+}
+
+// Edit distance, for "did you mean" on misspelled words at the margin
+function distance(a, b) {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return row[b.length];
+}
 
 /**
  * Match a source-map node against a query descriptor. The query only needs
@@ -51,16 +92,19 @@ class ParseContext {
     this.scopeStack = [{ type: 'global', key: null, indent: -1 }];
 
     // Current component being defined (for attributes)
-    // { type, name, scope, scopeKey }
+    // { type, name, scope, scopeKey, indent }
     this.currentComponent = null;
 
-    // Current trigger being defined
+    // Current trigger (section) being defined
     // { type, key }
     this.currentTrigger = null;
 
     // Current attribute being defined (for modulation)
-    // { name, indent }
     this.currentAttribute = null;
+
+    // After a line that failed to open a block, the lines indented deeper
+    // than it are skipped (its error explains them)
+    this.skipIndent = null;
 
     // Line number for error reporting
     this.lineNumber = 0;
@@ -71,6 +115,17 @@ class ParseContext {
 
     // line number -> node descriptor (what the line defines/belongs to)
     this.sourceMap = new Map();
+
+    // Where things were declared, for duplicate and unused diagnostics
+    this.sectionLines = new Map();   // scopeKey -> line
+    this.componentLines = new Map(); // name -> line
+    this.variableLines = new Map();  // name -> line (global)
+    this.attributeLines = new Map(); // ownerId|attr -> line
+
+    // Names in values, resolved in pass 2
+    this.pending = [];
+    // Components some attribute refers to
+    this.usedNames = new Set();
   }
 
   getCurrentScope() {
@@ -87,12 +142,12 @@ class ParseContext {
     }
   }
 
-  addError(message) {
-    this.errors.push({ line: this.lineNumber, message });
+  addError(message, line = this.lineNumber) {
+    this.errors.push({ line, message });
   }
 
-  addWarning(message) {
-    this.warnings.push({ line: this.lineNumber, message });
+  addWarning(message, line = this.lineNumber) {
+    this.warnings.push({ line, message });
   }
 }
 
@@ -109,21 +164,19 @@ class Parser {
   /**
    * Main parse function
    * @param {string} text - Document text
-   * @returns {object} { success, errors, warnings }
+   * @returns {object} { success, errors, warnings, sourceMap }
    */
   parse(text) {
     // Reset store and context
     this.store.reset();
     this.context.reset();
 
-    // Split into lines
     const lines = text.split('\n');
 
-    // PASS 1: Parse all lines (components, triggers, variables, attributes)
-    // Attributes may have unresolved references at this point
+    // PASS 1: read every line (sections, components, variables, attributes)
     for (let i = 0; i < lines.length; i++) {
       this.context.lineNumber = i + 1;
-      const line = lines[i];
+      const line = stripComment(lines[i]);
 
       // Skip empty lines and comments
       if (line.trim() === '' || line.trim().startsWith('#')) {
@@ -133,9 +186,10 @@ class Parser {
       this.parseLine(line);
     }
 
-    // PASS 2: Resolve all attribute references now that all components are known
-    this._resolveAllReferences();
+    // PASS 2: resolve every name now that the whole document is known
+    this._resolvePending();
     this._checkPlayReferences();
+    this._checkUnusedComponents();
 
     // Source map: line <-> node lookups for editor features
     // (cursor->panel sync, UI->text write-back, diagnostics)
@@ -151,7 +205,11 @@ class Parser {
       },
     };
 
-    // Return results
+    // Pass 2 finds some problems after later lines: list them in line order
+    const byLine = (a, b) => (a.line ?? Infinity) - (b.line ?? Infinity);
+    this.context.errors.sort(byLine);
+    this.context.warnings.sort(byLine);
+
     return {
       success: this.context.errors.length === 0,
       errors: this.context.errors,
@@ -161,77 +219,108 @@ class Parser {
   }
 
   /**
-   * Parse a single line
+   * Parse a single line (its trailing comment already removed)
    * @param {string} line - Line text
    */
   parseLine(line) {
-    // Measure indentation
+    const ctx = this.context;
     const indent = this._getIndent(line);
     const content = line.trim();
+    const words = content.split(/\s+/);
+    const first = words[0];
 
-    // Pop scopes if needed
-    if (indent < this.context.getCurrentScope().indent) {
-      this.context.popScopesToIndent(indent);
-      this.context.currentComponent = null;
-      this.context.currentTrigger = null;
-      this.context.currentAttribute = null;
+    // The left margin holds only variables, sections and components; any
+    // margin line closes the block above it
+    if (indent === 0) {
+      ctx.popScopesToIndent(0);
+      ctx.currentComponent = null;
+      ctx.currentTrigger = null;
+      ctx.currentAttribute = null;
+      ctx.skipIndent = null;
+
+      if (first === 'variable') {
+        this._parseVariable(content);
+      } else if (this._isTriggerType(first)) {
+        this._parseTrigger(words, indent);
+      } else if (this._isComponentType(first)) {
+        this._parseComponent(words, indent);
+      } else {
+        this._marginError(first);
+        ctx.skipIndent = 0;
+      }
+      return;
     }
 
-    // Clear currentAttribute if indent is not deeper than attribute indent
-    if (this.context.currentAttribute && indent <= this.context.currentAttribute.indent) {
-      this.context.currentAttribute = null;
+    if (ctx.skipIndent !== null) {
+      if (indent > ctx.skipIndent) return;
+      ctx.skipIndent = null;
     }
 
-    // Leaving a component's attribute block (dedent to or above the
-    // component's own indent) ends that component
-    if (this.context.currentComponent &&
-        this.context.currentComponent.indent !== undefined &&
-        indent <= this.context.currentComponent.indent) {
-      this.context.currentComponent = null;
+    // Dedenting to (or above) an attribute ends its modulation block; to
+    // (or above) a component ends the component's attribute block
+    if (ctx.currentAttribute && indent <= ctx.currentAttribute.indent) {
+      ctx.currentAttribute = null;
+    }
+    if (ctx.currentComponent && indent <= ctx.currentComponent.indent) {
+      ctx.currentComponent = null;
     }
 
-    // Special case: if we're at indent 0 and parsing a component/variable/trigger,
-    // ensure we're back at global scope (not in a trigger scope)
-    if (indent === 0 && (this._isComponent(content) || this._isVariable(content) || this._isTrigger(content))) {
-      this.context.popScopesToIndent(0);
-      this.context.currentComponent = null;
-      this.context.currentTrigger = null;
-      this.context.currentAttribute = null;
+    if (first === 'variable') {
+      this._parseVariable(content);
+      return;
     }
 
-    // Determine line type and parse; record what node each line produced
-    if (this._isVariable(content)) {
-      this._parseVariable(content, indent);
-      const m = content.match(/^variable\s+([a-zA-Z_][\w]*)/);
-      this._recordSource(m ? { kind: 'variable', name: m[1] } : null);
-    } else if (this._isTrigger(content) && !(indent > 0 && this.context.currentComponent)) {
-      // (Sections never nest inside a component, so an indented `play x`
-      // under an oscillator is its play attribute, not a new section)
-      this._parseTrigger(content, indent);
-      const t = this.context.currentTrigger;
-      this._recordSource(t ? { kind: 'trigger', type: t.type, scopeKey: t.key } : null);
-    } else if (this._isModulation(content)) {
-      // Modulation line - must be nested under an attribute
+    if (first === 'modulation') {
       this._parseModulation(content, indent);
-      this._recordSource(this._ownerNode('modulation', content));
-    } else if (indent > 0 && !this.context.currentComponent && this._isComponent(content)) {
-      // Component declared inside a trigger scope (e.g. a per-note filter)
-      this._parseComponent(content, indent);
-      const sc = this.context.currentComponent;
-      this._recordSource(sc ? { kind: 'component', type: sc.type, name: sc.name, scopeKey: sc.scopeKey } : null);
-    } else if (indent > 0 && (this.context.currentComponent || this.context.currentTrigger)) {
-      // Indented line inside a component or trigger scope - must be an attribute
-      this._parseAttribute(content, indent);
-      this._recordSource(this._ownerNode('attribute', content));
-    } else if (this._isComponent(content)) {
-      this._parseComponent(content, indent);
-      const c = this.context.currentComponent;
-      this._recordSource(c ? { kind: 'component', type: c.type, name: c.name, scopeKey: c.scopeKey } : null);
-    } else {
-      // Must be an attribute
-      this._parseAttribute(content, indent);
-      this._recordSource(this._ownerNode('attribute', content));
+      return;
     }
+
+    if (ctx.currentComponent) {
+      // Inside a component everything is one of its attributes (so an
+      // oscillator's `play sparkle` is its play attribute, not a section)
+      this._parseAttribute(words, indent);
+      return;
+    }
+
+    const trigger = ctx.currentTrigger;
+    if (trigger) {
+      if (this.schemas.SchemaUtils.getTriggerAttributeSchema(trigger.type, first)) {
+        // A word that is one of the section's own attributes is an
+        // attribute (master's `compressor squash`), even if it also names
+        // a component type
+        this._parseAttribute(words, indent);
+      } else if (this._isComponentType(first)) {
+        this._parseComponent(words, indent);
+      } else if (this._isTriggerType(first)) {
+        ctx.addError(`Sections start at the left margin: "${content}" can't go inside ${this._sectionLabel(trigger)}`);
+        ctx.skipIndent = indent;
+      } else {
+        this._parseAttribute(words, indent);
+      }
+      return;
+    }
+
+    ctx.addError(`"${first}" is indented but isn't inside a component or section`);
+  }
+
+  /**
+   * A margin line that is not a variable, section or component
+   */
+  _marginError(word) {
+    const utils = this.schemas.SchemaUtils;
+    const isAttribute = word === 'modulation' ||
+      utils.getAllComponentTypes().some(t => utils.getAttributeSchema(t, word)) ||
+      utils.getAllTriggerTypes().some(t => utils.getTriggerAttributeSchema(t, word));
+    if (isAttribute) {
+      this.context.addError(`Attribute "${word}" must be indented inside a component or section`);
+      return;
+    }
+    const known = [...utils.getAllComponentTypes(), ...utils.getAllTriggerTypes(), 'variable'];
+    const close = known
+      .map(k => [k, distance(word.toLowerCase(), k)])
+      .filter(([k, d]) => d <= Math.max(1, Math.floor(k.length / 4)))
+      .sort((a, b) => a[1] - b[1])[0];
+    this.context.addError(`Unknown component or section "${word}"${close ? `: did you mean "${close[0]}"?` : ''}`);
   }
 
   /**
@@ -247,8 +336,7 @@ class Parser {
    * Node descriptor for an attribute/modulation line, tagged with the
    * component or trigger that owns it
    */
-  _ownerNode(kind, content) {
-    const attribute = content.split(' ')[0];
+  _ownerNode(kind, attribute) {
     const c = this.context.currentComponent;
     if (c) {
       return { kind, attribute, owner: { kind: 'component', type: c.type, name: c.name } };
@@ -273,166 +361,206 @@ class Parser {
     return indent;
   }
 
-  /**
-   * Check if line is a variable declaration
-   */
-  _isVariable(content) {
-    return content.startsWith('variable ') && content.includes('=');
+  _isTriggerType(word) {
+    return this.schemas.SchemaUtils.getAllTriggerTypes().includes(word);
   }
 
-  /**
-   * Check if line is a trigger
-   */
-  _isTrigger(content) {
-    const triggerTypes = this.schemas.SchemaUtils.getAllTriggerTypes();
-    for (const type of triggerTypes) {
-      if (content === type || content.startsWith(type + ' ')) {
-        return true;
-      }
-    }
-    return false;
+  _isComponentType(word) {
+    return this.schemas.SchemaUtils.getAllComponentTypes().includes(word);
   }
 
-  /**
-   * Check if line is a component declaration
-   */
-  _isComponent(content) {
-    const componentTypes = this.schemas.SchemaUtils.getAllComponentTypes();
-    const firstWord = content.split(' ')[0];
-    return componentTypes.includes(firstWord);
-  }
-
-  /**
-   * Check if line is a modulation declaration
-   */
-  _isModulation(content) {
-    return content.startsWith('modulation ');
+  _sectionLabel(trigger) {
+    const i = trigger.key.indexOf('_');
+    return i === -1 ? trigger.key : `${trigger.type} ${trigger.key.slice(i + 1)}`;
   }
 
   /**
    * Parse variable declaration
    * Format: variable [name] = [value] or variable [name] = [value] [min, max]
    */
-  _parseVariable(content, indent) {
-    const match = content.match(/^variable\s+(\w+)\s*=\s*(.+)$/);
+  _parseVariable(content) {
+    const ctx = this.context;
+    const match = content.match(/^variable\s+([^\s=]+)\s*=\s*(.*)$/);
     if (!match) {
-      this.context.addError(`Invalid variable syntax: ${content}`);
+      ctx.addError(`Write a variable as "variable name = value": ${content}`);
       return;
     }
 
     const [, name, rest] = match;
+    const badName = identifierRule(name);
+    if (badName) {
+      ctx.addError(`Invalid variable name "${name}": ${badName}`);
+      return;
+    }
 
-    // Check for range syntax: [min, max]
-    const rangeMatch = rest.match(/^(.+?)\s*\[([^\]]+)\]$/);
-    let value, min = null, max = null;
+    // Range syntax: value [min, max]
+    const rangeMatch = rest.match(/^(.+?)\s*\[([^\]]*)\]$/);
+    let valueStr = rest.trim();
+    let min = null, max = null;
 
     if (rangeMatch) {
-      // Parse value and range
-      value = this._parseValue(rangeMatch[1].trim());
+      valueStr = rangeMatch[1].trim();
       const rangeStr = rangeMatch[2].trim();
       const rangeParts = rangeStr.split(',').map(s => s.trim());
 
-      if (rangeParts.length === 2) {
+      if (rangeParts.length === 2 && NUMBER.test(rangeParts[0]) && NUMBER.test(rangeParts[1])) {
         min = parseFloat(rangeParts[0]);
         max = parseFloat(rangeParts[1]);
-
-        if (isNaN(min) || isNaN(max)) {
-          this.context.addWarning(`Invalid range for variable "${name}": [${rangeStr}]`);
-          min = null;
-          max = null;
-        }
       } else {
-        this.context.addWarning(`Invalid range syntax for variable "${name}": expected [min, max]`);
+        ctx.addWarning(`Invalid range for variable "${name}": expected [min, max], got [${rangeStr}]`);
       }
-    } else {
-      // No range specified
-      value = this._parseValue(rest.trim());
     }
 
-    // Determine scope
-    const currentScope = this.context.getCurrentScope();
+    const value = this._constantNumber(valueStr);
+    if (value === null) {
+      ctx.addError(`Variable "${name}" needs a number${valueStr ? `, not "${valueStr}"` : ''}`);
+      return;
+    }
+
+    const currentScope = ctx.getCurrentScope();
     const isGlobal = currentScope.type === 'global';
+    const info = this.store.getNameInfo(name);
 
-    // Check if this is a variable override in a trigger scope
-    if (!isGlobal && this.store.isNameRegistered(name)) {
-      // This is an override (note: overrides don't support range syntax)
-      this.store.setVariableOverride(name, value, currentScope.key);
-    } else {
-      // New variable
-      const success = this.store.addVariable(
-        name,
-        value,
-        isGlobal ? 'global' : 'trigger',
-        isGlobal ? null : currentScope.key,
-        min,
-        max,
-        this.context.lineNumber
-      );
-
-      if (!success) {
-        this.context.addError(`Variable name "${name}" is already in use`);
+    if (!isGlobal && info && info.type === 'variable') {
+      // An override of a variable inside a section
+      const schema = this.schemas.SchemaUtils.getTriggerSchema(currentScope.type);
+      if (schema && schema.canOverrideVariables === false) {
+        ctx.addError(`A ${currentScope.type} section can't set variables`);
+        return;
       }
+      this.store.setVariableOverride(name, value, currentScope.key);
+      this._recordSource({ kind: 'variable', name });
+      return;
     }
+
+    if (isGlobal && info && info.type === 'variable' && ctx.variableLines.has(name)) {
+      ctx.addWarning(`Variable "${name}" is already declared on line ${ctx.variableLines.get(name)}; this value replaces it`);
+    }
+
+    const success = this.store.addVariable(
+      name,
+      value,
+      isGlobal ? 'global' : 'trigger',
+      isGlobal ? null : currentScope.key,
+      min,
+      max,
+      ctx.lineNumber
+    );
+
+    if (!success) {
+      ctx.addError(`Name "${name}" is already in use`);
+      return;
+    }
+    if (isGlobal) ctx.variableLines.set(name, ctx.lineNumber);
+    this._recordSource({ kind: 'variable', name });
   }
 
   /**
-   * Parse trigger
-   * Format: master | note [name] | key [char]
+   * A number, or an expression of numbers only (1/16); null otherwise
    */
-  _parseTrigger(content, indent) {
-    const parts = content.split(' ');
-    const triggerType = parts[0];
-    const triggerName = parts.slice(1).join(' ').trim();
+  _constantNumber(text) {
+    if (NUMBER.test(text)) return parseFloat(text);
+    const check = ExpressionEvaluator.check(text);
+    if (!check.ok || check.variables.length) return null;
+    return ExpressionEvaluator.evaluate(text, () => null);
+  }
 
-    // Validate trigger type
+  /**
+   * Parse a section header at the left margin
+   * Format: master | note [name] | key [char] | play [name] ...
+   */
+  _parseTrigger(words, indent) {
+    const ctx = this.context;
+    const triggerType = words[0];
+    const triggerName = words.slice(1).join(' ');
+
     const schema = this.schemas.SchemaUtils.getTriggerSchema(triggerType);
     if (!schema) {
-      this.context.addError(`Unknown trigger type: ${triggerType}`);
+      ctx.addError(`Unknown section type: ${triggerType}`);
+      ctx.skipIndent = indent;
       return;
     }
 
-    // Check if trigger requires a name
     if (schema.requiresName && !triggerName) {
-      this.context.addError(`Trigger "${triggerType}" requires a name`);
+      ctx.addError(`Section "${triggerType}" needs a name`);
+      ctx.skipIndent = indent;
       return;
     }
 
-    // Create scope key (generic: works for any named trigger type)
+    if (schema.allowsName === false && triggerName) {
+      ctx.addError(`"${triggerType}" takes no name: write "${triggerType}" on its own`);
+      ctx.skipIndent = indent;
+      return;
+    }
+
+    if (triggerName && schema.validateName) {
+      const why = schema.validateName(triggerName);
+      if (why) {
+        ctx.addError(`"${triggerType} ${triggerName}" can never play: expected ${why}`);
+        ctx.skipIndent = indent;
+        return;
+      }
+    }
+
     // Unnamed sections (master, play, bass) are their own scope
     const scopeKey = triggerName ? `${triggerType}_${triggerName}` : triggerType;
 
-    // Push scope
-    this.context.pushScope(triggerType, scopeKey, indent);
-    this.context.currentTrigger = { type: triggerType, key: scopeKey };
-    this.context.currentComponent = null;
+    if (ctx.sectionLines.has(scopeKey)) {
+      ctx.addWarning(`"${triggerName ? `${triggerType} ${triggerName}` : triggerType}" is already defined on line ${ctx.sectionLines.get(scopeKey)}; these lines add to it`);
+    } else {
+      ctx.sectionLines.set(scopeKey, ctx.lineNumber);
+    }
+
+    ctx.pushScope(triggerType, scopeKey, indent);
+    ctx.currentTrigger = { type: triggerType, key: scopeKey };
+    ctx.currentComponent = null;
+    this._recordSource({ kind: 'trigger', type: triggerType, scopeKey });
   }
 
   /**
    * Parse component declaration
    * Format: [type] [name]
    */
-  _parseComponent(content, indent) {
-    const parts = content.split(' ');
-    const componentType = parts[0];
-    const componentName = parts.slice(1).join(' ').trim();
+  _parseComponent(words, indent) {
+    const ctx = this.context;
+    const componentType = words[0];
+    const componentName = words.slice(1).join(' ');
 
-    if (!componentName) {
-      this.context.addError(`Component "${componentType}" requires a name`);
-      return;
-    }
-
-    // Validate component type
     const schema = this.schemas.SchemaUtils.getComponentSchema(componentType);
     if (!schema) {
-      this.context.addError(`Unknown component type: ${componentType}`);
+      ctx.addError(`Unknown component type: ${componentType}`);
+      ctx.skipIndent = indent;
       return;
     }
 
-    // Determine scope
-    const currentScope = this.context.getCurrentScope();
+    if (!componentName) {
+      ctx.addError(`Component "${componentType}" requires a name`);
+      ctx.skipIndent = indent;
+      return;
+    }
+
+    const badName = identifierRule(componentName);
+    if (badName) {
+      ctx.addError(`Invalid component name "${componentName}": ${badName}`);
+      ctx.skipIndent = indent;
+      return;
+    }
+
+    const currentScope = ctx.getCurrentScope();
     const isGlobal = currentScope.type === 'global';
 
-    // Add component to store
+    if (!isGlobal) {
+      const triggerSchema = this.schemas.SchemaUtils.getTriggerSchema(currentScope.type);
+      if (triggerSchema && !triggerSchema.canContainComponents) {
+        const hint = currentScope.type === 'bass'
+          ? 'the bass part is played by oscillators with "plays bass"'
+          : `declare "${componentType} ${componentName}" at the left margin`;
+        ctx.addError(`A ${currentScope.type} section can't contain components: ${hint}`);
+        ctx.skipIndent = indent;
+        return;
+      }
+    }
+
     const success = this.store.addComponent(
       componentType,
       componentName,
@@ -442,273 +570,372 @@ class Parser {
     );
 
     if (!success) {
-      this.context.addError(`Component name "${componentName}" is already in use`);
+      ctx.addError(`Component name "${componentName}" is already in use`);
+      ctx.skipIndent = indent;
       return;
     }
+    ctx.componentLines.set(componentName, ctx.lineNumber);
 
     // Set as current component for attribute parsing (indent tracked so a
     // dedent back to this level ends the component's attribute block)
-    this.context.currentComponent = {
+    ctx.currentComponent = {
       type: componentType,
       name: componentName,
       scope: isGlobal ? 'global' : 'trigger',
       scopeKey: currentScope.key,
       indent
     };
+    this._recordSource({ kind: 'component', type: componentType, name: componentName, scopeKey: currentScope.key });
+  }
+
+  /**
+   * The component or section the current attribute line belongs to
+   */
+  _currentOwner() {
+    const c = this.context.currentComponent;
+    if (c) {
+      return { kind: 'component', type: c.type, name: c.name, scopeKey: c.scope === 'global' ? null : c.scopeKey, id: `c:${c.name}` };
+    }
+    const t = this.context.currentTrigger;
+    if (t) {
+      return { kind: 'trigger', type: t.type, key: t.key, scopeKey: t.key, id: `t:${t.key}` };
+    }
+    return null;
+  }
+
+  _ownerLabel(owner) {
+    return owner.kind === 'component' ? `${owner.type} "${owner.name}"` : this._sectionLabel(owner);
+  }
+
+  _setValue(owner, attributeName, value) {
+    if (owner.kind === 'component') {
+      this.store.updateComponentAttribute(owner.name, attributeName, value);
+    } else {
+      this.store.setTriggerAttribute(owner.key, attributeName, value);
+    }
+  }
+
+  _setModulation(owner, attributeName, ref) {
+    if (owner.kind === 'component') {
+      this.store.updateComponentAttributeModulation(owner.name, attributeName, ref);
+    } else {
+      this.store.setTriggerAttributeModulation(owner.key, attributeName, ref);
+    }
   }
 
   /**
    * Parse attribute
-   * Format: [name] [value|reference]
+   * Format: [name] [value|reference|expression]
    */
-  _parseAttribute(content, indent) {
-    const parts = content.split(' ');
-    const attributeName = parts[0];
-    const valueStr = parts.slice(1).join(' ').trim();
+  _parseAttribute(words, indent) {
+    const ctx = this.context;
+    const attributeName = words[0];
+    const valueStr = words.slice(1).join(' ');
+    const owner = this._currentOwner();
+
+    if (!owner) {
+      ctx.addError(`Attribute "${attributeName}" must be indented inside a component or section`);
+      return;
+    }
+
+    let attrSchema;
+    if (owner.kind === 'component') {
+      attrSchema = this.schemas.SchemaUtils.getAttributeSchema(owner.type, attributeName);
+    } else {
+      const triggerSchema = this.schemas.SchemaUtils.getTriggerSchema(owner.type);
+      if (!triggerSchema || !triggerSchema.canHaveAttributes) {
+        ctx.addError(`Section "${owner.type}" cannot have attributes`);
+        return;
+      }
+      attrSchema = this.schemas.SchemaUtils.getTriggerAttributeSchema(owner.type, attributeName);
+    }
+
+    this._recordSource(this._ownerNode('attribute', attributeName));
 
     if (!valueStr) {
-      this.context.addError(`Attribute "${attributeName}" requires a value`);
+      ctx.addError(`Attribute "${attributeName}" requires a value`);
       return;
     }
 
-    // Determine context - are we in a component or trigger?
-    if (this.context.currentComponent) {
-      // Component attribute
-      this._parseComponentAttribute(attributeName, valueStr, indent);
-    } else if (this.context.currentTrigger) {
-      // Trigger attribute
-      this._parseTriggerAttribute(attributeName, valueStr, indent);
-    } else {
-      this.context.addError(`Attribute "${attributeName}" must be inside a component or trigger`);
+    const attrKey = `${owner.id}|${attributeName}`;
+    if (ctx.attributeLines.has(attrKey)) {
+      ctx.addWarning(`"${attributeName}" is already set on line ${ctx.attributeLines.get(attrKey)}; this line replaces it`);
     }
-  }
+    ctx.attributeLines.set(attrKey, ctx.lineNumber);
 
-  /**
-   * Parse component attribute
-   */
-  _parseComponentAttribute(attributeName, valueStr, indent) {
-    const { type, name } = this.context.currentComponent;
-
-    // Get attribute schema
-    const attrSchema = this.schemas.SchemaUtils.getAttributeSchema(type, attributeName);
     if (!attrSchema) {
-      this.context.addWarning(`Unknown attribute "${attributeName}" for component type "${type}"`);
+      this._warnUnknownAttribute(owner, attributeName);
       // Still set it - allows for forward compatibility
-    }
-
-    // Resolve value (could be literal, variable ref, or component ref)
-    const value = this._resolveAttributeValue(valueStr, type, attributeName, attrSchema);
-
-    // BACKWARDS COMPATIBILITY: Check if value is a component_ref and attribute accepts modulation
-    // Old syntax: "pitch vibrato" -> New syntax: "pitch 0" + nested "modulation vibrato"
-    if (value && typeof value === 'object' && value.type === 'component_ref' &&
-        attrSchema && attrSchema.acceptsModulation && !attrSchema.acceptsComponents) {
-
-      this.context.addWarning(
-        `Deprecated syntax: "${attributeName} ${valueStr}". ` +
-        `Use "${attributeName} ${attrSchema.default}" with nested "modulation ${valueStr}" instead.`
-      );
-
-      // Set attribute to default value
-      this.store.updateComponentAttribute(name, attributeName, attrSchema.default);
-
-      // Set modulation
-      this.store.updateComponentAttributeModulation(name, attributeName, value);
-
-      console.log(`✓ Auto-converted old syntax: ${attributeName} ${valueStr} -> ${attributeName} ${attrSchema.default} + modulation ${valueStr}`);
-    } else {
-      // Normal case - just update the attribute
-      this.store.updateComponentAttribute(name, attributeName, value);
-    }
-
-    // Set as current attribute for potential modulation
-    this.context.currentAttribute = { name: attributeName, indent, isComponent: true };
-  }
-
-  /**
-   * Parse trigger attribute (for triggers like master that can have attributes)
-   */
-  _parseTriggerAttribute(attributeName, valueStr, indent) {
-    const { type, key } = this.context.currentTrigger;
-
-    // Get trigger schema
-    const triggerSchema = this.schemas.SchemaUtils.getTriggerSchema(type);
-    if (!triggerSchema || !triggerSchema.canHaveAttributes) {
-      this.context.addError(`Trigger "${type}" cannot have attributes`);
+      const value = ExpressionEvaluator.isExpression(valueStr)
+        ? { type: 'expression', value: valueStr }
+        : (NUMBER.test(valueStr) ? parseFloat(valueStr) : valueStr);
+      this._setValue(owner, attributeName, value);
+      ctx.currentAttribute = { name: attributeName, indent, owner, schema: null };
       return;
     }
 
-    // Get attribute schema
-    const attrSchema = this.schemas.SchemaUtils.getTriggerAttributeSchema(type, attributeName);
-    if (!attrSchema) {
-      this.context.addWarning(`Unknown attribute "${attributeName}" for trigger "${type}"`);
-    }
-
-    // Resolve value
-    const value = this._resolveAttributeValue(valueStr, type, attributeName, attrSchema);
-
-    // BACKWARDS COMPATIBILITY: Check if value is a component_ref and attribute accepts modulation
-    // Old syntax: "volume tremolo" -> New syntax: "volume 80" + nested "modulation tremolo"
-    if (value && typeof value === 'object' && value.type === 'component_ref' &&
-        attrSchema && attrSchema.acceptsModulation && !attrSchema.acceptsComponents) {
-
-      this.context.addWarning(
-        `Deprecated syntax: "${attributeName} ${valueStr}". ` +
-        `Use "${attributeName} ${attrSchema.default}" with nested "modulation ${valueStr}" instead.`
-      );
-
-      // Set attribute to default value
-      this.store.setTriggerAttribute(key, attributeName, attrSchema.default);
-
-      // Set modulation
-      this.store.setTriggerAttributeModulation(key, attributeName, value);
-
-      console.log(`✓ Auto-converted old syntax: ${attributeName} ${valueStr} -> ${attributeName} ${attrSchema.default} + modulation ${valueStr}`);
-    } else {
-      // Normal case - set trigger attribute
-      this.store.setTriggerAttribute(key, attributeName, value);
+    const value = this._readValue(valueStr, attrSchema, attributeName, owner);
+    if (value !== undefined) {
+      this._setValue(owner, attributeName, value);
     }
 
     // Set as current attribute for potential modulation
-    this.context.currentAttribute = { name: attributeName, indent, isComponent: false, triggerKey: key };
+    ctx.currentAttribute = { name: attributeName, indent, owner, schema: attrSchema, modulationLine: null };
+  }
+
+  _warnUnknownAttribute(owner, attributeName) {
+    const utils = this.schemas.SchemaUtils;
+    const schema = owner.kind === 'component' ? utils.getComponentSchema(owner.type) : utils.getTriggerSchema(owner.type);
+    const valid = Object.keys(schema?.attributes || {});
+    let message = `Unknown attribute "${attributeName}" for ${owner.kind === 'component' ? `component type "${owner.type}"` : `section "${owner.type}"`}`;
+    if (schema?.attributeHint) message += `: ${schema.attributeHint}`;
+    else if (valid.length) message += ` (it takes ${valid.join(', ')})`;
+    this.context.addWarning(message);
+  }
+
+  /**
+   * Read an attribute's value against its schema. Returns the value to
+   * store, or undefined when the value is wrong (the error says why and
+   * the attribute keeps its default). Names are queued for pass 2.
+   */
+  _readValue(valueStr, attrSchema, attributeName, owner) {
+    const ctx = this.context;
+    const T = this.schemas.AttributeType;
+    const pending = { line: ctx.lineNumber, owner, attributeName, schema: attrSchema, text: valueStr };
+
+    if (attrSchema.type === T.ENUM) {
+      if (attrSchema.values.includes(valueStr)) return valueStr;
+      if (attrSchema.allowCustom) {
+        const why = attrSchema.validate ? attrSchema.validate(valueStr) : null;
+        if (why) {
+          ctx.addError(`Invalid ${attributeName} "${valueStr}": expected ${why}`);
+          return undefined;
+        }
+        return valueStr;
+      }
+      ctx.addError(`Invalid enum value "${valueStr}" for attribute "${attributeName}". Valid values: ${attrSchema.values.join(', ')}`);
+      return undefined;
+    }
+
+    if (attrSchema.type === T.COMPONENT_REF || attrSchema.type === T.VARIABLE_REF) {
+      const wants = attrSchema.type === T.VARIABLE_REF
+        ? 'a variable'
+        : orList((attrSchema.acceptsComponents || []).map(article));
+      if (!IDENTIFIER.test(valueStr)) {
+        ctx.addError(`"${attributeName}" takes the name of ${wants}, not "${valueStr}"`);
+        return undefined;
+      }
+      ctx.pending.push({ ...pending, kind: attrSchema.type === T.VARIABLE_REF ? 'variable' : 'component', name: valueStr });
+      return valueStr; // replaced by a reference in pass 2
+    }
+
+    // Numeric attribute
+    if (NUMBER.test(valueStr)) {
+      return this._clamp(parseFloat(valueStr), attrSchema, attributeName, valueStr);
+    }
+
+    const canReference = !!attrSchema.canReference?.includes(T.VARIABLE_REF);
+
+    if (IDENTIFIER.test(valueStr)) {
+      ctx.pending.push({ ...pending, kind: 'name', name: valueStr, canReference });
+      return valueStr; // replaced by a reference in pass 2
+    }
+
+    const check = ExpressionEvaluator.check(valueStr);
+    if (!check.ok) {
+      let hint = '';
+      if (/^-?\d*\.?\d+\s*[a-z%]+$/i.test(valueStr)) hint = ': write the number alone, without a unit';
+      else if (/^-?[\d.]+(\s+-?[\d.]+)+$/.test(valueStr)) hint = ': one number per line';
+      ctx.addError(`"${valueStr}" is not a number${hint}`);
+      return undefined;
+    }
+
+    if (check.variables.length === 0) {
+      // Numbers only (1/16): out of range, the clamped number replaces it
+      const n = ExpressionEvaluator.evaluate(valueStr, () => null);
+      if (n === null) {
+        ctx.addError(`"${valueStr}" is not a number`);
+        return undefined;
+      }
+      const clamped = this._clamp(n, attrSchema, attributeName, valueStr);
+      return clamped === n ? { type: 'expression', value: valueStr } : clamped;
+    }
+
+    if (!canReference) {
+      ctx.addError(`"${attributeName}" takes a number and can't use variables`);
+      return undefined;
+    }
+    ctx.pending.push({ ...pending, kind: 'expression', variables: check.variables });
+    return { type: 'expression', value: valueStr };
+  }
+
+  /**
+   * Out-of-range numbers are clamped, with a warning on the line
+   */
+  _clamp(n, schema, attributeName, text) {
+    const { min, max } = schema;
+    if (typeof min === 'number' && n < min) {
+      this.context.addWarning(`${attributeName} ${text} is below the range ${min} to ${max}; playing ${min}`);
+      return min;
+    }
+    if (typeof max === 'number' && n > max) {
+      this.context.addWarning(`${attributeName} ${text} is above the range ${min} to ${max}; playing ${max}`);
+      return max;
+    }
+    return n;
+  }
+
+  /**
+   * Warn when a value computed from variables falls outside the range
+   * (its variables can still move, so it is not rewritten)
+   */
+  _warnRange(n, schema, attributeName, text, line) {
+    const { min, max } = schema;
+    if (typeof n !== 'number' || !Number.isFinite(n)) return;
+    if ((typeof min === 'number' && n < min) || (typeof max === 'number' && n > max)) {
+      this.context.addWarning(`${attributeName} ${text} is ${n}, outside the range ${min} to ${max}`, line);
+    }
   }
 
   /**
    * Parse modulation line
-   * Format: modulation [lfoname|envelopename]
+   * Format: modulation [lfoname|envelopename|noisename] [* amount]
    */
   _parseModulation(content, indent) {
-    // Extract modulator name and optional scaling amount:
-    //   modulation vibrato
-    //   modulation vibrato * 0.5
-    const rest = content.replace(/^modulation\s+/, '').trim();
+    const ctx = this.context;
+    const rest = content.replace(/^modulation\s*/, '').trim();
     if (!rest) {
-      this.context.addError('Modulation requires a modulator name (e.g., "modulation vibrato")');
+      ctx.addError('Modulation requires a modulator name (e.g., "modulation vibrato")');
       return;
     }
 
     const match = rest.match(/^([a-zA-Z_][\w]*)(?:\s*\*\s*(-?\d+\.?\d*))?$/);
     if (!match) {
-      this.context.addError(`Invalid modulation syntax: "${rest}" (expected "name" or "name * amount")`);
+      ctx.addError(`Invalid modulation syntax: "${rest}" (expected "name" or "name * amount")`);
       return;
     }
 
-    const modulatorName = match[1];
-    const amount = match[2] !== undefined ? parseFloat(match[2]) : 1;
-
-    // Check if we have a current attribute
-    if (!this.context.currentAttribute) {
-      this.context.addError('Modulation must be nested under an attribute');
+    const attr = ctx.currentAttribute;
+    if (!attr) {
+      ctx.addError('Modulation must be nested under an attribute');
       return;
     }
 
-    // Create modulation reference (validation will happen in Pass 2)
+    this._recordSource(this._ownerNode('modulation', 'modulation'));
+
+    if (!attr.schema || !attr.schema.acceptsModulation) {
+      ctx.addError(`"${attr.name}" can't be modulated`);
+      return;
+    }
+
+    if (attr.modulationLine) {
+      ctx.addWarning(`"${attr.name}" already has a modulation on line ${attr.modulationLine}; only one is used, and this one replaces it`);
+    }
+    attr.modulationLine = ctx.lineNumber;
+
     const modulationRef = {
       type: 'component_ref',
-      value: modulatorName,
-      componentType: null,  // Will be resolved in Pass 2
-      amount
+      value: match[1],
+      componentType: null,  // resolved in pass 2
+      amount: match[2] !== undefined ? parseFloat(match[2]) : 1
     };
-
-    // Update the attribute's modulation
-    const attrName = this.context.currentAttribute.name;
-    if (this.context.currentAttribute.isComponent && this.context.currentComponent) {
-      this.store.updateComponentAttributeModulation(
-        this.context.currentComponent.name,
-        attrName,
-        modulationRef
-      );
-    } else if (!this.context.currentAttribute.isComponent && this.context.currentTrigger) {
-      this.store.setTriggerAttributeModulation(
-        this.context.currentAttribute.triggerKey,
-        attrName,
-        modulationRef
-      );
-    }
-
-    // console.log(`✓ Modulation added: ${attrName} <- ${modulatorName} (will be validated in Pass 2)`);
+    this._setModulation(attr.owner, attr.name, modulationRef);
+    ctx.pending.push({
+      kind: 'modulation', line: ctx.lineNumber, owner: attr.owner, attributeName: attr.name,
+      schema: attr.schema, name: match[1], ref: modulationRef,
+    });
   }
 
   /**
-   * Resolve attribute value (literal, variable ref, component ref, or expression)
+   * PASS 2: resolve every name a value or modulation refers to
    */
-  _resolveAttributeValue(valueStr, ownerType, attributeName, attrSchema) {
-    if (!attrSchema) {
-      // No schema - check for expression, otherwise parse as literal
-      if (ExpressionEvaluator.isExpression(valueStr)) {
-        return { type: 'expression', value: valueStr };
-      }
-      return this._parseValue(valueStr);
-    }
-
-    // Check if it's a component reference
-    if (attrSchema.type === this.schemas.AttributeType.COMPONENT_REF || attrSchema.acceptsModulation) {
-      const componentInfo = this.store.getNameInfo(valueStr);
-      // console.log(`Checking component ref for "${attributeName}" = "${valueStr}":`, componentInfo);
-      if (componentInfo && componentInfo.type !== 'variable') {
-        // It's a component reference - validate type
-        if (attrSchema.acceptsComponents) {
-          if (!attrSchema.acceptsComponents.includes(componentInfo.type)) {
-            this.context.addError(`Attribute "${attributeName}" cannot accept component type "${componentInfo.type}"`);
-            return null;
+  _resolvePending() {
+    const ctx = this.context;
+    for (const p of ctx.pending) {
+      const info = this.store.getNameInfo(p.name || '') || null;
+      const err = (message) => ctx.addError(message, p.line);
+      switch (p.kind) {
+        case 'component': {
+          const accepts = p.schema.acceptsComponents || [];
+          const wants = orList(accepts.map(article));
+          if (!info) {
+            err(`Nothing is named "${p.name}": "${p.attributeName}" needs ${wants}`);
+            this._setValue(p.owner, p.attributeName, undefined);
+          } else if (!accepts.includes(info.type)) {
+            err(`"${p.name}" is ${article(info.type)}; "${p.attributeName}" needs ${wants}`);
+            this._setValue(p.owner, p.attributeName, undefined);
+          } else {
+            this._setValue(p.owner, p.attributeName, { type: 'component_ref', value: p.name, componentType: info.type });
+            ctx.usedNames.add(p.name);
           }
-        } else if (attrSchema.acceptsModulation) {
-          if (!attrSchema.acceptsModulation.includes(componentInfo.type)) {
-            this.context.addError(`Attribute "${attributeName}" cannot accept modulation from "${componentInfo.type}"`);
-            return null;
-          }
+          break;
         }
-        console.log(`✓ Component ref accepted: ${attributeName} -> ${valueStr}`);
-        return { type: 'component_ref', value: valueStr, componentType: componentInfo.type };
+        case 'variable': {
+          if (info && info.type === 'variable') {
+            this._setValue(p.owner, p.attributeName, { type: 'variable_ref', value: p.name });
+          } else {
+            err(info
+              ? `"${p.name}" is ${article(info.type)}; "${p.attributeName}" needs a variable`
+              : `No variable is named "${p.name}"`);
+            this._setValue(p.owner, p.attributeName, undefined);
+          }
+          break;
+        }
+        case 'name': {
+          const acceptsMod = p.schema.acceptsModulation || [];
+          if (info && info.type === 'variable') {
+            if (p.canReference) {
+              this._setValue(p.owner, p.attributeName, { type: 'variable_ref', value: p.name });
+              this._warnRange(this.store.resolveVariable(p.name, p.owner.scopeKey), p.schema, p.attributeName, p.text, p.line);
+            } else {
+              err(`"${p.attributeName}" takes a number and can't use the variable "${p.name}"`);
+              this._setValue(p.owner, p.attributeName, undefined);
+            }
+          } else if (info && acceptsMod.includes(info.type)) {
+            // BACKWARDS COMPATIBILITY: "pitch vibrato" is "pitch 0" with a
+            // nested "modulation vibrato"
+            ctx.addWarning(
+              `Deprecated syntax: "${p.attributeName} ${p.name}". ` +
+              `Use "${p.attributeName} ${p.schema.default}" with nested "modulation ${p.name}" instead.`,
+              p.line
+            );
+            this._setValue(p.owner, p.attributeName, p.schema.default);
+            this._setModulation(p.owner, p.attributeName, { type: 'component_ref', value: p.name, componentType: info.type, amount: 1 });
+          } else if (info) {
+            err(`"${p.name}" is ${article(info.type)}, not a number${p.canReference ? ' or a variable' : ''}`);
+            this._setValue(p.owner, p.attributeName, undefined);
+          } else {
+            err(`Unknown name "${p.name}": "${p.attributeName}" needs a number${p.canReference ? ' or a variable' : ''}`);
+            this._setValue(p.owner, p.attributeName, undefined);
+          }
+          break;
+        }
+        case 'expression': {
+          const unknown = p.variables.filter(v => this.store.getNameInfo(v)?.type !== 'variable');
+          if (unknown.length) {
+            err(`Unknown variable${unknown.length > 1 ? 's' : ''} ${unknown.map(v => `"${v}"`).join(', ')} in "${p.text}"`);
+            this._setValue(p.owner, p.attributeName, undefined);
+            break;
+          }
+          const n = ExpressionEvaluator.evaluate(p.text, (v) => this.store.resolveVariable(v, p.owner.scopeKey));
+          this._warnRange(n, p.schema, p.attributeName, p.text, p.line);
+          break;
+        }
+        case 'modulation': {
+          const accepts = p.schema.acceptsModulation || [];
+          if (!info || info.type === 'variable') {
+            err(`Modulator "${p.name}" not found or is not a component`);
+          } else if (!accepts.includes(info.type)) {
+            err(`Component "${p.name}" is type "${info.type}", but "${p.attributeName}" can only be modulated by ${orList(accepts.map(article))}`);
+          } else {
+            p.ref.componentType = info.type;
+          }
+          break;
+        }
       }
     }
-
-    // Check if it's a variable reference
-    const variableInfo = this.store.getNameInfo(valueStr);
-    if (variableInfo && variableInfo.type === 'variable') {
-      if (attrSchema.canReference?.includes(this.schemas.AttributeType.VARIABLE_REF)) {
-        return { type: 'variable_ref', value: valueStr };
-      } else {
-        this.context.addWarning(`Attribute "${attributeName}" cannot reference variables`);
-      }
-    }
-
-    // Check if it's an enum value
-    if (attrSchema.type === this.schemas.AttributeType.ENUM) {
-      if (attrSchema.values.includes(valueStr) || attrSchema.allowCustom) {
-        return valueStr;
-      } else {
-        this.context.addError(`Invalid enum value "${valueStr}" for attribute "${attributeName}". Valid values: ${attrSchema.values.join(', ')}`);
-        return attrSchema.default;
-      }
-    }
-
-    // Check if it's a mathematical expression
-    if (ExpressionEvaluator.isExpression(valueStr)) {
-      return { type: 'expression', value: valueStr };
-    }
-
-    // Otherwise, parse as literal value
-    return this._parseValue(valueStr);
   }
 
-  /**
-   * Parse a literal value (number, string, etc.)
-   */
-  _parseValue(valueStr) {
-    // Try to parse as number
-    const num = parseFloat(valueStr);
-    if (!isNaN(num)) {
-      return num;
-    }
-
-    // Return as string
-    return valueStr;
-  }
-
-  /**
-   * PASS 2: Resolve all attribute references after all components are known
-   */
   /**
    * An oscillator's `play <name>` must name a `play <name>` section
    */
@@ -731,176 +958,32 @@ class Parser {
     }
   }
 
-  _resolveAllReferences() {
-    // console.log('Pass 2: Resolving attribute references...');
-
-    // Resolve references in global components
-    this._resolveComponentReferences(this.store.components.global);
-
-    // Resolve references in trigger components
-    for (const [triggerKey, trigger] of Object.entries(this.store.components.triggers)) {
-      if (trigger.components) {
-        this._resolveComponentReferences(trigger.components);
+  /**
+   * A global component that only sounds when a section names it (a
+   * master filter, effect or compressor) does nothing until one does
+   */
+  _checkUnusedComponents() {
+    const { SchemaUtils: utils, TRIGGER_SCHEMAS: triggers } = this.schemas;
+    const usedBy = new Map(); // component type -> [{ section, attribute }]
+    for (const [section, schema] of Object.entries(triggers)) {
+      for (const [attribute, attrSchema] of Object.entries(schema.attributes || {})) {
+        for (const type of attrSchema.acceptsComponents || []) {
+          if (!usedBy.has(type)) usedBy.set(type, []);
+          usedBy.get(type).push({ section, attribute });
+        }
       }
     }
-
-    // Resolve references in trigger attributes (e.g., master's filter reference)
-    this._resolveTriggerAttributeReferences();
-
-    // console.log('Pass 2 complete');
-  }
-
-  /**
-   * Resolve references in a component collection
-   */
-  _resolveComponentReferences(componentCollection) {
-    for (const [typeKey, instances] of Object.entries(componentCollection)) {
+    for (const instances of Object.values(this.store.components.global)) {
       for (const [name, component] of Object.entries(instances)) {
-        this._resolveComponentAttributeReferences(component);
+        const slots = usedBy.get(component.type);
+        if (!slots || this.context.usedNames.has(name) || !utils.getComponentSchema(component.type)) continue;
+        const how = orList(slots.map(s => `"${s.attribute} ${name}" under ${s.section}`));
+        this.context.addWarning(
+          `${component.type} "${name}" isn't used, so it does nothing: add ${how}`,
+          this.context.componentLines.get(name) ?? null
+        );
       }
     }
-  }
-
-  /**
-   * Resolve attribute references for a single component
-   */
-  _resolveComponentAttributeReferences(component) {
-    const schema = this.schemas.SchemaUtils.getComponentSchema(component.type);
-    if (!schema) return;
-
-    for (const [attrName, attrValue] of Object.entries(component.attributes)) {
-      const attrSchema = schema.attributes[attrName];
-      if (!attrSchema) continue;
-
-      // Handle new { value, modulation } structure
-      if (attrValue && typeof attrValue === 'object' && attrValue.hasOwnProperty('modulation')) {
-        // Validate modulation reference if present
-        if (attrValue.modulation && attrValue.modulation.type === 'component_ref') {
-          const modulatorName = attrValue.modulation.value;
-          const modulatorInfo = this.store.getNameInfo(modulatorName);
-
-          if (!modulatorInfo || modulatorInfo.type === 'variable') {
-            this.context.addError(`Modulator "${modulatorName}" not found or is not a component`);
-          } else if (modulatorInfo.type !== 'lfo' && modulatorInfo.type !== 'envelope' && modulatorInfo.type !== 'noise') {
-            this.context.addError(`Component "${modulatorName}" is type "${modulatorInfo.type}", but only "lfo", "envelope", and "noise" can be used as modulators`);
-          } else if (attrSchema.acceptsModulation && !attrSchema.acceptsModulation.includes(modulatorInfo.type)) {
-            this.context.addError(`Attribute "${attrName}" cannot accept modulation from "${modulatorInfo.type}"`);
-          } else {
-            // Valid modulation - update componentType
-            attrValue.modulation.componentType = modulatorInfo.type;
-            // console.log(`✓ Resolved modulation: ${component.type} ${component.name}.${attrName} <- ${modulatorName} (${modulatorInfo.type})`);
-          }
-        }
-        continue;
-      }
-
-      // Check if this attribute should be a component reference but is still a string
-      if (typeof attrValue === 'string' &&
-          (attrSchema.type === this.schemas.AttributeType.COMPONENT_REF || attrSchema.acceptsModulation)) {
-
-        // Try to resolve as component reference
-        const componentInfo = this.store.getNameInfo(attrValue);
-        console.log(`Resolving "${attrName}" = "${attrValue}" in ${component.type} ${component.name}:`, componentInfo);
-
-        if (componentInfo && componentInfo.type !== 'variable') {
-          // Validate type
-          let isValid = false;
-          if (attrSchema.acceptsComponents && attrSchema.acceptsComponents.includes(componentInfo.type)) {
-            isValid = true;
-          } else if (attrSchema.acceptsModulation && attrSchema.acceptsModulation.includes(componentInfo.type)) {
-            isValid = true;
-          }
-
-          if (isValid) {
-            // Convert to component reference
-            component.attributes[attrName] = {
-              type: 'component_ref',
-              value: attrValue,
-              componentType: componentInfo.type
-            };
-            console.log(`✓ Resolved: ${component.type} ${component.name}.${attrName} -> ${attrValue}`);
-          } else {
-            console.warn(`Component type "${componentInfo.type}" not accepted for attribute "${attrName}"`);
-          }
-        }
-      }
-    }
-  }
-
-  /**
-   * Resolve attribute references in all triggers (e.g., master's filter/compressor references)
-   */
-  _resolveTriggerAttributeReferences() {
-    // console.log('Resolving trigger attribute references...');
-
-    for (const [triggerKey, trigger] of Object.entries(this.store.components.triggers)) {
-      if (!trigger.attributes) {
-        console.log(`  Trigger "${triggerKey}" has no attributes`);
-        continue;
-      }
-
-      // Get trigger type
-      const triggerType = trigger.type;
-      // console.log(`  Processing trigger "${triggerKey}" (type: ${triggerType})`);
-
-      const triggerSchema = this.schemas.SchemaUtils.getTriggerSchema(triggerType);
-      if (!triggerSchema) {
-        console.warn(`  No schema found for trigger type "${triggerType}"`);
-        continue;
-      }
-
-      if (!triggerSchema.attributes) {
-        console.log(`  Trigger type "${triggerType}" has no attributes in schema`);
-        continue;
-      }
-
-      // Resolve each attribute that might be a component reference
-      for (const [attrName, attrValue] of Object.entries(trigger.attributes)) {
-        // console.log(`    Checking attribute "${attrName}" = ${JSON.stringify(attrValue)}`);
-
-        const attrSchema = triggerSchema.attributes[attrName];
-        if (!attrSchema) {
-          console.warn(`    No schema for attribute "${attrName}"`);
-          continue;
-        }
-
-        // Check if this attribute should be a component reference but is still a string
-        if (typeof attrValue === 'string' && attrSchema.type === this.schemas.AttributeType.COMPONENT_REF) {
-          // Try to resolve as component reference
-          const componentInfo = this.store.getNameInfo(attrValue);
-          console.log(`    Attempting to resolve "${attrName}" = "${attrValue}":`, componentInfo);
-
-          if (componentInfo && componentInfo.type !== 'variable') {
-            // Validate type
-            let isValid = false;
-            if (attrSchema.acceptsComponents && attrSchema.acceptsComponents.includes(componentInfo.type)) {
-              isValid = true;
-            }
-
-            if (isValid) {
-              // Convert to component reference
-              trigger.attributes[attrName] = {
-                type: 'component_ref',
-                value: attrValue,
-                componentType: componentInfo.type
-              };
-              console.log(`    ✓ Resolved: ${triggerKey}.${attrName} -> ${attrValue} (${componentInfo.type})`);
-            } else {
-              console.warn(`    ✗ Component type "${componentInfo.type}" not accepted for trigger attribute "${attrName}"`);
-              console.warn(`      Accepts:`, attrSchema.acceptsComponents);
-            }
-          } else {
-            console.warn(`    ✗ Component "${attrValue}" not found or is a variable`);
-          }
-        } else if (typeof attrValue === 'object' && attrValue.type === 'component_ref') {
-          console.log(`    Already resolved as component_ref`);
-        } else {
-          // console.log(`    Not a string or not COMPONENT_REF type (is ${typeof attrValue})`);
-        }
-      }
-    }
-
-    // console.log('Trigger attribute resolution complete');
   }
 }
 
@@ -927,4 +1010,4 @@ function initializeParser() {
   console.log('Parser initialized');
 }
 
-export { ExpressionEvaluator, Parser, parser, initializeParser };
+export { ExpressionEvaluator, Parser, parser, initializeParser, stripComment };
