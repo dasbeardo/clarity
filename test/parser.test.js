@@ -236,6 +236,15 @@ describe('Pad scopes', () => {
     expect(result.success).toBe(true);
     expect(result.warnings || []).toEqual([]);
   });
+
+  it('takes a bend range past the slider, and still none below zero', () => {
+    const result = parse(['master', '  bend 120']);
+    expect(result.success).toBe(true);
+    expect(result.warnings || []).toEqual([]);
+    expect(store.getTriggerAttribute('master', 'bend')).toBe(120);
+    const below = parse(['master', '  bend -3']);
+    expect(JSON.stringify(below.warnings)).toMatch(/below the range/);
+  });
 });
 
 describe('Named play sections', () => {

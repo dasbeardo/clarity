@@ -777,11 +777,12 @@ const TRIGGER_SCHEMAS = {
       bend: {
         type: AttributeType.INTEGER,
         min: 0,
-        max: 12,
+        max: 48, // the slider's end; any larger number can be written
+        openAbove: true,
         step: 1,
         default: 2,
         unit: 'semitones',
-        description: 'Pitch bend range of a MIDI controller (strip or wheel)',
+        description: 'Pitch bend range of a MIDI controller (strip or wheel), in semitones each way; 48 suits MPE, and any number can be written',
         ui: { control: 'slider' },
         noModulation: 'it is the range of the controller\'s wheel; to wire the wheel to something, write "modulation bend" there'
       },

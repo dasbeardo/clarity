@@ -793,6 +793,8 @@ class UIGenerator {
       const render = (raw, resolved) => {
         const actual = this._unwrap(raw);
         const shown = resolved !== null && resolved !== undefined ? resolved : (attrSchema.default ?? 0);
+        // A number past the slider's end stretches the slider to reach it
+        if (attrSchema.openAbove) control.max = Math.max(attrSchema.max ?? 100, Number(shown) || 0);
         control.value = shown;
         this._applySliderFill(control);
         const usesExpression = actual && typeof actual === 'object' && actual.type === 'expression';

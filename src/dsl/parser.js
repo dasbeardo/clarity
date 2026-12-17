@@ -891,7 +891,8 @@ class Parser {
       this.context.addWarning(`${attributeName} ${text} is below the range ${min} to ${max}; playing ${min}`);
       return min;
     }
-    if (typeof max === 'number' && n > max) {
+    // openAbove: the maximum is only where the slider ends
+    if (typeof max === 'number' && n > max && !schema.openAbove) {
       this.context.addWarning(`${attributeName} ${text} is above the range ${min} to ${max}; playing ${max}`);
       return max;
     }
@@ -905,7 +906,7 @@ class Parser {
   _warnRange(n, schema, attributeName, text, line) {
     const { min, max } = schema;
     if (typeof n !== 'number' || !Number.isFinite(n)) return;
-    if ((typeof min === 'number' && n < min) || (typeof max === 'number' && n > max)) {
+    if ((typeof min === 'number' && n < min) || (typeof max === 'number' && n > max && !schema.openAbove)) {
       this.context.addWarning(`${attributeName} ${text} is ${n}, outside the range ${min} to ${max}`, line);
     }
   }
