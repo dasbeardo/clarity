@@ -1,6 +1,5 @@
 # Exclude folders
 .claude/
-thesis/
 
 # Exclude system files
 .DS_Store
