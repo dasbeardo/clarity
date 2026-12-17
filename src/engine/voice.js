@@ -2,23 +2,66 @@
  * Voice — one sounding tone.
  *
  * Gain staging:
- *   osc -> oscGain (per-osc envelope shape: A/S/R, peak == sustain since
- *                   the schema has no per-osc decay; volume modulation adds here)
- *       -> levelGain (osc volume; follows the document live)
- *   sum -> [per-voice processors from note/key scope] ->
- *   voiceGain (master A/D/S envelope, normalized 0..1, x velocity) -> bus
+ *   osc -> [osc filter: `filter f` under the oscillator, one per note]
+ *       -> envGain   (the envelope: each stage is the oscillator's own line
+ *                     if it writes one, else master's; schema `inherits`)
+ *       -> [tremGain] (volume modulation scales the enveloped level, so it
+ *                     follows attack and release)
+ *       -> levelGain (osc volume x held-key volume; follows the document live)
+ *   sum -> [note/key-scope processors] -> voiceGain (velocity x balance)
+ *       -> [note/key-scope delay/reverb: after the envelope, ringing out]
+ *       -> outGain (only moves when the voice is stolen) -> bus
+ *
+ * Everything that follows the document re-reads its component from the
+ * store by name, so typed numbers move held notes as variables do.
  */
 import { resolveAttr, resolveNumeric } from './resolve.js';
-import { EnvelopeTracker, scheduleAttackSustain, scheduleADS } from './envelopes.js';
-import { createModulator, createProcessor, refreshProcessor } from './component-factory.js';
+import { EnvelopeTracker, scheduleADS } from './envelopes.js';
+import { createModulator, createProcessor, currentComponent, ringsOut, roleOf } from './component-factory.js';
 import { smoothSet } from './param.js';
+import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, ComponentRole } from '../dsl/schemas.js';
 
 const STEAL_FADE = 0.008;
+const ENVELOPE_STAGES = ['attack', 'decay', 'sustain', 'release'];
 
 /** Which play an oscillator follows: '' for the main play, else its name */
 export function playGroupOf(store, oscComponent, scopeKey) {
   const name = resolveAttr(store, oscComponent.attributes.play, scopeKey).value;
   return !name || name === 'main' ? '' : String(name);
+}
+
+/**
+ * A component's envelope, in seconds and 0..1. Each stage is the
+ * component's own line when it writes one; otherwise, if the schema says
+ * the attribute `inherits` from a section (or the component has no such
+ * attribute at all), that section's line, then that section's default.
+ */
+export function envelopeOf(store, component, scopeKey) {
+  const schema = COMPONENT_SCHEMAS[component.type]?.attributes || {};
+  const result = {};
+  for (const stage of ENVELOPE_STAGES) {
+    const own = component.attributes?.[stage];
+    const parent = schema[stage] ? schema[stage].inherits : 'master';
+    let value;
+    if (own !== undefined && own !== null) {
+      value = resolveNumeric(store, own, scopeKey, undefined);
+    }
+    if (value === undefined && parent) {
+      const fallback = TRIGGER_SCHEMAS[parent]?.attributes?.[stage]?.default;
+      value = resolveNumeric(store, store.getTriggerAttribute(parent, stage), scopeKey, fallback);
+    }
+    if (value === undefined) value = schema[stage]?.default ?? 0;
+    result[stage] = stage === 'sustain' ? Math.max(0, Math.min(1, value / 100)) : Math.max(0, value / 1000);
+  }
+  return result;
+}
+
+/** Master `balance`: chords turned down by the square root of their size */
+export function balanceGain(store, chordSize) {
+  const raw = store.getTriggerAttribute('master', 'balance');
+  const balance = raw ?? TRIGGER_SCHEMAS.master.attributes.balance?.default;
+  if (balance === 'off') return 1;
+  return 1 / Math.sqrt(Math.max(1, chordSize || 1));
 }
 
 export class Voice {
@@ -36,16 +79,18 @@ export class Voice {
     this.isSynthetic = !!opts.isSynthetic;
     this.part = opts.part || 'chord'; // 'chord' | 'bass': which oscillators sound
     this.playGroup = opts.playGroup || ''; // chord part: '' = main play, else a named play
+    this.chordSize = opts.chordSize || 1; // tones sounding together, for master `balance`
     this.bendSource = opts.bendSource || null; // controller pitch bend, in cents
     this.onEnded = opts.onEnded || (() => {});
 
     this.startTime = 0;
-    this.oscillators = []; // { osc, tracker, releaseTime }
+    this.oscillators = []; // { osc, tracker, release }
     this.modulators = [];  // factory modulator instances
     this._liveOscs = [];   // per-osc state re-read by refresh()
-    this._liveProcs = [];  // { component, proc } note/key-scope processors
+    this._procs = [];      // every processor this voice built (scoped + per-osc)
     this.voiceGain = null;
-    this.voiceTracker = null;
+    this.outGain = null;
+    this._tail = 0;
     this._released = false;
     this._stopped = false;
     this._nodes = []; // everything to disconnect at reap
@@ -55,39 +100,54 @@ export class Voice {
     return this.keyScope || this.noteScope;
   }
 
+  /** Whether this voice has been released (or stolen, or cancelled) */
+  get released() {
+    return this._released;
+  }
+
+  _levelOfVoice() {
+    return (this.velocity / 127) * balanceGain(this.store, this.chordSize);
+  }
+
   start(destination, when) {
     const ctx = this.ctx;
     this.startTime = when;
 
-    // Voice stage: normalized master envelope x velocity
+    // Output: steal fade only
+    this.outGain = ctx.createGain();
+    this.outGain.connect(destination);
+    this._outTracker = new EnvelopeTracker(this.outGain.gain);
+    this._nodes.push(this.outGain);
+
+    // Voice stage: velocity x balance (no envelope; that's per oscillator)
     this.voiceGain = ctx.createGain();
-    this.voiceGain.connect(destination);
+    this.voiceGain.gain.value = this._levelOfVoice();
     this._nodes.push(this.voiceGain);
-    this.voiceTracker = new EnvelopeTracker(this.voiceGain.gain);
 
-    const masterAttrs = this.store.getTriggerAttributes('master');
-    const attack = resolveNumeric(this.store, masterAttrs.attack, this.scopeKey, 100) / 1000;
-    const decay = resolveNumeric(this.store, masterAttrs.decay, this.scopeKey, 100) / 1000;
-    const sustain = resolveNumeric(this.store, masterAttrs.sustain, this.scopeKey, 100) / 100;
-    this.masterRelease = resolveNumeric(this.store, masterAttrs.release, this.scopeKey, 500) / 1000;
+    // Note/key-scope processors: delay and reverb ring out after the
+    // envelope; the rest shape the sound before it
+    const before = this.scopedProcessors.filter(c => !ringsOut(c.type));
+    const after = this.scopedProcessors.filter(c => ringsOut(c.type));
 
-    const peak = this.velocity / 127;
-    scheduleADS(this.voiceTracker, { attack, decay, sustain: sustain * peak, peak }, when);
+    let tailTarget = this.outGain;
+    for (const component of [...after].reverse()) {
+      const proc = this._buildProcessor(component, when);
+      if (!proc) continue;
+      proc.output.connect(tailTarget);
+      tailTarget = proc.input;
+    }
+    this.voiceGain.connect(tailTarget);
 
-    // Per-voice processors (declared inside note/key triggers) chain
-    // between the oscillator sum and the voice gain
     let sumTarget = this.voiceGain;
-    for (const component of this.scopedProcessors) {
-      const proc = createProcessor(ctx, this.store, component, this.scopeKey);
+    for (const component of [...before].reverse()) {
+      const proc = this._buildProcessor(component, when);
       if (!proc) continue;
       proc.output.connect(sumTarget);
       sumTarget = proc.input;
-      this._nodes.push(proc.node);
-      this._liveProcs.push({ component, proc });
     }
     this._sumTarget = sumTarget;
 
-    // Key-scope actions (held modifier keys)
+    // Key-scope modulation (held modifier keys)
     this.actions = this.keyScope ? this.store.collectActions(this.keyScope) : [];
 
     for (const oscComponent of Object.values(this.components.oscillators || {})) {
@@ -98,54 +158,82 @@ export class Voice {
     }
   }
 
+  _buildProcessor(component, when) {
+    const proc = createProcessor(this.ctx, this.store, component, this.scopeKey, { when });
+    if (!proc) return null;
+    this._procs.push(proc);
+    return proc;
+  }
+
+  _keyNumber(attr, fallback) {
+    if (!this.keyScope) return fallback;
+    return resolveNumeric(this.store, this.store.getTriggerAttribute(this.keyScope, attr), this.scopeKey, fallback);
+  }
+
   _buildOscillator(component, when) {
     const ctx = this.ctx;
+    const store = this.store;
     const attrs = component.attributes;
+    const now = () => currentComponent(store, component).attributes;
 
     const osc = ctx.createOscillator();
-    osc.type = resolveAttr(this.store, attrs.wave, this.scopeKey).value || 'sine';
+    osc.type = resolveAttr(store, attrs.wave, this.scopeKey).value || COMPONENT_SCHEMAS.oscillator.attributes.wave.default;
 
-    const octave = resolveNumeric(this.store, attrs.octave, this.scopeKey, 0);
+    const octave = resolveNumeric(store, attrs.octave, this.scopeKey, 0);
     const baseFreq = this.frequency * Math.pow(2, octave);
     osc.frequency.value = baseFreq;
 
-    const detune = resolveAttr(this.store, attrs.detune, this.scopeKey);
-    const pitch = resolveAttr(this.store, attrs.pitch, this.scopeKey);
-    const volume = resolveAttr(this.store, attrs.volume, this.scopeKey);
+    const detune = resolveAttr(store, attrs.detune, this.scopeKey);
+    const pitch = resolveAttr(store, attrs.pitch, this.scopeKey);
+    const volume = resolveAttr(store, attrs.volume, this.scopeKey);
+    const keyVolumeMods = this.actions.filter(a => a.type === 'apply_modulation' && a.target === 'volume');
+    const keyPitchMods = this.actions.filter(a => a.type === 'apply_modulation' && a.target === 'pitch');
 
-    const oscGain = ctx.createGain();
-    const levelGain = ctx.createGain();
-    osc.connect(oscGain);
-    oscGain.connect(levelGain);
-    levelGain.connect(this._sumTarget);
-    this._nodes.push(osc, oscGain, levelGain);
-
-    // Held-key actions: pitch offsets, volume scaling, extra modulation.
-    // Volume modulation lands before levelGain, so its base is 1.
-    let keyPitch = 0;
-    let keyVolume = 1;
-    for (const action of this.actions) {
-      if (action.type === 'set_pitch') {
-        keyPitch += action.value;
-      } else if (action.type === 'set_volume') {
-        keyVolume *= action.value / 100;
-      } else if (action.type === 'apply_modulation') {
-        if (action.target === 'pitch') {
-          this._modulate(osc.detune, action.modulator, 'cents', baseFreq, when);
-        } else if (action.target === 'volume') {
-          this._modulate(oscGain.gain, action.modulator, 'percentage', 1, when);
-        }
+    // osc -> [filter] -> envGain -> [tremGain] -> levelGain -> sum
+    let head = osc;
+    const filterRef = resolveAttr(store, attrs.filter, this.scopeKey).value;
+    const filterName = filterRef && typeof filterRef === 'object' ? filterRef.value : filterRef;
+    const filterComponent = typeof filterName === 'string' ? store.getComponent(filterName) : null;
+    if (filterComponent && roleOf(filterComponent.type) === ComponentRole.PROCESSOR) {
+      const proc = this._buildProcessor(filterComponent, when);
+      if (proc) {
+        head.connect(proc.input);
+        head = proc.output;
       }
     }
+
+    const envGain = ctx.createGain();
+    envGain.gain.value = 0;
+    head.connect(envGain);
+    let tail = envGain;
+
+    let tremGain = null;
+    if (volume.modulation || keyVolumeMods.length) {
+      tremGain = ctx.createGain();
+      tremGain.gain.value = 1;
+      tail.connect(tremGain);
+      tail = tremGain;
+      this._nodes.push(tremGain);
+    }
+
+    const levelGain = ctx.createGain();
+    tail.connect(levelGain);
+    levelGain.connect(this._sumTarget);
+    this._nodes.push(osc, envGain, levelGain);
+
+    for (const action of keyPitchMods) this._modulate(osc.detune, action.modulator, 'cents', baseFreq, when);
+    for (const action of keyVolumeMods) this._modulate(tremGain.gain, action.modulator, 'percentage', 1, when);
 
     // Static detune and level, re-read live by refresh()
     const live = {
       osc,
       levelGain,
-      detuneOf: () => (Number(resolveAttr(this.store, attrs.detune, this.scopeKey).value) || 0)
-        + (Number(resolveAttr(this.store, attrs.pitch, this.scopeKey).value) || 0)
-        + keyPitch,
-      levelOf: () => (resolveNumeric(this.store, attrs.volume, this.scopeKey, 50) / 100) * keyVolume,
+      detuneOf: () => (Number(resolveAttr(store, now().detune, this.scopeKey).value) || 0)
+        + (Number(resolveAttr(store, now().pitch, this.scopeKey).value) || 0)
+        + this._keyNumber('pitch', 0),
+      levelOf: () => (resolveNumeric(store, now().volume, this.scopeKey,
+        COMPONENT_SCHEMAS.oscillator.attributes.volume.default) / 100)
+        * (this._keyNumber('volume', 100) / 100),
     };
     this._liveOscs.push(live);
     osc.detune.value = live.detuneOf();
@@ -157,18 +245,15 @@ export class Voice {
 
     if (pitch.modulation) this._modulate(osc.detune, pitch.modulation, 'cents', baseFreq, when);
     if (detune.modulation) this._modulate(osc.detune, detune.modulation, 'cents', baseFreq, when);
-    if (volume.modulation) this._modulate(oscGain.gain, volume.modulation, 'percentage', 1, when);
+    if (volume.modulation) this._modulate(tremGain.gain, volume.modulation, 'percentage', 1, when);
 
-    // Per-osc envelope: level shape (peak == sustain)
-    const attack = resolveNumeric(this.store, attrs.attack, this.scopeKey, 100) / 1000;
-    const sustainPct = resolveNumeric(this.store, attrs.sustain, this.scopeKey, 50) / 100;
-    const releaseTime = resolveNumeric(this.store, attrs.release, this.scopeKey, 500) / 1000;
-
-    const tracker = new EnvelopeTracker(oscGain.gain);
-    scheduleAttackSustain(tracker, { attack, sustain: sustainPct }, when);
+    // The envelope: own lines, else master's
+    const env = envelopeOf(store, component, this.scopeKey);
+    const tracker = new EnvelopeTracker(envGain.gain);
+    scheduleADS(tracker, { attack: env.attack, decay: env.decay, sustain: env.sustain, peak: 1 }, when);
 
     osc.start(when);
-    this.oscillators.push({ osc, tracker, releaseTime });
+    this.oscillators.push({ osc, tracker, release: env.release });
   }
 
   _modulate(param, modulatorRef, unit, baseValue, when) {
@@ -188,8 +273,8 @@ export class Voice {
 
   /**
    * Follow the document while sounding: oscillator detune and level,
-   * modulator depth and rate, note/key-scope processor params. Envelope
-   * timing and wave shape stay as they were at note-on.
+   * balance, modulator depth and rate, processor params. Envelope timing
+   * and wave shape stay as they were at note-on.
    */
   refresh() {
     if (this._stopped) return;
@@ -199,31 +284,39 @@ export class Voice {
       const level = levelOf();
       if (Math.abs(level - levelGain.gain.value) > 1e-6) smoothSet(this.ctx, levelGain.gain, level);
     }
+    const voiceLevel = this._levelOfVoice();
+    if (Math.abs(voiceLevel - this.voiceGain.gain.value) > 1e-6) smoothSet(this.ctx, this.voiceGain.gain, voiceLevel);
     for (const modulator of this.modulators) {
       if (modulator.refresh) modulator.refresh();
     }
-    for (const { component, proc } of this._liveProcs) {
-      refreshProcessor(this.ctx, this.store, component, proc, this.scopeKey);
-    }
+    for (const proc of this._procs) proc.refresh();
   }
 
   /**
    * Release the voice at `when`; returns the time it reaches silence.
+   * `maxRelease` (seconds) shortens the release (arp tails when voices
+   * run short).
    */
-  release(when) {
+  release(when, { maxRelease = Infinity } = {}) {
     if (this._released) return this.endTime;
     this._released = true;
     this.releaseAt = when; // may be in the future (arp gates)
 
-    let endTime = this.voiceTracker.release(when, this.masterRelease);
-    for (const { tracker, releaseTime } of this.oscillators) {
-      endTime = Math.max(endTime, tracker.release(when, releaseTime));
+    let endTime = when;
+    for (const { tracker, release } of this.oscillators) {
+      endTime = Math.max(endTime, tracker.release(when, Math.min(release, maxRelease)));
     }
     for (const modulator of this.modulators) {
       if (modulator.release) modulator.release(when);
     }
+    for (const proc of this._procs) proc.release(when);
 
-    this.endTime = endTime + 0.05;
+    // Delay and reverb in a note or key section ring on after the envelope
+    let tail = 0;
+    for (const proc of this._procs) tail = Math.max(tail, proc.tail());
+    this._tail = tail;
+
+    this.endTime = endTime + tail + 0.05;
     this._scheduleStop(this.endTime);
     return this.endTime;
   }
@@ -232,36 +325,55 @@ export class Voice {
    * Hard-stop (voice stealing): short fade, then stop.
    */
   stop(when) {
-    if (this._stopped) return;
+    if (this._hardStopped) return;
+    this._hardStopped = true;
     this._released = true;
-    this.voiceTracker.holdAt(when);
-    this.voiceTracker.rampTo(0, when + STEAL_FADE);
+    this._outTracker.holdAt(when);
+    this._outTracker.rampTo(0, when + STEAL_FADE);
     this.endTime = when + STEAL_FADE + 0.002;
-    this._scheduleStop(this.endTime);
+    this._scheduleStop(this.endTime, { force: true });
   }
 
-  _scheduleStop(at) {
-    if (this._stopped) return;
-    this._stopped = true;
+  /**
+   * Cancel a voice that hasn't started yet (a scheduled arp step after
+   * key-up): it never sounds.
+   */
+  cancel() {
+    if (this._hardStopped) return;
+    this._hardStopped = true;
+    this._released = true;
+    const now = this.ctx.currentTime;
+    this.outGain.gain.cancelScheduledValues(now);
+    this.outGain.gain.setValueAtTime(0, now);
+    this.endTime = Math.max(now, this.startTime);
+    this._scheduleStop(this.endTime, { force: true });
+  }
 
+  _scheduleStop(at, { force = false } = {}) {
+    if (this._stopped && !force) return;
     const first = this.oscillators[0];
-    if (first) {
+    if (!this._stopped && first) {
       first.osc.onended = () => this._reap();
     }
+    this._stopped = true;
     for (const { osc } of this.oscillators) {
       try { osc.stop(at); } catch (e) { /* already stopped */ }
     }
     for (const modulator of this.modulators) {
       modulator.stop(at);
     }
+    for (const proc of this._procs) proc.stop(at);
     if (!first) this._reap();
   }
 
   _reap() {
+    if (this._reaped) return;
+    this._reaped = true;
     for (const param of this._bendTargets || []) {
       try { this.bendSource.disconnect(param); } catch (e) { /* already gone */ }
     }
     this._bendTargets = [];
+    for (const proc of this._procs) proc.dispose();
     for (const node of this._nodes) {
       try { node.disconnect(); } catch (e) { /* already disconnected */ }
     }
