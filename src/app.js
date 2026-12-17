@@ -308,7 +308,8 @@ function updateFocusedPanel() {
 // pipeline skips panel regeneration (the slider must not be rebuilt
 // mid-drag).
 
-window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, value) {
+// `history: false` keeps the edit out of undo (a MIDI knob sweep)
+window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, value, { history = true } = {}) {
   const sourceMap = getSourceMap();
   if (!editorView || !sourceMap) return false;
 
@@ -327,9 +328,11 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
   if (!change) return false;
   if (editorView.state.sliceDoc(change.from, change.to) === change.insert) return true;
 
+  const annotations = [uiEditAnnotation.of(true)];
+  if (!history) annotations.push(Transaction.addToHistory.of(false));
   editorView.dispatch({
     changes: change,
-    annotations: uiEditAnnotation.of(true),
+    annotations,
   });
   return true;
 };
@@ -345,8 +348,14 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
 const noteHandles = new Map(); // 'kb-z' | 'midi-60' -> NoteHandle
 const heldNotes = new Map();   // inputId -> { midiNote, velocity } (for re-voicing)
 
-// Arpeggios and bass rhythms change the sounding notes between key events
-setInterval(() => { if (heldNotes.size > 0) updateNoteDisplay(); }, 120);
+// Arpeggios, bass rhythms and release tails change the sounding notes
+// between key events: the readout follows the engine until it falls silent
+let noteDisplayLive = false;
+setInterval(() => {
+  const sounding = heldNotes.size > 0 || (audioEngine && audioEngine.voices.size > 0);
+  if (sounding || noteDisplayLive) updateNoteDisplay();
+  noteDisplayLive = !!sounding;
+}, 120);
 
 function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope() } = {}) {
   if (!audioEngine) return;
@@ -457,7 +466,27 @@ function handleMIDIControlChange(ccNumber, ccValue) {
   else if (range <= 20) value = Math.round(value * 10) / 10;
   else value = Math.round(value);
 
-  window.updateTextFromUIChange('variable', varName, '', value);
+  queueCCWrite(varName, value);
+}
+
+// A knob sweep sends dozens of messages a second: write the latest value
+// of each variable once per frame, and keep those writes out of undo
+const pendingCCWrites = new Map(); // variable -> value
+let ccFlushQueued = false;
+function queueCCWrite(varName, value) {
+  pendingCCWrites.set(varName, value);
+  if (ccFlushQueued) return;
+  ccFlushQueued = true;
+  const flush = () => {
+    ccFlushQueued = false;
+    const writes = [...pendingCCWrites];
+    pendingCCWrites.clear();
+    for (const [name, v] of writes) {
+      window.updateTextFromUIChange('variable', name, '', v, { history: false });
+    }
+  };
+  if (document.hidden || typeof requestAnimationFrame !== 'function') setTimeout(flush, 16);
+  else requestAnimationFrame(flush);
 }
 
 function setSustain(down) {
@@ -537,6 +566,25 @@ function showMIDIActivity(text) {
   renderMIDIStatus();
 }
 
+// A controller unplugged mid-performance sends no note-offs: release every
+// MIDI note, lift the pedal, let go of held pads and centre the bend
+function releaseMIDIState() {
+  sustainDown = false;
+  sustainedNotes.clear();
+  for (const inputId of [...noteHandles.keys()]) {
+    if (inputId.startsWith('midi-')) stopNote(inputId);
+  }
+  let padsChanged = false;
+  for (const scope of [...activeModifierScopes]) {
+    if (scope.startsWith('pad_')) {
+      activeModifierScopes.delete(scope);
+      padsChanged = padsChanged || isChordScope(scope);
+    }
+  }
+  if (padsChanged) revoiceHeldNotes();
+  if (audioEngine) audioEngine.setBend(0);
+}
+
 // Bind every input, and again whenever a device is plugged in or removed
 function bindMIDIInputs(midiAccess) {
   const names = [];
@@ -553,7 +601,11 @@ if (navigator.requestMIDIAccess) {
   navigator.requestMIDIAccess()
     .then((midiAccess) => {
       bindMIDIInputs(midiAccess);
-      midiAccess.onstatechange = () => bindMIDIInputs(midiAccess);
+      midiAccess.onstatechange = (event) => {
+        const port = event && event.port;
+        if (port && port.type === 'input' && port.state === 'disconnected') releaseMIDIState();
+        bindMIDIInputs(midiAccess);
+      };
     })
     .catch((err) => console.error('Failed to get MIDI access:', err));
 }
@@ -672,16 +724,30 @@ function releaseKey(key) {
   stopNote(`kb-${key}`);
 }
 
+// Keys are tracked by physical key (e.code): with Shift held, or Shift
+// released before the letter, the key-up still matches its key-down
+const CODE_KEYS = { Comma: ',', Period: '.', Slash: '/', Semicolon: ';' };
+function keyOfEvent(e) {
+  const code = e.code || '';
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  if (CODE_KEYS[code]) return CODE_KEYS[code];
+  return (e.key || '').toLowerCase();
+}
+
 document.addEventListener('keydown', (e) => {
   if (e.target.id !== 'virtual-keyboard') return;
-  if (pressKey(e.key.toLowerCase())) {
+  // Browser shortcuts (Cmd+R, Ctrl+S...) are not notes: a Mac sends no
+  // key-up while Cmd is held, so the note would stick
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (pressKey(keyOfEvent(e))) {
     e.preventDefault();
     e.stopPropagation();
   }
 });
 
 document.addEventListener('keyup', (e) => {
-  const key = e.key.toLowerCase();
+  const key = keyOfEvent(e);
   if (e.target.id !== 'virtual-keyboard' || keyToNote[key] === undefined) return;
   e.preventDefault();
   e.stopPropagation();
@@ -718,17 +784,26 @@ document.addEventListener('pointercancel', (e) => {
   }
 });
 
+// Leaving the playing keyboard releases the computer-keyboard notes only:
+// MIDI notes and pedal-held notes play on while you reach for a slider
 document.addEventListener('blur', (e) => {
   if (e.target.id === 'virtual-keyboard' && audioEngine) {
-    stopAllNotes();
+    for (const inputId of [...noteHandles.keys()]) {
+      if (inputId.startsWith('kb-')) stopNote(inputId);
+    }
     activeKeys.forEach(key => {
       const keyElement = document.querySelector(`.key-label[data-key="${key}"]`);
       if (keyElement) keyElement.classList.remove('active');
     });
     activeKeys.clear();
+    let chordKeyLifted = false;
     for (const scope of [...activeModifierScopes]) {
-      if (scope.startsWith('key_')) activeModifierScopes.delete(scope);
+      if (scope.startsWith('key_')) {
+        activeModifierScopes.delete(scope);
+        chordKeyLifted = chordKeyLifted || isChordScope(scope);
+      }
     }
+    if (chordKeyLifted) revoiceHeldNotes();
   }
 }, true);
 

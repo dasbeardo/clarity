@@ -357,7 +357,7 @@ export const PRESETS = [
       '',
       'lfo breath',
       '  rate 0.15',
-      '  depth 900',
+      '  depth 45',
       '  wave triangle',
       '',
       'lowpass haze',

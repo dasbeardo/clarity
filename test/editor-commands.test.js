@@ -31,11 +31,11 @@ describe('Cmd+Up/Down nudging', () => {
   });
 
   it('snaps an attribute value to its step grid', () => {
-    // oscillator attack steps by 100
-    expect(nudge('  attack |10', osc('attack'))).toBe('  attack 100');
-    expect(nudge('  attack |10', osc('attack'), -1)).toBe('  attack 0');
-    expect(nudge('  attack |100', osc('attack'))).toBe('  attack 200');
-    expect(nudge('  attack |1950', osc('attack'))).toBe('  attack 2000'); // max
+    // oscillator attack steps by 10
+    expect(nudge('  attack |15', osc('attack'))).toBe('  attack 20');
+    expect(nudge('  attack |15', osc('attack'), -1)).toBe('  attack 10');
+    expect(nudge('  attack |100', osc('attack'))).toBe('  attack 110');
+    expect(nudge('  attack |1995', osc('attack'))).toBe('  attack 2000'); // max
   });
 
   it('steps a modulation amount by its own last digit', () => {
