@@ -52,6 +52,35 @@ const ComponentRole = {
 };
 
 /**
+ * Names and values the language checks. Each rule returns null when the
+ * text is fine, otherwise a short reason for the editor diagnostic.
+ */
+// One rule for every name a document declares (components, variables,
+// named plays): a word of letters, digits and _, not starting with a digit
+const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const identifierRule = (name) => (IDENTIFIER.test(name)
+  ? null
+  : 'a name is one word of letters, digits and _, not starting with a digit');
+
+// The keys of the playing keyboard (chromatic from C3, see app.js keyToNote)
+const PLAYING_KEYS = 'zxcvbnm,./asdfghjkl;qwertyuiop1234567890'.split('');
+// Note sections are matched against played notes, named with sharps
+const NOTE_NAME = /^(c|c#|d|d#|e|f|f#|g|g#|a|a#|b)(-1|[0-9])?$/;
+const integerIn = (min, max) => (text) => {
+  const n = /^\d+$/.test(text) ? parseInt(text, 10) : NaN;
+  return n >= min && n <= max ? null : `a number from ${min} to ${max}`;
+};
+
+const CUSTOM_CHORD = /^-?\d+(\s+-?\d+)*$/;
+const chordRule = (value) => (value === 'none' || CUSTOM_CHORD.test(value) ||
+  CHORD_DEFINITIONS.some(c => c.name === value)
+  ? null
+  : `a chord name (${CHORD_DEFINITIONS.slice(0, 4).map(c => c.name).join(', ')}...) or semitones like "0 4 7"`);
+const registerRule = (value) => (value === 'none' || /^[a-g][#b]?-?\d$/i.test(value)
+  ? null
+  : 'a note such as c4, or none');
+
+/**
  * Define all component type schemas
  */
 const COMPONENT_SCHEMAS = {
@@ -148,7 +177,7 @@ const COMPONENT_SCHEMAS = {
       release: {
         type: AttributeType.TIME_MS,
         min: 0,
-        max: 2000,
+        max: 5000,
         step: 100,
         default: 500,
         description: 'Release time',
@@ -176,11 +205,11 @@ const COMPONENT_SCHEMAS = {
       depth: {
         type: AttributeType.NUMBER,
         min: 0,
-        max: 50,
+        max: 1000,
         step: 1,
         default: 10,
         unit: 'cents',
-        description: 'Modulation depth',
+        description: 'Modulation depth (cents for pitch targets, % of base for gain/frequency targets)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF]
       },
@@ -575,6 +604,7 @@ const COMPONENT_SCHEMAS = {
 const TRIGGER_SCHEMAS = {
   master: {
     description: 'Master output stage',
+    allowsName: false,
     canHaveAttributes: true,
     canContainComponents: true,
     canOverrideVariables: true,
@@ -626,7 +656,7 @@ const TRIGGER_SCHEMAS = {
       release: {
         type: AttributeType.TIME_MS,
         min: 0,
-        max: 2000,
+        max: 5000,
         step: 10,
         default: 500,
         description: 'Master release time',
@@ -649,18 +679,14 @@ const TRIGGER_SCHEMAS = {
         acceptsComponents: ['delay', 'reverb', 'distortion', 'pan'],
         description: 'Master effect'
       },
-      envelope: {
-        type: AttributeType.COMPONENT_REF,
-        acceptsComponents: ['envelope'],
-        description: 'Master envelope'
-      },
       chord: {
         type: AttributeType.ENUM,
         values: ['none'], // Will be populated from chords.js via initializeChordValues()
         default: 'none',
         description: 'Global chord',
         ui: { control: 'select' },
-        allowCustom: true // Allows custom numeric chord definitions
+        allowCustom: true, // Allows custom numeric chord definitions
+        validate: chordRule
       },
       voicing: {
         type: AttributeType.ENUM,
@@ -682,7 +708,8 @@ const TRIGGER_SCHEMAS = {
         default: 'none',
         description: 'Note the chord is centred on (e.g. c4), whatever key you play',
         ui: { control: 'select' },
-        allowCustom: true
+        allowCustom: true,
+        validate: registerRule
       },
       bend: {
         type: AttributeType.INTEGER,
@@ -710,6 +737,7 @@ const TRIGGER_SCHEMAS = {
 
   play: {
     description: 'How a held chord is played: all at once, strummed, or arpeggiated',
+    validateName: identifierRule,
     canHaveAttributes: true,
     canContainComponents: false,
     canOverrideVariables: false,
@@ -772,6 +800,9 @@ const TRIGGER_SCHEMAS = {
 
   bass: {
     description: 'Automatic bass line that follows the chord root',
+    allowsName: false,
+    // Shown with an unknown attribute: the bass's sound is set elsewhere
+    attributeHint: 'the bass part is played by oscillators with "plays bass"; set its sound there',
     canHaveAttributes: true,
     canContainComponents: false,
     canOverrideVariables: false,
@@ -808,6 +839,7 @@ const TRIGGER_SCHEMAS = {
   note: {
     description: 'Note-specific scope',
     requiresName: true,
+    validateName: (name) => (NOTE_NAME.test(name) ? null : 'a note name in lower case with sharps, like c, f# or c4'),
     canHaveAttributes: true,
     canContainComponents: true,
     canOverrideVariables: true,
@@ -818,17 +850,6 @@ const TRIGGER_SCHEMAS = {
         default: 'none',
         description: 'Chord played for this note (overrides the master chord)',
         ui: { control: 'select' }
-      },
-      detune: {
-        type: AttributeType.INTEGER,
-        min: -1200,
-        max: 1200,
-        step: 1,
-        default: 0,
-        unit: 'cents',
-        description: 'Detune applied to this note',
-        ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
       }
     }
   },
@@ -836,6 +857,7 @@ const TRIGGER_SCHEMAS = {
   cc: {
     description: 'MIDI CC mapping — the named controller drives a variable',
     requiresName: true,
+    validateName: integerIn(0, 127),
     canHaveAttributes: true,
     canContainComponents: false,
     canOverrideVariables: false,
@@ -851,6 +873,9 @@ const TRIGGER_SCHEMAS = {
   key: {
     description: 'Key-triggered scope',
     requiresName: true,
+    validateName: (name) => (PLAYING_KEYS.includes(name)
+      ? null
+      : 'a key of the playing keyboard: z-/, a-;, q-p or 1-0 (lower case)'),
     canHaveAttributes: true,
     canContainComponents: true,
     canOverrideVariables: true,
@@ -861,7 +886,8 @@ const TRIGGER_SCHEMAS = {
         default: undefined, // no template line: a new key isn't a chord key
         description: 'Chord played while this key is held (a chord key plays no note itself)',
         ui: { control: 'select' },
-        allowCustom: true
+        allowCustom: true,
+        validate: chordRule
       },
       mode: {
         type: AttributeType.ENUM,
@@ -903,6 +929,7 @@ const TRIGGER_SCHEMAS = {
 TRIGGER_SCHEMAS.pad = {
   ...TRIGGER_SCHEMAS.key,
   description: 'Pad-triggered scope (a MIDI controller pad, numbered from 1)',
+  validateName: integerIn(1, 16),
   attributes: Object.fromEntries(Object.entries(TRIGGER_SCHEMAS.key.attributes)
     .map(([name, attr]) => [name, { ...attr }])),
 };
@@ -931,14 +958,14 @@ const SchemaUtils = {
    * Get component schema by type name
    */
   getComponentSchema(typeName) {
-    return COMPONENT_SCHEMAS[typeName] || null;
+    return Object.hasOwn(COMPONENT_SCHEMAS, typeName) ? COMPONENT_SCHEMAS[typeName] : null;
   },
 
   /**
    * Get trigger schema by type name
    */
   getTriggerSchema(typeName) {
-    return TRIGGER_SCHEMAS[typeName] || null;
+    return Object.hasOwn(TRIGGER_SCHEMAS, typeName) ? TRIGGER_SCHEMAS[typeName] : null;
   },
 
   /**
@@ -946,7 +973,7 @@ const SchemaUtils = {
    */
   getAttributeSchema(componentType, attributeName) {
     const schema = this.getComponentSchema(componentType);
-    return schema?.attributes[attributeName] || null;
+    return schema && Object.hasOwn(schema.attributes, attributeName) ? schema.attributes[attributeName] : null;
   },
 
   /**
@@ -954,7 +981,7 @@ const SchemaUtils = {
    */
   getTriggerAttributeSchema(triggerType, attributeName) {
     const schema = this.getTriggerSchema(triggerType);
-    return schema?.attributes?.[attributeName] || null;
+    return schema?.attributes && Object.hasOwn(schema.attributes, attributeName) ? schema.attributes[attributeName] : null;
   },
 
   /**
@@ -1031,4 +1058,7 @@ function initializeChordValues() {
 
 }
 
-export { AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, initializeChordValues, SECTION_COLORS };
+export {
+  AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, initializeChordValues,
+  SECTION_COLORS, IDENTIFIER, identifierRule,
+};

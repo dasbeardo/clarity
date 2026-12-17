@@ -17,7 +17,7 @@ import { variable_names } from '../dsl/name-pool.js';
 const TRIGGER_DEFAULT_NAMES = { note: 'c4', key: 'f', pad: '1', cc: '74' };
 
 function pickUnusedName() {
-  const used = new Set(Object.keys(instanceStore.nameRegistry || {}));
+  const used = new Set(instanceStore.nameRegistry ? instanceStore.nameRegistry.keys() : []);
   const available = variable_names.filter(n => !used.has(n));
   if (available.length === 0) {
     let i = 1;

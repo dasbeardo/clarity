@@ -67,6 +67,9 @@ class ExpressionEvaluator {
           num += str[i];
           i++;
         }
+        if (num === '.' || num.indexOf('.') !== num.lastIndexOf('.')) {
+          throw new Error(`"${num}" is not a number`);
+        }
         tokens.push({ type: 'number', value: parseFloat(num) });
         continue;
       }
@@ -170,6 +173,28 @@ class ExpressionEvaluator {
       throw new Error(`Unexpected trailing token: ${JSON.stringify(tokens[index])}`);
     }
     return result;
+  }
+
+  /**
+   * Check an expression's syntax without knowing its variables.
+   * @returns {{ ok: boolean, error: string|null, variables: string[] }}
+   */
+  static check(expression) {
+    let tokens;
+    try {
+      tokens = this._tokenize(expression);
+    } catch (error) {
+      return { ok: false, error: error.message, variables: [] };
+    }
+    const variables = [...new Set(tokens.filter(t => t.type === 'variable').map(t => t.value))];
+    if (tokens.length === 0) return { ok: false, error: 'Empty expression', variables };
+    try {
+      // Variables stand in as 1: only the shape of the expression is checked
+      this._evaluateTokens(tokens.map(t => (t.type === 'variable' ? { type: 'number', value: 1 } : t)));
+    } catch (error) {
+      if (error.message !== 'Division by zero') return { ok: false, error: error.message, variables };
+    }
+    return { ok: true, error: null, variables };
   }
 
   /**
