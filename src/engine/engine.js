@@ -723,7 +723,6 @@ let audioEngine = null;
 function initializeAudioEngine(audioContext, store) {
   audioEngine = new AudioEngine(audioContext, store);
   window.audioEngine = audioEngine;
-  console.log('Audio engine initialized');
   return audioEngine;
 }
 

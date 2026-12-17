@@ -102,17 +102,13 @@ class InstanceStore {
     const trigger = this.components.triggers[scopeKey];
 
     if (!trigger || !trigger.attributes) {
-      console.log(`[collectActions] No trigger or attributes for ${scopeKey}`);
       return actions;
     }
 
-    console.log(`[collectActions] Collecting actions for ${scopeKey}, attributes:`, trigger.attributes);
 
     // Iterate through all trigger attributes
     for (const [attrName, attrData] of Object.entries(trigger.attributes)) {
-      console.log(`[collectActions] Processing ${attrName}:`, attrData);
       const normalized = this._normalizeAttribute(attrData);
-      console.log(`[collectActions] Normalized ${attrName}:`, normalized);
 
       // Handle pitch attribute
       if (attrName === 'pitch') {
@@ -122,7 +118,6 @@ class InstanceStore {
             value: normalized.value,
             unit: 'cents'
           });
-          console.log(`[collectActions] Added set_pitch action: ${normalized.value}`);
         }
 
         // Add modulation action if present
@@ -132,7 +127,6 @@ class InstanceStore {
             target: 'pitch',
             modulator: normalized.modulation
           });
-          console.log(`[collectActions] Added pitch modulation action:`, normalized.modulation);
         }
       }
 
@@ -144,7 +138,6 @@ class InstanceStore {
             value: normalized.value,
             unit: 'percentage'
           });
-          console.log(`[collectActions] Added set_volume action: ${normalized.value}`);
         }
 
         // Add modulation action if present
@@ -154,14 +147,12 @@ class InstanceStore {
             target: 'volume',
             modulator: normalized.modulation
           });
-          console.log(`[collectActions] Added volume modulation action:`, normalized.modulation);
         }
       }
 
       // Future: Add support for other attributes as needed
     }
 
-    console.log(`[collectActions] Total actions collected: ${actions.length}`, actions);
     return actions;
   }
 
@@ -709,16 +700,6 @@ class InstanceStore {
 
     this._unregisterName(name);
     return true;
-  }
-
-  /**
-   * Debug: Print the store state
-   */
-  debug() {
-    console.log('=== INSTANCE STORE ===');
-    console.log('Components:', JSON.stringify(this.components, null, 2));
-    console.log('Variables:', JSON.stringify(this.variables, null, 2));
-    console.log('Name Registry:', JSON.stringify(Object.fromEntries(this.nameRegistry), null, 2));
   }
 }
 

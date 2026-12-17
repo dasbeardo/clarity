@@ -76,11 +76,9 @@
   --space-6: 32px;
 
   --radius: 2px;
-  --radius-lg: 2px;
 }
 
-/* Explicit override (set via ?theme= or a future toggle) beats the OS
-   preference in both directions */
+/* The two classic themes; src/ui/themes.js sets data-theme */
 :root[data-theme="dark"] {
   --bg-deep: #1d1f21;
   --bg-surface: #282a2e;
@@ -127,33 +125,6 @@
   --syntax-string: #0e8a72;
   --syntax-name: #46698c;
   --syntax-comment: #767c79;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg-deep: #e9eae7;
-    --bg-surface: #f6f6f4;
-    --bg-raised: #ffffff;
-    --border: #d6d7d3;
-    --border-strong: #bfc1bc;
-    --edge: #c8cac5;
-
-    --text: #2c2f31;
-    --text-muted: #5d6360;
-    --text-faint: #767c79;
-
-    --accent: #0e8a72;
-    --accent-soft: rgba(14, 138, 114, 0.14);
-    --accent-warm: #cf5b32;
-    --accent-warm-bright: #b34c27;
-    --accent-warm-soft: rgba(207, 91, 50, 0.12);
-
-    --syntax-keyword: #8f6b0a;
-    --syntax-number: #c05130;
-    --syntax-string: #0e8a72;
-    --syntax-name: #46698c;
-    --syntax-comment: #767c79;
-  }
 }
 
 /* ==========================================================================
@@ -752,10 +723,6 @@ body {
   flex-shrink: 0;
 }
 
-.controls-section.hidden {
-  display: none;
-}
-
 /* Modules — open sections divided by a hairline, not boxed cards.
    Family is shown by the square swatch in the heading. */
 .module-card {
@@ -800,11 +767,6 @@ body {
 
 .controls-section h2 .module-name {
   color: var(--text);
-}
-
-.controls-section h2.default-param {
-  color: var(--text-faint);
-  font-style: italic;
 }
 
 .slider-container {
@@ -941,7 +903,6 @@ input[type="range"]::-moz-range-thumb:hover {
 /* Scrollbars */
 .right-pane::-webkit-scrollbar,
 .panel-scroll::-webkit-scrollbar,
-#parameters::-webkit-scrollbar,
 #command-list::-webkit-scrollbar {
   width: 8px;
 }
@@ -952,29 +913,14 @@ input[type="range"]::-moz-range-thumb:hover {
   background: var(--bg-deep);
 }
 
-#parameters::-webkit-scrollbar-track {
-  background: var(--bg-surface);
-}
-
 .right-pane::-webkit-scrollbar-thumb,
 .panel-scroll::-webkit-scrollbar-thumb,
-#parameters::-webkit-scrollbar-thumb,
 #command-list::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border-radius: var(--radius);
 }
 
-/* Virtual Keyboard Panel */
-.keyboard-panel {
-  position: sticky;
-  top: 60px;
-  z-index: 90;
-  background: var(--bg-deep);
-  padding: var(--space-4);
-  margin: 0 calc(-1 * var(--space-5)) var(--space-3);
-  border-bottom: 1px solid var(--border);
-}
-
+/* Virtual keyboard */
 #virtual-keyboard {
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
@@ -983,10 +929,6 @@ input[type="range"]::-moz-range-thumb:hover {
   cursor: pointer;
   outline: none;
   transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-#virtual-keyboard:hover {
-  border-color: var(--accent);
 }
 
 #virtual-keyboard:focus {
@@ -1005,12 +947,6 @@ input[type="range"]::-moz-range-thumb:hover {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.keyboard-row {
-  display: flex;
-  justify-content: center;
-  gap: var(--space-1);
 }
 
 .key-label {
@@ -1040,15 +976,6 @@ input[type="range"]::-moz-range-thumb:hover {
   border-color: var(--accent-warm);
   color: var(--accent-warm);
   font-weight: bold;
-}
-
-.key-label[data-chord]::after {
-  content: attr(data-chord);
-  display: block;
-  font-size: 9px;
-  font-weight: normal;
-  line-height: 1.1;
-  opacity: 0.85;
 }
 
 .key-label.has-definition.active {
@@ -1778,8 +1705,7 @@ body {
 
 /* Open sheet: one ground, no dividers between the columns */
 :root[data-sheet="open"] .left-pane,
-:root[data-sheet="open"] #parameters,
-:root[data-sheet="open"] #parameters::-webkit-scrollbar-track {
+:root[data-sheet="open"] #parameters {
   background: var(--bg-deep);
 }
 :root[data-sheet="open"] .left-pane,
@@ -1836,6 +1762,8 @@ body {
   overflow-wrap: anywhere;
 }
 .slider-container .slider-source[hidden] { display: none; }
+/* Not set here: the value in effect, quieter, its source line saying where from */
+.slider-container.inherited .slider-value { color: var(--text-muted); }
 /* Variables: a blank line in the document is a gap in the card */
 .slider-container.group-start { margin-top: var(--space-5); }
 /* Chord keys share one card: a short row per key, the key's colour as a dot */

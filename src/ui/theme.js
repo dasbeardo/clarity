@@ -1,6 +1,6 @@
 /**
- * Design tokens live in style.css as CSS custom properties (including the
- * light-theme overrides). This module is the ONE way JS consumers (canvas
+ * Design tokens live in style.css as CSS custom properties (the classic
+ * themes) or are set by src/ui/themes.js (the Riso themes). This module is the ONE way JS consumers (canvas
  * visualizer, anything that can't use var()) read them, so the palette has
  * a single source of truth and follows theme changes.
  */
@@ -25,8 +25,7 @@ export function visualizerPalette() {
   };
 }
 
-/** Re-read tokens when the OS theme flips or a theme is chosen. */
+/** Re-read tokens when a theme is chosen. */
 export function onThemeChange(handler) {
-  window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', handler);
   onThemeApplied(handler);
 }

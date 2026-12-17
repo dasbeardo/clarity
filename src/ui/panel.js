@@ -2,7 +2,7 @@ import { AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils } from '
 import { instanceStore } from '../dsl/instance-store.js';
 import { ExpressionEvaluator } from '../dsl/expression.js';
 import { variableSliderRange } from './write-back.js';
-import { sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables } from './panel-layout.js';
+import { sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables, isInherited, inheritedValue, shownAttributes } from './panel-layout.js';
 /**
  * ============================================================================
  * GENERIC UI GENERATOR
@@ -161,11 +161,8 @@ class UIGenerator {
     const varName = context.name;
     const variableGroup = context.variableGroup || [varName];
 
-    console.log(`_generateSingleVariable called for ${varName}, group:`, variableGroup);
-
     if (variableGroup.length > 1) {
       // Show the entire group
-      console.log(`Showing group of ${variableGroup.length} variables`);
       const group = variableGroup.map(name => {
         const metadata = this.store.getVariableMetadata(name);
         return { name, ...metadata };
@@ -173,7 +170,6 @@ class UIGenerator {
       this._generateVariableGroup(container, group);
     } else {
       // Show just this variable
-      console.log(`Showing single variable ${varName}`);
       const metadata = this.store.getVariableMetadata(varName);
       if (!metadata) return;
       const { value, min, max } = metadata;
@@ -282,7 +278,8 @@ class UIGenerator {
 
     // Generate controls for each attribute
     const schema = this.schemas.TRIGGER_SCHEMAS[type];
-    for (const [attrName, attrValue] of Object.entries(masterAttrs)) {
+    for (const attrName of shownAttributes(masterAttrs, schema.attributes)) {
+      const attrValue = masterAttrs[attrName];
       const attrSchema = schema.attributes[attrName];
       if (!attrSchema) continue;
 
@@ -296,7 +293,8 @@ class UIGenerator {
           this.store.setTriggerAttribute(type, attrName, value);
           this._updateTextFromUI(type, '', attrName, value);
         },
-        () => this.store.components.triggers[type]?.attributes?.[attrName]
+        () => this.store.components.triggers[type]?.attributes?.[attrName],
+        { inherit: this._inheritFor(attrSchema, attrName) }
       );
 
       if (control) {
@@ -540,8 +538,10 @@ class UIGenerator {
     const schema = this.schemas.SchemaUtils.getComponentSchema(component.type);
     if (!schema) return null;
 
-    // Create controls ONLY for attributes that exist in the component
-    for (const [attrName, attrValue] of Object.entries(component.attributes)) {
+    // Controls for the attributes the component writes, then for each
+    // inherited one it leaves unset, showing the value it takes
+    for (const attrName of shownAttributes(component.attributes, schema.attributes)) {
+      const attrValue = component.attributes[attrName];
       const attrSchema = schema.attributes[attrName];
       if (!attrSchema) continue;
 
@@ -555,7 +555,8 @@ class UIGenerator {
           this.store.updateComponentAttribute(component.name, attrName, value);
           this._updateTextFromUI(component.type, component.name, attrName, value);
         },
-        () => this.store.getComponent(component.name)?.attributes?.[attrName]
+        () => this.store.getComponent(component.name)?.attributes?.[attrName],
+        { inherit: this._inheritFor(attrSchema, attrName) }
       );
 
       if (control) {
@@ -588,8 +589,10 @@ class UIGenerator {
     // Get trigger schema
     const triggerSchema = this.schemas.SchemaUtils.getTriggerSchema(triggerType);
 
-    // Show trigger attributes if any
-    for (const [attrName, attrValue] of Object.entries(trigger.attributes || {})) {
+    // Show trigger attributes if any (and the inherited ones left unset)
+    const triggerAttrs = trigger.attributes || {};
+    for (const attrName of shownAttributes(triggerAttrs, triggerSchema?.attributes)) {
+      const attrValue = triggerAttrs[attrName];
       const attrSchema = triggerSchema?.attributes[attrName];
       if (!attrSchema) continue;
 
@@ -603,7 +606,8 @@ class UIGenerator {
           this.store.setTriggerAttribute(scopeKey, attrName, value);
           this._updateTextFromUI(triggerType, scopeKey.replace(`${triggerType}_`, ''), attrName, value);
         },
-        () => this.store.components.triggers[scopeKey]?.attributes?.[attrName]
+        () => this.store.components.triggers[scopeKey]?.attributes?.[attrName],
+        { inherit: this._inheritFor(attrSchema, attrName) }
       );
 
       if (control) {
@@ -635,8 +639,10 @@ class UIGenerator {
     const label = document.createElement('label');
     label.textContent = opts.label || attrSchema.ui?.label || attrName;
 
-    // Resolve current value
-    let currentValue = this._resolveDisplayValue(attrValue, attrSchema);
+    // Resolve current value: an inherited attribute left unset shows the
+    // value it takes (master's, or its unset level)
+    const inheritedNow = (raw) => (opts.inherit && this._isUnset(raw) ? opts.inherit() : null);
+    let currentValue = inheritedNow(attrValue)?.value ?? this._resolveDisplayValue(attrValue, attrSchema);
 
     // Check if this attribute uses a variable (handle both old and new structure)
     const actualValue = this._unwrap(attrValue);
@@ -647,6 +653,15 @@ class UIGenerator {
     const source = document.createElement('span');
     source.className = 'slider-source';
     const showSource = (raw) => {
+      const inherited = inheritedNow(raw);
+      if (inherited) {
+        // Not set here: say where the value comes from
+        source.textContent = inherited.from === 'unset' ? 'not set' : `from ${inherited.from}`;
+        source.hidden = false;
+        container.classList.add('inherited');
+        return;
+      }
+      container.classList.remove('inherited');
       const v = this._unwrap(raw);
       const text = v && typeof v === 'object' && (v.type === 'variable_ref' || v.type === 'expression')
         ? String(v.value).replace(/\s#.*$/, '').trim() : '';
@@ -697,8 +712,10 @@ class UIGenerator {
         this._refreshers.push({
           element: control,
           refresh: () => {
-            const v = this._resolveDisplayValue(read(), attrSchema);
+            const raw = read();
+            const v = inheritedNow(raw)?.value ?? this._resolveDisplayValue(raw, attrSchema);
             if (String(v) !== control.value) fill(v);
+            showSource(raw);
           },
         });
       }
@@ -784,6 +801,9 @@ class UIGenerator {
           const value = parseFloat(control.value);
           valueDisplay.textContent = this._formatValue(value, unit);
           this._applySliderFill(control);
+          // Moved, the value is written under this owner: set expressly now
+          source.hidden = true;
+          container.classList.remove('inherited');
           onChange(value);
         }
       });
@@ -792,7 +812,7 @@ class UIGenerator {
           element: control,
           refresh: () => {
             const raw = read();
-            render(raw, this._resolveDisplayValue(raw, attrSchema));
+            render(raw, inheritedNow(raw)?.value ?? this._resolveDisplayValue(raw, attrSchema));
           },
         });
       }
@@ -824,6 +844,25 @@ class UIGenerator {
     container.appendChild(source);
 
     return container;
+  }
+
+  /** Not written: no line, or a line with no value */
+  _isUnset(raw) {
+    const v = this._unwrap(raw);
+    return v === null || v === undefined || v === '';
+  }
+
+  /**
+   * For an inherited attribute (schema `inherits` or `unset`), a function
+   * giving the value in effect when it's left unset; else null
+   */
+  _inheritFor(attrSchema, attrName) {
+    if (!isInherited(attrSchema)) return null;
+    return () => inheritedValue(attrSchema, attrName, {
+      triggers: this.store.components?.triggers,
+      triggerSchemas: this.schemas.TRIGGER_SCHEMAS,
+      resolve: (raw, schema) => this._resolveDisplayValue(raw, schema || attrSchema),
+    });
   }
 
   /** The store keeps attributes as { value, modulation }: the value part */
@@ -904,11 +943,10 @@ class UIGenerator {
   }
 
   /**
-   * Update text document from UI changes
-   * This is a placeholder - will need to implement reverse generation
+   * Write a control's new value back into the document (app.js owns the
+   * editor, through window.updateTextFromUIChange)
    */
   _updateTextFromUI(componentType, componentName, attributeName, value) {
-    // Call bridge function in script.js to update text document
     if (typeof window.updateTextFromUIChange === 'function') {
       window.updateTextFromUIChange(componentType, componentName, attributeName, value);
     }
@@ -938,7 +976,6 @@ function initializeUIGenerator() {
     SchemaUtils
   });
 
-  console.log('UI generator initialized');
 }
 
 export { UIGenerator, uiGenerator, initializeUIGenerator };

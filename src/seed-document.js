@@ -2,9 +2,6 @@
  * Seed document — the instrument users see on first launch, and the
  * fixture the test suite parses. If a DSL change breaks this document,
  * CI fails.
- *
- * (note-specific overrides are not working yet in the parser;
- * will return as: note c4 with variable vibrato_depth = 40)
  */
 const SEED_DOCUMENT_LINES = [
   '# Play notes on the letter keys. Hold a number key (1-8) for a chord.',
