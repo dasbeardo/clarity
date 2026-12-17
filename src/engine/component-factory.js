@@ -197,6 +197,7 @@ function assembleModulator(ctx, store, component, scopeKey, env, seen, core) {
       links.refresh();
       for (const s of subs) s.sub.refresh();
     },
+    tracker: core.tracker,
     release(when) {
       let end = when;
       const own = core.release ? core.release(when) : undefined;
@@ -301,6 +302,7 @@ function buildEnvelopeModulator(ctx, store, component, scopeKey, env) {
       scheduleADS(tracker, { attack: at('attack') / 1000, decay: at('decay') / 1000, sustain: at('sustain') / 100 }, when);
       releaseTime = at('release') / 1000;
     },
+    tracker,
     release(when) {
       return tracker.release(when, releaseTime);
     },

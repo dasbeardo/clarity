@@ -37,9 +37,12 @@ export function playGroupOf(store, oscComponent, scopeKey) {
  * the attribute `inherits` from a section (or the component has no such
  * attribute at all), that section's line, then that section's default.
  */
-export function envelopeOf(store, component, scopeKey, info = null) {
+export function envelopeOf(store, component, scopeKey, info = null, instrumentScope = null) {
   const schema = COMPONENT_SCHEMAS[component.type]?.attributes || {};
   const result = {};
+  // Inside a named instrument, an oscillator inherits the instrument's
+  // stage first, then master's
+  const instrumentAttrs = instrumentScope ? store.components?.triggers?.[instrumentScope]?.attributes : null;
   for (const stage of ENVELOPE_STAGES) {
     const own = component.attributes?.[stage];
     const parent = schema[stage] ? schema[stage].inherits : 'master';
@@ -49,6 +52,12 @@ export function envelopeOf(store, component, scopeKey, info = null) {
     if (own !== undefined && own !== null) {
       value = resolveNumeric(store, own, scopeKey, undefined);
       if (value !== undefined) value = controlValue(store, own, schema[stage], scopeKey, value, info);
+    }
+    if (value === undefined && parent === 'master' && instrumentAttrs?.[stage] != null) {
+      const parentSchema = TRIGGER_SCHEMAS.instrument?.attributes?.[stage];
+      const raw = instrumentAttrs[stage];
+      value = resolveNumeric(store, raw, scopeKey, parentSchema?.default);
+      value = controlValue(store, raw, parentSchema, scopeKey, value, info);
     }
     if (value === undefined && parent) {
       const parentSchema = TRIGGER_SCHEMAS[parent]?.attributes?.[stage];
@@ -80,6 +89,9 @@ export class Voice {
     this.velocity = opts.velocity ?? 127;
     this.noteScope = opts.noteScope;
     this.keyScope = opts.keyScope || null;
+    // A loop track's named instrument: its scope holds the oscillators
+    this.instrument = opts.instrument ?? null;
+    this.instrumentScope = this.instrument ? `instrument_${this.instrument}` : null;
     this.components = opts.components; // merged global+note+key, keyed by plural type
     this.scopedProcessors = opts.scopedProcessors || []; // note/key-scope processors only
     this.isSynthetic = !!opts.isSynthetic;
@@ -92,6 +104,7 @@ export class Voice {
     this.onEnded = opts.onEnded || (() => {});
 
     this.startTime = 0;
+    this.releaseAt = Infinity;
     this.oscillators = []; // { osc, tracker, release }
     this.modulators = [];  // factory modulator instances
     this._liveOscs = [];   // per-osc state re-read by refresh()
@@ -105,7 +118,7 @@ export class Voice {
   }
 
   get scopeKey() {
-    return this.keyScope || this.noteScope;
+    return this.instrumentScope || this.keyScope || this.noteScope;
   }
 
   /** Whether this voice has been released (or stolen, or cancelled) */
@@ -262,7 +275,7 @@ export class Voice {
 
     // The envelope: own lines, else master's (with their modulations,
     // read as the note starts)
-    const env = envelopeOf(store, component, this.scopeKey, info);
+    const env = envelopeOf(store, component, this.scopeKey, info, this.instrumentScope);
     const tracker = new EnvelopeTracker(envGain.gain);
     scheduleADS(tracker, { attack: env.attack, decay: env.decay, sustain: env.sustain, peak: 1 }, when);
 
@@ -283,8 +296,14 @@ export class Voice {
    * balance, modulator depth and rate, processor params. Envelope timing
    * and wave shape stay as they were at note-on.
    */
-  refresh() {
-    if (this._stopped) return;
+  refresh(store = this.store) {
+    // A release booked ahead (a loop note's end) still follows the document
+    if (this._hardStopped || this.ctx.currentTime >= this.releaseAt) return;
+    // An instrument voice keeps the store it was made from; while its
+    // instrument is still defined, it follows the new one
+    if (store !== this.store && this.instrumentScope && store.components.triggers[this.instrumentScope]) {
+      Object.assign(this.store, store);
+    }
     for (const { osc, levelGain, detuneOf, levelOf } of this._liveOscs) {
       const detune = detuneOf();
       if (Math.abs(detune - osc.detune.value) > 1e-6) smoothSet(this.ctx, osc.detune, detune);
@@ -307,6 +326,7 @@ export class Voice {
   release(when, { maxRelease = Infinity } = {}) {
     if (this._released) return this.endTime;
     this._released = true;
+    this._maxRelease = maxRelease;
     this.releaseAt = when; // may be in the future (arp gates)
 
     let endTime = when;
@@ -329,12 +349,35 @@ export class Voice {
   }
 
   /**
+   * Bring a release booked for later forward to `when` (a loop's tempo
+   * change lands on a downbeat inside a held note). Returns an undo that
+   * restores the original gate, or nothing if there was nothing to move.
+   */
+  bookEarlierRelease(when) {
+    const { releaseAt, endTime } = this;
+    if (!this._released || this._hardStopped) return;
+    if (!(this.startTime < when && when < releaseAt && Number.isFinite(endTime))) return;
+    const trackers = [...this.oscillators.map(o => o.tracker), ...this.modulators.map(m => m.tracker)].filter(Boolean);
+    const restore = trackers.map(tracker => tracker.saveFrom(when));
+    this._released = false;
+    this.release(when, { maxRelease: this._maxRelease });
+    return () => {
+      if (this.releaseAt !== when || this._hardStopped || this.ctx.currentTime >= when) return;
+      for (const undo of restore) undo();
+      this.releaseAt = releaseAt;
+      this.endTime = endTime;
+      this._scheduleStop(endTime, { force: true });
+    };
+  }
+
+  /**
    * Hard-stop (voice stealing): short fade, then stop.
    */
   stop(when) {
     if (this._hardStopped) return;
     this._hardStopped = true;
     this._released = true;
+    this.releaseAt = Math.min(this.releaseAt, when);
     this._outTracker.holdAt(when);
     this._outTracker.rampTo(0, when + STEAL_FADE);
     this.endTime = when + STEAL_FADE + 0.002;

@@ -15,9 +15,10 @@
 export function cancelAndHold(param, time) {
   if (typeof param.cancelAndHoldAtTime === 'function') {
     param.cancelAndHoldAtTime(time);
-  } else {
-    param.cancelScheduledValues(time);
+    return true;
   }
+  param.cancelScheduledValues(time);
+  return false;
 }
 
 export class EnvelopeTracker {
@@ -65,13 +66,33 @@ export class EnvelopeTracker {
     return pts[pts.length - 1].v;
   }
 
+  // Capture the automation a tentative gate is about to replace. Replay
+  // only future endpoints. A pair at the same time represents a step.
+  saveFrom(when) {
+    const original = this.points.slice();
+    return () => {
+      this.param.cancelScheduledValues(when);
+      for (const [i, { t, v }] of original.entries()) {
+        if (t < when) continue;
+        if (i === 0 || original[i - 1].t === t) this.param.setValueAtTime(v, t);
+        else this.param.linearRampToValueAtTime(v, t);
+      }
+      this.points = original;
+    };
+  }
+
   /**
    * Truncate the envelope at `t` (hold the computed value) — the anchor
    * for a following release ramp.
    */
   holdAt(t) {
     const v = this.valueAt(t);
-    cancelAndHold(this.param, t);
+    const held = cancelAndHold(this.param, t);
+    // cancelScheduledValues also removes the endpoint of an in-flight
+    // ramp. Restore the part before the cut, especially for future gates.
+    if (!held && this.points[0]?.t < t && t <= this.points.at(-1).t) {
+      this.param.linearRampToValueAtTime(v, t);
+    }
     this.param.setValueAtTime(v, t);
     while (this.points.length && this.points[this.points.length - 1].t > t) {
       this.points.pop();

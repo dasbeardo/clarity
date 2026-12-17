@@ -19,6 +19,7 @@
  * beside the old one and they crossfade; the old one is then torn down.
  */
 import { CHORD_DEFINITIONS } from '../dsl/chords.js';
+import { InstanceStore } from '../dsl/instance-store.js';
 import { Voice, playGroupOf } from './voice.js';
 import { createProcessor, createModulatorFor, createLimiter, processorSignature, roleOf } from './component-factory.js';
 import { modulationRefs, amountOf, amountKey, controlValue } from './modulation.js';
@@ -265,7 +266,7 @@ export class AudioEngine {
 
     // Held notes follow the document too: a knob, a strip or a typed
     // number moves vibrato depth, oscillator levels, note filters...
-    for (const voice of this.voices.values()) voice.refresh();
+    for (const voice of this.voices.values()) voice.refresh(this.store);
 
     const volume = resolveNumeric(this.store, this.store.getTriggerAttribute('master', 'volume'), null,
       TRIGGER_SCHEMAS.master.attributes.volume.default);
@@ -344,16 +345,31 @@ export class AudioEngine {
     };
   }
 
+  /**
+   * A named instrument (a loop track's sound) as a patch for voiceOn. The
+   * parser replaces the store's maps on every edit; the patch keeps the
+   * ones it was made from, so a phrase can finish on its instrument even
+   * if one edit both reassigns the track and removes the definition.
+   */
+  instrumentFor(name) {
+    if (!name) return null;
+    const store = Object.assign(new InstanceStore(), this.store);
+    return { name, scopeKey: `instrument_${name}`, store };
+  }
+
   /** The play groups the chord oscillators fall into ('' = main play) */
-  _playGroups(noteName, keyScope) {
-    const { components } = this._componentsForNote(`note_${noteName}`, keyScope);
+  _playGroups(noteName, keyScope, patch = null) {
+    const noteScope = `note_${noteName}`;
+    const { components } = this._componentsForNote(noteScope, keyScope, patch);
+    const store = patch?.store ?? this.store;
+    const scope = patch?.scopeKey ?? keyScope ?? noteScope;
     const groups = new Set();
     for (const osc of Object.values(components.oscillators || {})) {
-      const plays = resolveAttr(this.store, osc.attributes.plays, keyScope || `note_${noteName}`).value || 'both';
+      const plays = resolveAttr(store, osc.attributes.plays, scope).value || 'both';
       if (plays === 'bass') continue;
-      groups.add(playGroupOf(this.store, osc, keyScope || `note_${noteName}`));
+      groups.add(playGroupOf(store, osc, scope));
     }
-    if (groups.size === 0) groups.add('');
+    if (!patch && groups.size === 0) groups.add('');
     return [...groups];
   }
 
@@ -391,7 +407,22 @@ export class AudioEngine {
     return { notes, label };
   }
 
-  _componentsForNote(noteScope, keyScope) {
+  _componentsForNote(noteScope, keyScope, patch = null) {
+    // A named instrument owns its whole voice: its oscillators and
+    // processors only. Both feed the master bus.
+    if (patch) {
+      const scoped = patch.store.getTriggerScopedComponents(patch.scopeKey);
+      const components = {};
+      const scopedProcessors = [];
+      for (const [type, instances] of Object.entries(scoped)) {
+        components[type] = { ...instances };
+        for (const component of Object.values(instances)) {
+          if (roleOf(component.type) === ComponentRole.PROCESSOR) scopedProcessors.push(component);
+        }
+      }
+      return { components, scopedProcessors };
+    }
+
     let components = this.store.getAllComponentsInScope('global');
     const merge = (extra) => {
       const result = { ...components };
@@ -437,10 +468,12 @@ export class AudioEngine {
    * every scheduled event, so off() always silences everything.
    * @param {number} midiNote - MIDI note number of the root
    */
-  noteOn(midiNote, { velocity = 127, keyScope = null, when = 0 } = {}) {
+  noteOn(midiNote, { velocity = 127, keyScope = null, instrument = null, when = 0 } = {}) {
     this._resumeIfNeeded();
     const t = this._time(when);
     const noteName = midiToNoteName(midiNote);
+    // The keyboard can play a loop track's instrument
+    const patch = this.instrumentFor(instrument);
     const { notes, label } = this.chordNotes(midiNote, keyScope);
     const rootPc = ((midiNote % 12) + 12) % 12;
 
@@ -463,7 +496,7 @@ export class AudioEngine {
     const sound = (m, at, part = 'chord', playGroup = '', chordSize = 1) => {
       const frequency = midiToFrequency(m);
       const voiceId = this.voiceOn(noteName, frequency, {
-        velocity, keyScope, when: at, part, playGroup, chordSize,
+        velocity, keyScope, patch, when: at, part, playGroup, chordSize,
         isSynthetic: ((m % 12) + 12) % 12 !== rootPc,
         origin: t, seed: handleInfo.seed,
       });
@@ -473,7 +506,7 @@ export class AudioEngine {
 
     // Each play group plays the same chord its own way: one oscillator can
     // hold it while another arpeggiates it
-    for (const group of this._playGroups(noteName, keyScope)) {
+    for (const group of this._playGroups(noteName, keyScope, patch)) {
       this._playChord(handle, notes, t, (at) => this._playSettings(keyScope, group, this._info(handleInfo, at)),
         (m, at, size) => sound(m, at, 'chord', group, size), handleInfo);
     }
@@ -617,7 +650,7 @@ export class AudioEngine {
    */
   voiceOn(noteName, frequency, {
     velocity = 127, keyScope = null, when = 0, isSynthetic = false, part = 'chord', playGroup = '', chordSize = 1,
-    origin = null, seed = 0,
+    origin = null, seed = 0, patch = null,
   } = {}) {
     this._resumeIfNeeded();
     const t = this._time(when);
@@ -633,10 +666,11 @@ export class AudioEngine {
     }
 
     const noteScope = `note_${noteName}`;
-    const { components, scopedProcessors } = this._componentsForNote(noteScope, keyScope);
+    const { components, scopedProcessors } = this._componentsForNote(noteScope, keyScope, patch);
 
-    const voice = new Voice(this.audioContext, this.store, {
+    const voice = new Voice(this.audioContext, patch?.store ?? this.store, {
       id: `v${this._voiceSeq++}`,
+      instrument: patch?.name,
       noteName,
       frequency,
       velocity,

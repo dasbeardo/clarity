@@ -43,6 +43,22 @@ describe('EnvelopeTracker.valueAt', () => {
 });
 
 describe('EnvelopeTracker.release', () => {
+  it('restores future automation after a tentative release during an attack', () => {
+    const param = fakeParam();
+    const tracker = new EnvelopeTracker(param);
+    scheduleADS(tracker, { attack: 3, decay: 1, sustain: 0.6 }, 0);
+    tracker.release(6, 0.25);
+    const restore = tracker.saveFrom(2);
+    tracker.release(2, 0.25);
+    param.events.length = 0;
+    restore();
+    expect(param.events).toEqual([
+      ['cancel', 2], ['ramp', 1, 3], ['ramp', 0.6, 4], ['ramp', 0.6, 6], ['ramp', 0, 6.25],
+    ]);
+    expect(tracker.valueAt(2.1)).toBeCloseTo(0.7);
+    expect(tracker.valueAt(6.125)).toBeCloseTo(0.3);
+  });
+
   it('anchors the release at the computed value, not a stale one', () => {
     const param = fakeParam();
     const tracker = new EnvelopeTracker(param);
@@ -61,6 +77,20 @@ describe('EnvelopeTracker.release', () => {
     const tracker = new EnvelopeTracker(fakeParam());
     scheduleAttackSustain(tracker, { attack: 0.01, sustain: 1 }, 0);
     expect(tracker.release(1, 0.5)).toBeCloseTo(1.5);
+  });
+
+  it('keeps the attack ramp when shortening a future gate without cancelAndHoldAtTime', () => {
+    const param = fakeParam();
+    const tracker = new EnvelopeTracker(param);
+    scheduleAttackSustain(tracker, { attack: 1, sustain: 1 }, 0);
+    tracker.release(0.8, 0.1);
+    tracker.release(0.25, 0.1);
+    const cut = param.events.findIndex(([kind, t]) => kind === 'cancel' && t === 0.25);
+    expect(param.events.slice(cut)).toEqual([
+      ['cancel', 0.25], ['ramp', 0.25, 0.25], ['set', 0.25, 0.25], ['ramp', 0, 0.35],
+    ]);
+    expect(tracker.valueAt(0.125)).toBeCloseTo(0.125);
+    expect(tracker.valueAt(0.35)).toBe(0);
   });
 
   it('release after the envelope completed holds the sustain value', () => {
