@@ -42,16 +42,92 @@ function templateLines(header, attributes) {
   return lines;
 }
 
-function insertLines(view, lines) {
+function indentOf(text) {
+  const m = text.match(/^[ \t]*/)[0];
+  return m.replace(/\t/g, '  ').length;
+}
+
+/**
+ * Where a new section goes: the 0-based index of the line to insert after
+ so it never lands inside a block. On a
+ * blank line between sections it goes right there; anywhere in a block
+ * (header, attribute, a comment above it) it goes after the block's last
+ * line. `blank` says the target line is itself empty.
+ */
+export function insertionLine(docLines, cursor) {
+  const isBlank = (i) => docLines[i].trim() === '';
+  const isTopComment = (i) => indentOf(docLines[i]) === 0 && docLines[i].trim().startsWith('#');
+  let i = Math.max(0, Math.min(cursor, docLines.length - 1));
+
+  if (isBlank(i)) {
+    // Between sections (the next text is at the left margin, or nothing
+    // follows) the blank line itself is the spot
+    let j = i + 1;
+    while (j < docLines.length && isBlank(j)) j++;
+    if (j >= docLines.length || indentOf(docLines[j]) === 0) return { after: i, blank: true };
+    // Inside a block: finish that block
+    i = j;
+  }
+
+  // A comment at the margin belongs to the section below it
+  while (i < docLines.length - 1 && isTopComment(i)) i++;
+
+  // The block's last non-blank line before the next left-margin line
+  let last = i;
+  for (let k = i + 1; k < docLines.length; k++) {
+    if (isBlank(k)) continue;
+    if (indentOf(docLines[k]) === 0) break;
+    last = k;
+  }
+  return { after: last, blank: false };
+}
+
+/** 0-based index of a left-margin line reading exactly `header`, or -1 */
+export function findSection(docLines, header) {
+  const want = header.trim().replace(/\s+/g, ' ');
+  return docLines.findIndex(l => indentOf(l) === 0 && l.trim().replace(/\s+/g, ' ') === want);
+}
+
+/**
+ * The change that inserts `lines` as a new section, given the document
+ * text and the caret position. Pure, for tests.
+ */
+export function sectionInsertion(docText, head, lines) {
+  const docLines = docText.split('\n');
+  // caret line (0-based)
+  const cursor = docText.slice(0, head).split('\n').length - 1;
+  const { after, blank } = insertionLine(docLines, cursor);
+  const block = lines.join('\n');
+  // Insert at the end of line `after`; what follows starts with its newline
+  const from = docLines.slice(0, after + 1).join('\n').length;
+  const nextText = docLines[after + 1];
+  const followed = nextText !== undefined && nextText.trim() !== '';
+  const lead = blank
+    ? (after > 0 && docLines[after - 1].trim() !== '' ? '\n' : '')
+    : '\n\n';
+  const insert = lead + block + (followed ? '\n' : '');
+  const caret = from + insert.indexOf(lines[0]) + lines[0].length;
+  return { from, insert, caret };
+}
+
+function insertLines(view, lines, { single = false } = {}) {
   const { state } = view;
-  const line = state.doc.lineAt(state.selection.main.head);
-  // Insert below the current line, separated by a blank line unless the
-  // current line is already empty
-  const insert = (line.text.trim() === '' ? '\n' : '\n\n') + lines.join('\n');
-  const from = line.to;
+  const text = state.doc.toString();
+  if (single) {
+    // A section there can only be one of: go to it rather than add a copy
+    const at = findSection(text.split('\n'), lines[0]);
+    if (at >= 0) {
+      const line = state.doc.line(at + 1);
+      view.dispatch({ selection: { anchor: line.to }, scrollIntoView: true });
+      view.focus();
+      return;
+    }
+  }
+  const { from, insert, caret } = sectionInsertion(text, state.selection.main.head, lines);
   view.dispatch({
     changes: { from, insert },
-    selection: { anchor: from + insert.indexOf(lines[0]) + lines[0].length },
+    selection: { anchor: caret },
+    scrollIntoView: true,
     userEvent: 'input.complete',
   });
   view.focus();
@@ -82,7 +158,9 @@ export function buildCommands(appCommands = []) {
     commands.push({
       name: `New ${titleCase(type)}`,
       description: schema.description || `Create a ${type} section`,
-      run: (view) => insertLines(view, templateLines(header, schema.attributes)),
+      // Unnamed sections (master, play, bass) are one per document, and a
+      // named one with this default name already there would be a copy
+      run: (view) => insertLines(view, templateLines(header, schema.attributes), { single: true }),
     });
   }
 
@@ -167,6 +245,8 @@ export function setupPalette(getView, commands) {
       });
       list.appendChild(item);
     });
+    // Arrowing past the visible rows keeps the selected one in sight
+    list.children[selectedIndex]?.scrollIntoView?.({ block: 'nearest' });
   }
 
   function filter(term) {
@@ -207,6 +287,15 @@ export function setupPalette(getView, commands) {
   }
 
   function execute(command) {
+    if (command.preview) {
+      // Theme rows: apply and stay open, so themes can be compared in turn
+      const index = filtered.indexOf(command);
+      if (index >= 0) selectedIndex = index;
+      command.run(getView());
+      render();
+      search.focus();
+      return;
+    }
     hide();
     const view = getView();
     if (view) command.run(view);

@@ -309,7 +309,7 @@ function md(text) {
 function toolLabel(name, input) {
   const file = input && input.file_path ? String(input.file_path).split('/').pop() : '';
   const icons = { Read: '→', Write: '✎', Edit: '✎' };
-  return `${icons[name] || '·'} ${name}${file ? ' · ' + esc(file) : ''}`;
+  return `${icons[name] || '·'} ${esc(name)}${file ? ' · ' + esc(file) : ''}`;
 }
 
 // Renders the ACTIVE tab's transcript (background tabs only repaint the strip)
@@ -417,11 +417,15 @@ async function run(c, text, asst, allowRetry) {
   const sentSession = c.sessionId;
   let errText = null;
   const seenTools = new Set();
+  // The document as Claude last saw it: each update is applied as the
+  // change from this, so typing elsewhere during the turn survives
+  let base = null;
   const paint = () => { if (state.activeId === c.id) render(); };
 
   const handle = (ev) => {
     if (ev.type === 'doc_update' && typeof ev.text === 'string') {
-      hooks.setDoc(ev.text); // live edit lands in the editor mid-turn
+      hooks.setDoc(ev.text, base); // live edit lands in the editor mid-turn
+      base = ev.text;
     } else if (ev.type === 'system' && ev.subtype === 'init') {
       c.sessionId = ev.session_id;
     } else if (ev.type === 'stream_event' && ev.event) {
@@ -453,6 +457,7 @@ async function run(c, text, asst, allowRetry) {
   };
 
   try {
+    base = hooks.getDoc();
     const resp = await fetch('/api/claude/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -461,7 +466,7 @@ async function run(c, text, asst, allowRetry) {
         message: text,
         model: c.model,
         session_id: c.sessionId,
-        doc: hooks.getDoc(),
+        doc: base,
         syntax: syntaxMarkdown(),
       }),
       signal: ctrl.signal,
@@ -511,7 +516,7 @@ function initOffline() {
     <div id="claude-panel" class="offline">
       <div class="claude-head">
         <span class="claude-title">${CLAUDE_LOGO} claude</span>
-        <button class="claude-icon-btn" id="claude-close" title="Close (⌘J)">×</button>
+        <button class="claude-icon-btn" id="claude-close" title="Close">×</button>
       </div>
       <div class="claude-offline help-body">
         <p>Run Clarity on your own computer and this button opens a chat with Claude Code that edits your
@@ -532,12 +537,16 @@ function initOffline() {
   };
   document.getElementById('claude-fab').addEventListener('click', toggleOffline);
   document.getElementById('claude-close').addEventListener('click', toggleOffline);
-  document.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key?.toLowerCase() === 'j') {
-      e.preventDefault();
-      toggleOffline();
-    }
-  }, true);
+  // ⌘J only where the chat could exist (a local dev server without the
+  // CLI); the hosted site leaves the key to the browser
+  if (!import.meta.env?.PROD) {
+    document.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key?.toLowerCase() === 'j') {
+        e.preventDefault();
+        toggleOffline();
+      }
+    }, true);
+  }
 
   state.open = false; // the explainer never reopens on its own
   initMoveResize();
@@ -547,11 +556,14 @@ export async function initClaudePanel(opts) {
   hooks = opts;
 
   // The chat needs the dev server's CLI bridge; without it, explain
+  // (a built site has no server to ask, so it doesn't)
   let live = false;
-  try {
-    const ping = await fetch('/api/claude/ping');
-    live = ping.ok && !!(await ping.json()).ok;
-  } catch (e) { /* hosted / static build */ }
+  if (!import.meta.env?.PROD) {
+    try {
+      const ping = await fetch('/api/claude/ping');
+      live = ping.ok && !!(await ping.json()).ok;
+    } catch (e) { /* no dev server */ }
+  }
   if (!live) {
     initOffline();
     return;
@@ -624,7 +636,8 @@ export async function initClaudePanel(opts) {
 
   const ta = document.getElementById('claude-input');
   ta.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey) {
+    // (not while an input method is composing: Enter there picks the text)
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       send();
     }

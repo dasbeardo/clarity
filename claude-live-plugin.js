@@ -17,6 +17,12 @@
  *
  * Dev-only by construction — the production build has no server. The
  * panel probes GET /api/claude/ping and hides itself when absent.
+ *
+ * Every /api/claude/* request passes guardRequest first: the page itself
+ * (same origin, on a local host name or address) may call it, no other
+ * site may. POSTs must carry JSON (or, for uploads, an image type), which
+ * a cross-site form or no-cors fetch cannot send without a CORS preflight,
+ * and the preflight is never answered.
  */
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -31,8 +37,85 @@ const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif
 const MAX_UPLOAD = 10 * 1024 * 1024;
 const MODELS = new Set(['haiku', 'sonnet', 'opus']);
 
-// File tools only, confined to the workspace folder by cwd
-const ALLOWED_TOOLS = 'Read,Write,Edit';
+// The only tools the CLI gets; the permission rules below confine them to
+// the chat's folder (and Read to pasted images), and anything else is
+// refused without asking (dontAsk)
+const TOOLS = 'Read,Write,Edit';
+export function toolRules(workspace, uploads) {
+  // `//` starts an absolute path in a permission rule
+  const abs = (p) => '/' + path.resolve(p).split(path.sep).join('/');
+  return [
+    `Read(${abs(workspace)}/**)`,
+    `Edit(${abs(workspace)}/**)`,
+    `Write(${abs(workspace)}/**)`,
+    `Read(${abs(uploads)}/**)`,
+  ].join(',');
+}
+
+// Session ids the CLI hands out are UUIDs; anything else never reaches --resume
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function isSessionId(value) {
+  return typeof value === 'string' && SESSION_ID.test(value);
+}
+
+const LOCAL_HOST = /^(localhost|[\w-]+\.localhost|127(\.\d{1,3}){3}|\[[0-9a-f:.]+\]|\d{1,3}(\.\d{1,3}){3})$/i;
+
+function isLoopback(address) {
+  const a = String(address).toLowerCase().replace(/^::ffff:/, '');
+  return a === '::1' || /^127(\.\d{1,3}){3}$/.test(a);
+}
+
+function hostname(hostHeader) {
+  const h = String(hostHeader || '').trim().toLowerCase();
+  if (h.startsWith('[')) return h.slice(0, h.indexOf(']') + 1);
+  return h.replace(/:\d+$/, '');
+}
+
+/**
+ * Is this request from Clarity's own page? Pure, for tests.
+ * @param {{method?: string, headers: object, socket?: {remoteAddress?: string}}} req
+ *   Node-style request (lowercase headers)
+ * @returns {{ok: true} | {ok: false, status: number, reason: string}}
+ */
+export function guardRequest(req) {
+  const headers = req.headers || {};
+
+  // From this machine only, even when the dev server is open to the
+  // network (`vite --host`): the CLI runs as you
+  const remote = req.socket?.remoteAddress;
+  if (remote !== undefined && !isLoopback(remote)) {
+    return { ok: false, status: 403, reason: 'this machine only' };
+  }
+
+  const method = (req.method || 'GET').toUpperCase();
+  const host = String(headers.host || '').toLowerCase();
+
+  // Reached by a host name that isn't this machine (DNS rebinding): no
+  if (!host || !LOCAL_HOST.test(hostname(host))) {
+    return { ok: false, status: 403, reason: 'local requests only' };
+  }
+
+  // Browsers say where a request comes from; only the page itself may call
+  const origin = headers.origin;
+  if (origin !== undefined) {
+    let originHost;
+    try { originHost = new URL(origin).host.toLowerCase(); } catch (e) { originHost = null; }
+    if (originHost !== host) return { ok: false, status: 403, reason: 'cross-origin request refused' };
+  }
+  const site = headers['sec-fetch-site'];
+  if (site !== undefined && site !== 'same-origin' && site !== 'none') {
+    return { ok: false, status: 403, reason: 'cross-origin request refused' };
+  }
+
+  if (method === 'OPTIONS') return { ok: false, status: 403, reason: 'no cross-origin access' };
+  if (method === 'POST') {
+    const type = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    if (type !== 'application/json' && !IMAGE_TYPES[type]) {
+      return { ok: false, status: 415, reason: 'send application/json' };
+    }
+  }
+  return { ok: true };
+}
 
 const SYSTEM_NOTE = `You are the assistant embedded in Clarity, a text-based synthesizer, replying inside a small chat panel in its web UI.
 Your working directory holds exactly two files:
@@ -84,6 +167,13 @@ export function claudeLivePlugin() {
   return {
     name: 'clarity-claude-live',
     configureServer(server) {
+      server.middlewares.use('/api/claude', (req, res, next) => {
+        const verdict = guardRequest(req);
+        if (verdict.ok) { next(); return; }
+        res.statusCode = verdict.status;
+        res.end(verdict.reason);
+      });
+
       server.middlewares.use('/api/claude/ping', (req, res) => {
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ ok: !!findClaudeBin() }));
@@ -140,8 +230,18 @@ export function claudeLivePlugin() {
           res.end('invalid JSON');
           return;
         }
+        if (!payload || typeof payload !== 'object') {
+          res.statusCode = 400;
+          res.end('send a JSON object');
+          return;
+        }
+        if (payload.session_id != null && !isSessionId(payload.session_id)) {
+          res.statusCode = 400;
+          res.end('session_id must be a session UUID');
+          return;
+        }
 
-        const message = (payload.message || '').trim();
+        const message = (typeof payload.message === 'string' ? payload.message : '').trim();
         if (!message) {
           res.statusCode = 400;
           res.end('message is required');
@@ -177,8 +277,9 @@ export function claudeLivePlugin() {
           '--output-format', 'stream-json', '--verbose',
           '--include-partial-messages',
           '--model', model,
-          '--permission-mode', 'acceptEdits',
-          '--allowedTools', ALLOWED_TOOLS,
+          '--tools', TOOLS,
+          '--permission-mode', 'dontAsk',
+          '--allowedTools', toolRules(WORKSPACE, UPLOADS),
           '--append-system-prompt', SYSTEM_NOTE,
           '--add-dir', UPLOADS, // pasted screenshots are readable, nothing else
         ];
@@ -206,6 +307,7 @@ export function claudeLivePlugin() {
         // into the stream immediately
         let lastSent = payload.doc || '';
         const pushDoc = () => {
+          if (res.destroyed || res.writableEnded) return; // client gone
           try {
             const text = fs.readFileSync(DOC_FILE, 'utf8');
             if (text !== lastSent) {
@@ -220,21 +322,26 @@ export function claudeLivePlugin() {
         } catch (e) { /* fall back to per-event checks */ }
 
         const kill = () => {
+          if (proc.exitCode !== null || proc.signalCode !== null) return; // done
           try { process.kill(-proc.pid, 'SIGTERM'); } catch (e) { /* already gone */ }
         };
-        req.on('close', kill); // client hit stop / closed the tab
+        // Stop, or the tab closing, aborts the fetch: the response closes
+        // (the request's own 'close' already fired once its body was read)
+        res.on('close', kill);
 
         let stderrBuf = '';
         proc.stderr.on('data', d => { stderrBuf += d; });
 
         const rl = readline.createInterface({ input: proc.stdout });
         rl.on('line', line => {
+          if (res.destroyed || res.writableEnded) return;
           res.write(line + '\n');
           pushDoc(); // belt-and-braces alongside the watcher
         });
 
         proc.on('close', (code) => {
           if (watcher) watcher.close();
+          if (res.writableEnded || res.destroyed) return;
           pushDoc();
           if (code !== 0) {
             res.write(JSON.stringify({
