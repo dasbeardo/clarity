@@ -32,8 +32,8 @@ describe('Shipped documents parse clean', () => {
     expect(result.warnings).toEqual([]);
   });
 
-  it('all 7 starter instruments have no errors or warnings', () => {
-    expect(PRESETS).toHaveLength(7);
+  it('all 10 starter instruments have no errors or warnings', () => {
+    expect(PRESETS).toHaveLength(10);
     for (const preset of PRESETS) {
       const result = parser.parse(preset.doc);
       expect({ name: preset.name, errors: result.errors, warnings: result.warnings })
@@ -82,7 +82,8 @@ describe('CL-5: trailing comments', () => {
     const md = syntaxMarkdown();
     const code = [...md.matchAll(/```\n([\s\S]*?)```/g)].flatMap(m => m[1].split('\n'));
     for (const line of code) {
-      if (/^\s+[a-z]/.test(line) && !line.trim().startsWith('#')) {
+      // (a loop's bare "rest" is a whole step, the one line with no value)
+      if (/^\s+[a-z]/.test(line) && !line.trim().startsWith('#') && line.trim() !== 'rest') {
         expect(line.trim().split(/\s+/).length, line).toBeGreaterThan(1);
       }
     }

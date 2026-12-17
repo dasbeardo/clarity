@@ -27,6 +27,18 @@ const GENERAL = [
   ['# comment', 'ignored, on its own line or after a value'],
 ];
 
+// The sequencer (loop, track, phrase, song): each block is a whole document
+export const LOOPS = [
+  ['loop dusk\n  step 1/8\n  note c4\n  rest', 'one loop per document; master tempo sets the speed'],
+  ['loop glow\n  track air\n    volume 25\n    note g4 for 16\n  track pulse\n    step 1/16\n    note g3 for 2\n    rest', 'up to eight tracks, each repeating after its own last step (at most 256); track volume 0 to 100'],
+  ['song\n  1 bar air\n  2 bars air pulse\n  2 beats pulse\n\nloop glow\n  track air\n    note g4 for 16\n  track pulse\n    note g3', 'each row: how long, then the tracks to hear; the song plays once'],
+  ['song\n  2 bars verse: bass\n  2 bars bass.lift\n\nloop dawn\n  track bass\n    phrase verse\n      note a2 for 4\n    phrase lift\n      note c3 for 4', 'a label picks the phrase of that name on each track; track.phrase picks one for one track'],
+  ['loop evening\n  track keys\n    instrument felt\n    note c4 for 2\n\ninstrument felt\n  oscillator soft\n    wave triangle\n    volume 20', 'a track can play its own instrument, defined at the left margin with at least one oscillator'],
+  ['loop a\n  note c4 chord major7 for 4', 'a named chord for four steps'],
+  ['loop a\n  note g3\n    chord sus4 for 2\n    chord dominant7 for 2', 'hold the shared notes through a chord change; the lengths add up'],
+  ['loop a\n  rest for 2', 'two silent steps; notes, chords and rests last one step unless given a length'],
+];
+
 // One way of writing keys throughout (Cmd on a Mac, Ctrl elsewhere)
 export const KEYS = [
   ['Z X C … P', 'notes, chromatic from C3 on Z (click the keyboard strip first)'],
@@ -46,6 +58,7 @@ export const KEYS = [
 ];
 
 function exampleFor(type, schema, name) {
+  if (type === 'instrument') return 'instrument felt\n  attack 15\n  oscillator soft\n    wave triangle';
   const lines = [`${type}${name ? ' ' + name : ''}`];
   const attrs = Object.entries(schema.attributes || {}).slice(0, 3);
   for (const [attrName, attrSchema] of attrs) {
@@ -80,13 +93,14 @@ function buildContent() {
   };
 
   addGroup('basics', GENERAL);
+  addGroup('loops and songs', LOOPS);
 
   addGroup('components', Object.entries(COMPONENT_SCHEMAS).map(([type, schema]) =>
     [exampleFor(type, schema, 'name'), schema.description || type]
   ));
 
   addGroup('sections', Object.entries(TRIGGER_SCHEMAS).map(([type, schema]) => {
-    const name = { note: 'c4', key: 'f', pad: '1', cc: '74' }[type];
+    const name = { instrument: 'felt', note: 'c4', key: 'f', pad: '1', cc: '74' }[type];
     return [exampleFor(type, schema, name), schema.description || type];
   }));
 
@@ -173,6 +187,9 @@ export function syntaxMarkdown() {
     lines.push(desc, '', '```', code, '```', '');
   }
 
+  lines.push('## Loops and songs', '', 'Inside a loop, `note` starts a timed event; a `note` section at the left margin sets up that key.', '');
+  for (const [code, desc] of LOOPS) lines.push(desc, '', '```', code, '```', '');
+
   const slots = componentSlots();
   const emit = (title, entries) => {
     lines.push(`## ${title}`, '');
@@ -191,6 +208,8 @@ export function syntaxMarkdown() {
         if (comment) body.push(`  # ${comment.trim()}`);
         body.push(`  ${attrName} ${example.value}`);
       }
+      // An instrument needs an oscillator to make a sound
+      if (type === 'instrument') body.push('  oscillator soft', '    wave triangle');
       // A component a section uses by name sounds only once it is named
       const uses = name && slots.get(type);
       if (uses) {
@@ -204,7 +223,7 @@ export function syntaxMarkdown() {
   emit('Components (audio building blocks; globally unique names)',
     Object.entries(COMPONENT_SCHEMAS).map(([t, s]) => [t, s, 'name']));
   emit('Sections',
-    Object.entries(TRIGGER_SCHEMAS).map(([t, s]) => [t, s, { note: 'c4', key: 'f', pad: '1', cc: '74' }[t] || '']));
+    Object.entries(TRIGGER_SCHEMAS).map(([t, s]) => [t, s, { instrument: 'felt', note: 'c4', key: 'f', pad: '1', cc: '74' }[t] || '']));
 
   lines.push(
     '## Wiring notes',

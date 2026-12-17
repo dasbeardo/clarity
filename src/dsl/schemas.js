@@ -1016,6 +1016,21 @@ const TRIGGER_SCHEMAS = {
 
 // A controller pad (MIDI channel 10, numbered from 1) acts like a held key:
 // hold it to pick a chord, play mode or pitch shift for the notes you play
+// A named instrument owns its oscillators and can override single stages
+// of the master envelope. Output level and tempo stay on master. A loop
+// track chooses one with "instrument <name>".
+TRIGGER_SCHEMAS.instrument = {
+  description: 'Define a sound for one or more tracks',
+  requiresName: true,
+  canHaveAttributes: true,
+  canContainComponents: true,
+  canOverrideVariables: true,
+  attributes: Object.fromEntries(['attack', 'decay', 'sustain', 'release'].map(name => {
+    const attr = TRIGGER_SCHEMAS.master.attributes[name];
+    return [name, { ...attr, description: attr.description.replace('Master', 'Instrument') }];
+  })),
+};
+
 TRIGGER_SCHEMAS.pad = {
   ...TRIGGER_SCHEMAS.key,
   description: 'A MIDI controller pad, numbered from 1: held, it works like a key section',

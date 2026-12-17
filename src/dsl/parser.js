@@ -4,6 +4,9 @@ import {
 } from './schemas.js';
 import { instanceStore } from './instance-store.js';
 import { ExpressionEvaluator } from './expression.js';
+import { parseLoop, scoreIdentifier } from './loop.js';
+import { parseSong, attachSong } from './song.js';
+import { resolveNumeric } from '../engine/resolve.js';
 /**
  * ============================================================================
  * GENERIC PARSER
@@ -11,7 +14,8 @@ import { ExpressionEvaluator } from './expression.js';
  *
  * Parses the document text and builds the instance store.
  * Handles 4 element types: triggers (sections), components, attributes,
- * variables. Uses schemas for validation and type checking.
+ * variables, plus an optional arranged loop and song (see loop.js, song.js).
+ * Uses schemas for validation and type checking.
  *
  * Pass 1 reads every line. Names (variables, components) may be used
  * before they are declared, so every name a value refers to is resolved in
@@ -84,6 +88,14 @@ function sourceNodeMatches(node, query) {
       return node.name === query.name;
     case 'trigger':
       return node.scopeKey === query.scopeKey;
+    case 'song':
+    case 'loop':
+      return (query.name === undefined || node.name === query.name) &&
+        (query.track === undefined || node.track === query.track) &&
+        (query.phrase === undefined || node.phrase === query.phrase) &&
+        (query.label === undefined || node.label === query.label) &&
+        (query.line === undefined || node.line === query.line) &&
+        (query.attribute === undefined || node.attribute === query.attribute);
     case 'attribute':
     case 'modulation': {
       if (node.attribute !== query.attribute) return false;
@@ -185,7 +197,7 @@ class Parser {
   /**
    * Main parse function
    * @param {string} text - Document text
-   * @returns {object} { success, errors, warnings, sourceMap }
+   * @returns {object} { success, errors, warnings, sourceMap, loop, loopTempo }
    */
   parse(text) {
     // Reset store and context
@@ -193,6 +205,8 @@ class Parser {
     this.context.reset();
 
     const lines = text.split('\n');
+    let loop = null;
+    let song = null;
 
     // PASS 1: read every line (sections, components, variables, attributes)
     for (let i = 0; i < lines.length; i++) {
@@ -204,6 +218,30 @@ class Parser {
         continue;
       }
 
+      // A loop or song is read as one block, apart from the instrument
+      // store. Inside a loop, "note" is a timed event, never a note section.
+      if (/^\s*(loop|song)(?:\s|$)/.test(line)) {
+        const isLoop = /^\s*loop/.test(line);
+        if (isLoop && loop) this.context.addError('Only one loop is allowed. Put parallel parts in separate tracks inside it.');
+        if (!isLoop && song) this.context.addError('Only one song is allowed. Put the sections in order under one song.');
+        this._closeBlocks();
+        const block = (isLoop ? parseLoop : parseSong)(lines, i, this._getIndent, this.context);
+        if (isLoop) loop ??= block;
+        else song ??= block;
+        i = block.endLine - 1;
+        continue;
+      }
+      if (/^\s*\d+\s+(?:bars?|beats?)(?:\s|$)/.test(line)) {
+        this.context.addError('Indent each section under "song", e.g. "  2 bars keys bass".');
+        continue;
+      }
+      if (/^\s*(track|phrase)(?:\s|$)/.test(line) && !this.context.currentComponent) {
+        this.context.addError(/^\s*track/.test(line)
+          ? 'Indent each track under a loop, e.g. "loop dusk" then "  track bass".'
+          : 'Indent each phrase directly under a track, e.g. "track keys" then "phrase verse".');
+        continue;
+      }
+
       this.parseLine(line);
     }
 
@@ -212,6 +250,8 @@ class Parser {
     this._checkModulations();
     this._checkPlayReferences();
     this._checkUnusedComponents();
+    this._checkInstruments(loop);
+    if (song) attachSong(song, loop, this.context.errors);
 
     // Source map: line <-> node lookups for editor features
     // (cursor->panel sync, UI->text write-back, diagnostics)
@@ -227,6 +267,20 @@ class Parser {
       },
     };
 
+    // A partially typed tempo must not silently reset a playing loop
+    let loopTempo = null;
+    if (loop) {
+      const spec = TRIGGER_SCHEMAS.master.attributes.tempo;
+      const raw = this.store.getTriggerAttribute('master', 'tempo');
+      loopTempo = raw == null ? spec.default : resolveNumeric(this.store, raw, null, NaN);
+      if (!Number.isFinite(loopTempo) || loopTempo < spec.min || loopTempo > spec.max) {
+        const line = sourceMap.nodeToLine({
+          kind: 'attribute', owner: { kind: 'trigger', scopeKey: 'master' }, attribute: 'tempo',
+        });
+        this.context.errors.push({ line: line ?? loop.line, message: `Set tempo between ${spec.min} and ${spec.max} bpm.` });
+      }
+    }
+
     // Pass 2 finds some problems after later lines: list them in line order
     const byLine = (a, b) => (a.line ?? Infinity) - (b.line ?? Infinity);
     this.context.errors.sort(byLine);
@@ -236,7 +290,9 @@ class Parser {
       success: this.context.errors.length === 0,
       errors: this.context.errors,
       warnings: this.context.warnings,
-      sourceMap
+      sourceMap,
+      loop,
+      loopTempo
     };
   }
 
@@ -323,6 +379,18 @@ class Parser {
     }
 
     ctx.addError(`"${first}" is indented but isn't inside a component or section`);
+  }
+
+  /**
+   * Close any open section, component and attribute block
+   */
+  _closeBlocks() {
+    const ctx = this.context;
+    ctx.popScopesToIndent(0);
+    ctx.currentComponent = null;
+    ctx.currentTrigger = null;
+    ctx.currentAttribute = null;
+    ctx.skipIndent = null;
   }
 
   /**
@@ -520,6 +588,12 @@ class Parser {
       return;
     }
 
+    if (triggerType === 'instrument' && !scoreIdentifier.test(triggerName)) {
+      ctx.addError('Give the instrument a name, e.g. "instrument tines".');
+      ctx.skipIndent = indent;
+      return;
+    }
+
     if (triggerName && schema.validateName) {
       const why = schema.validateName(triggerName);
       if (why) {
@@ -586,6 +660,11 @@ class Parser {
         ctx.skipIndent = indent;
         return;
       }
+    }
+
+    // Long effect tails need a shared bus rather than one per note
+    if (currentScope.type === 'instrument' && ['delay', 'reverb'].includes(componentType)) {
+      ctx.addError(`Define ${componentType} at the left margin and use "effect ${componentName}" on master.`);
     }
 
     const success = this.store.addComponent(
@@ -691,6 +770,11 @@ class Parser {
       ctx.addWarning(`"${attributeName}" is already set on line ${ctx.attributeLines.get(attrKey)}; this line replaces it`);
     }
     ctx.attributeLines.set(attrKey, ctx.lineNumber);
+
+    if (!attrSchema && owner.kind === 'trigger' && owner.type === 'instrument') {
+      ctx.addError(`Unknown instrument setting "${attributeName}". Set attack, decay, sustain or release here. Indent oscillator settings under their oscillator.`);
+      return;
+    }
 
     if (!attrSchema) {
       this._warnUnknownAttribute(owner, attributeName);
@@ -1124,6 +1208,33 @@ class Parser {
         line,
         message: `No "play ${playName}" section: oscillator "${name}" uses the main play`,
       });
+    }
+  }
+
+  /**
+   * Every instrument needs a sound, and every track's instrument must
+   * exist. Definitions may follow the score, so this runs in pass 2.
+   */
+  _checkInstruments(loop) {
+    const names = new Set();
+    const error = (line, message) => this.context.errors.push({ line, message });
+    for (const [line, node] of this.context.sourceMap) {
+      if (node.kind !== 'trigger' || node.type !== 'instrument') continue;
+      const name = node.scopeKey.slice('instrument_'.length);
+      if (names.has(name)) {
+        error(line, `An instrument named "${name}" already exists. Give each sound a different name.`);
+        continue;
+      }
+      names.add(name);
+      const { oscillators } = this.store.getTriggerScopedComponents(node.scopeKey);
+      if (!Object.values(oscillators ?? {}).some(osc => osc.attributes.plays?.value !== 'bass' && osc.attributes.plays !== 'bass')) {
+        error(line, `Add an oscillator to instrument "${name}". A track needs at least one oscillator that plays chord or both.`);
+      }
+    }
+    for (const track of loop?.tracks ?? []) {
+      if (track.instrument && !names.has(track.instrument)) {
+        error(track.instrumentLine, `Unknown instrument "${track.instrument}". Define "instrument ${track.instrument}" at the left margin or remove this line to use the main sound.`);
+      }
     }
   }
 

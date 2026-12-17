@@ -60,18 +60,22 @@ export function formatDocument(text) {
     }
     while (stack.length > 1 && stack.at(-1) > r) stack.pop();
     if (r > stack.at(-1)) stack.push(r);
-    entries.push({ kind: 'code', level: stack.length - 1, content: tidyCode(content) });
+    entries.push({ kind: 'code', level: stack.length - 1, pad: line.match(/^[ \t]*/)[0], content: tidyCode(content) });
   }
 
   // A line at the left edge that can't start a section (an attribute like
   // `chord minor`, or a `modulation` line) was meant to be indented: put
   // it under the section above, and a modulation under its attribute
   const headers = new Set([
-    'variable',
+    'variable', 'loop', 'song',
     ...SchemaUtils.getAllComponentTypes(),
     ...SchemaUtils.getAllTriggerTypes(),
   ]);
   // (one level below the line above, so a second run reads it the same way)
+  const componentTypes = new Set(SchemaUtils.getAllComponentTypes());
+  let inSong = false, inInstrument = false, componentPad = null;
+  // Event rows sit inside the loop, a track, or a phrase within a track.
+  let eventLevel = 0;
   let prevCode = null;
   for (const e of entries) {
     if (e.kind === 'comment') {
@@ -80,8 +84,43 @@ export function formatDocument(text) {
       continue;
     }
     if (e.kind !== 'code') continue;
-    if (e.level === 0 && prevCode && !headers.has(kindOf(e.content))) {
-      e.level = kindOf(e.content) === 'modulation' ? prevCode.level + 1 : 1;
+    const kind = kindOf(e.content);
+    if (e.level === 0 && headers.has(kind)) {
+      // Only an indented instrument or note can belong to a track.
+      eventLevel = kind === 'loop' ? 1 : 0;
+      inSong = kind === 'song';
+      inInstrument = kind === 'instrument';
+      componentPad = null;
+    } else if (inSong && /^\d+$/.test(kind)) {
+      e.level = 1;
+    } else if (inInstrument) {
+      // Component headers are siblings. A dedented envelope setting
+      // belongs to the whole instrument, even after an oscillator.
+      if (componentTypes.has(kind)) {
+        componentPad = e.pad;
+        e.level = 1;
+      } else if (kind === 'modulation') {
+        e.level = componentPad ? 3 : 2;
+      } else {
+        if (kind === 'variable' ||
+            (componentPad?.startsWith(e.pad) && SchemaUtils.getTriggerAttributeSchema('instrument', kind))) {
+          componentPad = null;
+        }
+        e.level = componentPad ? 2 : 1;
+      }
+    } else if (eventLevel && kind === 'track') {
+      e.level = 1;
+      eventLevel = 2;
+    } else if (eventLevel >= 2 && kind === 'phrase') {
+      e.level = 2;
+      eventLevel = 3;
+    } else if (eventLevel && ['step', 'volume', 'instrument'].includes(kind)) {
+      e.level = Math.min(eventLevel, 2);
+    } else if (eventLevel && ['note', 'rest', 'chord'].includes(kind)) {
+      // Only chord changes nest inside a note, even after ragged typing.
+      e.level = kind === 'chord' ? eventLevel + 1 : eventLevel;
+    } else if (e.level === 0 && prevCode) {
+      e.level = kind === 'modulation' ? prevCode.level + 1 : 1;
     }
     prevCode = e;
   }
@@ -141,7 +180,6 @@ export function formatDocument(text) {
   flushComments();
 
   // 3. Blank lines between sections
-  const componentTypes = new Set(SchemaUtils.getAllComponentTypes());
   const out = [];
   sections.forEach((section, i) => {
     if (i > 0) {
