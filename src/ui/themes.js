@@ -189,6 +189,8 @@ export function applyTheme(id, { persist = true } = {}) {
   }
 
   current = theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = theme.paper || getComputedStyle(root).getPropertyValue('--bg-deep').trim() || meta.content;
   if (persist) {
     try { localStorage.setItem(STORAGE_KEY, theme.id); } catch (e) { /* best-effort */ }
   }

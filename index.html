@@ -1,33 +1,16 @@
-<!--
-  Clarity - A Text-Based Polyphonic Synthesizer
-  Built in 2026 by Nick Pyati.
-
-  Clarity is an innovative browser-based synthesizer that allows musicians and sound designers to
-  create and manipulate audio using a text-driven interface. Rather than clicking through traditional
-  knobs and sliders, users define their instrument by editing a structured text document that
-  dynamically generates the user interface.
-
-  The application features a split-pane design: the left pane contains a custom block-based text
-  editor with syntax highlighting, while the right pane displays dynamically generated controls that
-  update in real-time as you type. Users can create multiple oscillators with customizable parameters
-  including waveform type (sine, square, sawtooth, triangle), octave offset, and volume. Each
-  oscillator supports individual ADSR envelope controls for attack time, sustain level, and release time.
-
-  Built on the Web Audio API, Clarity provides true polyphonic playback with a sophisticated
-  polyphony manager that tracks multiple simultaneous notes. The synthesizer includes a master
-  compressor with adjustable threshold, ratio, knee, attack, and release parameters to prevent
-  clipping and shape the overall sound. Input methods include MIDI controller support and a virtual
-  keyboard mapped to your computer keyboard. The interface features keyboard shortcuts for
-  incrementing/decrementing values, adjusting text size and line spacing, and a command palette
-  accessible via slash commands for quick actions.
--->
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="author" content="Nick Pyati">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>clarity</title>
+  <title>Clarity</title>
+  <meta name="description" content="Clarity is a synthesizer you play in the browser and build by writing: type a few lines and the instrument, its controls and its keyboard appear.">
+  <meta name="theme-color" content="#1d1f21">
+  <meta property="og:title" content="Clarity: a synthesizer you write">
+  <meta property="og:description" content="Type a few lines and an instrument appears. Play it with your keyboard or a MIDI controller.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://npyati.github.io/clarity/">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
