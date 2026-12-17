@@ -7,6 +7,7 @@
  * edits parse into the instance store, which drives both the panel and
  * the audio engine; panel edits write back into the text.
  */
+import { Transaction } from '@codemirror/state';
 import { SEED_DOCUMENT } from './seed-document.js';
 import { TRIGGER_SCHEMAS, initializeChordValues } from './dsl/schemas.js';
 import { instanceStore } from './dsl/instance-store.js';
@@ -17,6 +18,8 @@ import { audioEngine, initializeAudioEngine } from './engine/engine.js';
 import { Transport } from './engine/transport.js';
 import { PRESETS } from './presets.js';
 import { createLibrary } from './instruments.js';
+import { encodeShare, decodeShare, sharePayload } from './share.js';
+import { showNotice, hideNotice } from './ui/notice.js';
 import { writeBackQuery, writeBackLine, writeBackChange } from './ui/write-back.js';
 import { createEditor, uiEditAnnotation } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
@@ -96,27 +99,12 @@ function loadSavedDocument() {
   }
 }
 
-// Shared instruments travel in the URL fragment (#doc=base64) — no backend
-function encodeDocForShare(text) {
-  return btoa(unescape(encodeURIComponent(text)));
-}
-
-function decodeSharedDocument() {
-  const match = location.hash.match(/^#doc=(.+)$/);
-  if (!match) return null;
-  try {
-    return decodeURIComponent(escape(atob(match[1])));
-  } catch (e) {
-    console.warn('Share link unreadable:', e);
-    return null;
-  }
-}
-
+// Shared instruments travel in the URL fragment (#doc=..., src/share.js)
 async function copyShareLink() {
-  const url = `${location.origin}${location.pathname}#doc=${encodeDocForShare(getDocumentText())}`;
+  const url = `${location.origin}${location.pathname}#doc=${await encodeShare(getDocumentText())}`;
   try {
     await navigator.clipboard.writeText(url);
-    console.log('Share link copied');
+    showNotice('Share link copied.', { timeout: 3000 });
   } catch (e) {
     // Clipboard denied — show the link so it can be copied manually
     window.prompt('Copy this share link:', url);
@@ -834,9 +822,16 @@ function showInstrumentName() {
   document.title = name ? `${name} · Clarity` : 'Clarity';
 }
 
+// Replacing the document starts a fresh undo history: the change isn't
+// recorded, and CodeMirror drops history it can't map through a whole-
+// document replacement. (Otherwise Cmd-Z after a switch brings back the
+// last instrument's text under the new one's name.)
 function replaceDocument(view, text) {
   stopAllNotes();
-  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: text },
+    annotations: Transaction.addToHistory.of(false),
+  });
 }
 
 function saveInstrument(view, { askName = false } = {}) {
@@ -846,21 +841,101 @@ function saveInstrument(view, { askName = false } = {}) {
     if (!name || !name.trim()) return true;
     name = name.trim();
   }
-  library.save(name, view.state.doc.toString());
+  if (!library.save(name, view.state.doc.toString())) {
+    showNotice(`Couldn't save "${name}": the browser's storage refused it.`);
+    return true;
+  }
   library.setCurrent(name);
   showInstrumentName();
   refreshInstrumentCommands();
   return true;
 }
 
-function switchTo(view, name, text) {
-  const current = library.current();
-  if (current && library.get(current) !== null) {
-    library.save(current, view.state.doc.toString());
+// Text that is never worth keeping: it can be opened again any time
+const replaceableTexts = () => [SEED_DOCUMENT, ...PRESETS.map(p => p.doc)];
+
+/**
+ * Put another document in the editor without losing the one there: a
+ * named instrument is saved first; unnamed work is kept in the library as
+ * "untitled, <date>". Says so under the editor, with one click back.
+ * `name` is the instrument being opened (null for a share link, starter or
+ * the seed). `opened` describes it for the notice.
+ */
+function switchTo(view, name, text, { opened = null } = {}) {
+  const prevName = library.current();
+  const prevText = view.state.doc.toString();
+  if (prevText === text && prevName === name) return true;
+
+  let kept = null;
+  if (prevName && library.has(prevName)) {
+    library.save(prevName, prevText);
+    kept = { name: prevName, named: true, created: false };
+  } else {
+    const result = library.keepUnnamed(prevText, { skip: replaceableTexts() });
+    if (result?.failed) {
+      showNotice('Your work couldn\'t be kept (the browser\'s storage is full), so it was not replaced. Save or copy it first.');
+      return true;
+    }
+    if (result) kept = { ...result, named: false };
   }
+
   library.setCurrent(name);
   replaceDocument(view, text);
   showInstrumentName();
+  refreshInstrumentCommands();
+
+  const parts = [];
+  if (opened) parts.push(`Opened ${opened}.`);
+  if (kept && !kept.named) parts.push(`Yours is kept as "${kept.name}".`);
+  if (parts.length && kept) {
+    showNotice(parts.join(' '), { actions: [{ label: 'go back', run: () => goBack(view, kept, text) }] });
+  } else if (parts.length) {
+    showNotice(parts.join(' '), { timeout: 4000 });
+  } else {
+    hideNotice();
+  }
+  return true;
+}
+
+// One click back to the work a switch replaced. The document it replaced
+// is kept in turn only if it was changed since it was opened.
+function goBack(view, kept, openedText) {
+  const text = library.get(kept.name);
+  if (text === null) return;
+  const nowText = view.state.doc.toString();
+  const nowName = library.current();
+  if (nowName && library.has(nowName)) library.save(nowName, nowText);
+  else if (nowText !== openedText) library.keepUnnamed(nowText, { skip: replaceableTexts() });
+
+  if (kept.named) {
+    library.setCurrent(kept.name);
+  } else {
+    library.setCurrent(null);
+    if (kept.created) library.remove(kept.name); // back to exactly where it was
+  }
+  replaceDocument(view, text);
+  showInstrumentName();
+  refreshInstrumentCommands();
+}
+
+// A `#doc=` link: open it as its own unnamed instrument and take it out of
+// the address bar, so a reload or a later save can't bring it back over
+// the user's work
+async function openShareLink(view) {
+  const payload = sharePayload(location.hash);
+  if (payload === null) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  let text = null;
+  try {
+    text = await decodeShare(payload);
+  } catch (e) {
+    console.warn('Share link unreadable:', e);
+  }
+  if (!text || !text.trim()) {
+    showNotice('That share link couldn\'t be read (it may have been cut short). Your work is unchanged.');
+    return;
+  }
+  switchTo(view, null, text, { opened: 'a shared instrument' });
 }
 
 function refreshInstrumentCommands() {
@@ -905,7 +980,7 @@ function libraryCommands() {
     ...PRESETS.map(preset => ({
       name: `Open Starter: ${preset.name}`,
       description: preset.description,
-      run: (view) => switchTo(view, null, preset.doc),
+      run: (view) => switchTo(view, null, preset.doc, { opened: `the ${preset.name} starter` }),
     })),
   ];
 }
@@ -979,7 +1054,7 @@ function createAppEditor(initialDoc) {
         } catch (e) {
           // Storage denied — still rebuild from seed
         }
-        switchTo(view, null, SEED_DOCUMENT);
+        switchTo(view, null, SEED_DOCUMENT, { opened: 'the seed document' });
       },
     },
     {
@@ -1082,10 +1157,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // Visualizer connects to the engine's persistent master gain
     initializeVisualizer();
 
-    // A share link beats the saved document, which beats the seed
-    const shared = decodeSharedDocument();
+    // The saved document, else the seed. A share link then opens over it
+    // as its own instrument, keeping the saved work in the library
     const saved = loadSavedDocument();
-    createAppEditor(shared !== null ? shared : (saved !== null ? saved : SEED_DOCUMENT));
+    createAppEditor(saved !== null ? saved : SEED_DOCUMENT);
     window.clarityEditor = editorView; // debug/e2e handle
 
     // First parse + panel + audio configuration
@@ -1096,6 +1171,10 @@ document.addEventListener('DOMContentLoaded', () => {
     wireTopBar();
 
     initClaudePanel({ getDoc: getDocumentText, setDoc: setDocumentText });
+
+    // A link pasted into a tab that already has Clarity open
+    openShareLink(editorView);
+    window.addEventListener('hashchange', () => openShareLink(editorView));
 
     console.log('Initialization complete!');
   } catch (error) {

@@ -804,7 +804,9 @@ class UIGenerator {
   _refName(attrValue) {
     const v = this._unwrap(attrValue);
     if (v && typeof v === 'object') return v.type === 'component_ref' || v.type === 'variable_ref' ? String(v.value) : null;
-    return typeof v === 'string' && v ? v : null;
+    // (`filter warm # note`: the comment isn't part of the name)
+    const name = typeof v === 'string' ? v.replace(/\s+#.*$/, '').trim() : '';
+    return name || null;
   }
 
   /**
