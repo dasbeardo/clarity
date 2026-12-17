@@ -20,7 +20,7 @@ import { PRESETS } from './presets.js';
 import { createLibrary } from './instruments.js';
 import { encodeShare, decodeShare, sharePayload } from './share.js';
 import { showNotice, hideNotice } from './ui/notice.js';
-import { writeBackQuery, writeBackLine, writeBackChange } from './ui/write-back.js';
+import { writeBackQuery, writeBackLine, writeBackChange, insertionPoint, formatWriteBackValue } from './ui/write-back.js';
 import { createEditor, uiEditAnnotation, setEditorDark } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
 import { mergeUpdate } from './editor/doc-merge.js';
@@ -308,18 +308,28 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
 
   const query = writeBackQuery(componentOrTrigger, name, attribute, Object.keys(TRIGGER_SCHEMAS));
   const line = writeBackLine(sourceMap.lines, query);
-  if (line === null || line > editorView.state.doc.lines) {
-    console.warn('Could not locate line to update:', componentOrTrigger, name, attribute);
-    return false;
+  const doc = editorView.state.doc;
+  let change;
+  if (line === null) {
+    // Not written yet (a control showing an inherited value): the line is
+    // added under its owner, so from now on it is set expressly
+    if (value === null || value === undefined || value === '') return true;
+    const at = insertionPoint(sourceMap.lines, query, (n) => (n >= 1 && n <= doc.lines ? doc.line(n).text : ''), doc.lines);
+    if (!at || at.after > doc.lines) {
+      console.warn('Could not locate line to update:', componentOrTrigger, name, attribute);
+      return false;
+    }
+    const end = doc.line(at.after).to;
+    change = { from: end, to: end, insert: `\n${at.indent}${attribute} ${formatWriteBackValue(value)}` };
+  } else {
+    if (line > doc.lines) return false;
+    // Only the value changes: comments, indent, a variable's range and the
+    // caret stay where they are (CodeMirror maps the selection through)
+    const kind = componentOrTrigger === 'variable' ? 'variable' : 'attribute';
+    change = writeBackChange(doc.line(line), kind, value, doc.length);
+    if (!change) return false;
+    if (editorView.state.sliceDoc(change.from, change.to) === change.insert) return true;
   }
-
-  // Only the value changes: comments, indent, a variable's range and the
-  // caret stay where they are (CodeMirror maps the selection through)
-  const docLine = editorView.state.doc.line(line);
-  const kind = componentOrTrigger === 'variable' ? 'variable' : 'attribute';
-  const change = writeBackChange(docLine, kind, value, editorView.state.doc.length);
-  if (!change) return false;
-  if (editorView.state.sliceDoc(change.from, change.to) === change.insert) return true;
 
   const annotations = [uiEditAnnotation.of(true)];
   if (!history) annotations.push(Transaction.addToHistory.of(false));

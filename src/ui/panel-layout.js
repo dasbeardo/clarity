@@ -64,3 +64,49 @@ export function groupVariables(vars) {
   if (current.length) groups.push(current);
   return groups;
 }
+
+/**
+ * Elements inherit what they don't set expressly. An attribute is
+ * inherited when its schema names a section it `inherits` from (an
+ * oscillator's envelope stages take master's) or gives the level it has
+ * `unset` (a key's volume is 100).
+ */
+export function isInherited(attrSchema) {
+  return !!attrSchema && (!!attrSchema.inherits || attrSchema.unset !== undefined);
+}
+
+/**
+ * The value in effect for an inherited attribute the owner doesn't set:
+ * { value, from }, where `from` is the section it comes from ('master') or
+ * 'unset'. Null if the attribute isn't inherited. `triggers` is the
+ * store's triggers; `resolve(raw, schema)` turns a written value (a number,
+ * a variable, an expression) into a number. Follows the engine's rule
+ * (src/engine/voice.js envelopeOf): the section's line, else its default.
+ */
+export function inheritedValue(attrSchema, attrName, { triggers = {}, triggerSchemas = {}, resolve = (raw) => raw } = {}) {
+  if (!isInherited(attrSchema)) return null;
+  const parent = attrSchema.inherits;
+  if (parent) {
+    const parentSchema = triggerSchemas[parent]?.attributes?.[attrName];
+    const raw = triggers[parent]?.attributes?.[attrName];
+    const isSet = raw !== null && raw !== undefined &&
+      !(typeof raw === 'object' && !raw.type && 'value' in raw && (raw.value === null || raw.value === undefined));
+    let value = isSet ? resolve(raw, parentSchema) : undefined;
+    if (value === null || value === undefined) value = parentSchema?.default;
+    if (value === null || value === undefined) value = attrSchema.unset ?? attrSchema.default;
+    return { value, from: parent };
+  }
+  return { value: attrSchema.unset, from: 'unset' };
+}
+
+/**
+ * The attributes a card shows: those written, in the order written, then
+ * each inherited one the owner leaves unset (shown with the value it takes)
+ */
+export function shownAttributes(written = {}, schemaAttributes = {}) {
+  const names = Object.keys(written);
+  for (const [name, attrSchema] of Object.entries(schemaAttributes)) {
+    if (!(name in written) && isInherited(attrSchema)) names.push(name);
+  }
+  return names;
+}

@@ -161,3 +161,52 @@ export function variableSliderRange(value, min, max, kept = null) {
     step: Math.min(kept.step, guess.step),
   };
 }
+
+/**
+ * Where to write an attribute its owner doesn't set yet (a slider showing
+ * an inherited value, moved): after the owner's last line of its own (and
+ * any lines indented under that one, such as a modulation), at the indent
+ * of its other lines, or two spaces in from its header. `lines` is the
+ * source map, `textOf(n)` a document line's text, `lineCount` the number
+ * of lines. Returns { after, indent }, or null if the owner isn't in the
+ * text.
+ */
+export function insertionPoint(lines, query, textOf, lineCount) {
+  if (!query || query.kind !== 'attribute') return null;
+  const indentOf = (n) => /^[ \t]*/.exec(textOf(n) || '')[0];
+  const isHeader = (node) => query.owner.kind === 'component'
+    ? node.kind === 'component' && node.name === query.owner.name
+    : node.kind === 'trigger' && node.scopeKey === query.owner.scopeKey;
+
+  // The owner's last block (a later block is the one that wins)
+  let header = null;
+  for (const [n, node] of lines) if (node && isHeader(node)) header = n;
+  if (header === null) return null;
+
+  // The block runs until a line no deeper than its header (the next
+  // component, section or variable)
+  const headerIndent = indentOf(header).length;
+  let last = header;
+  let indent = null;
+  for (const [n, node] of [...lines].sort((a, b) => a[0] - b[0])) {
+    if (n <= header || !node) continue;
+    if (indentOf(n).length <= headerIndent) break;
+    if ((node.kind === 'attribute' || node.kind === 'modulation') && node.owner && sameOwner(node.owner, query.owner)) {
+      last = n;
+      if (indent === null && node.kind === 'attribute') indent = indentOf(n);
+    }
+  }
+  // Lines indented under the owner's last line belong to it (a
+  // modulation's own lines); right under the header, insert straight away
+  let after = last;
+  if (last !== header) {
+    const base = indentOf(last).length;
+    for (let n = last + 1; n <= lineCount; n++) {
+      const text = textOf(n) || '';
+      if (!text.trim()) continue;
+      if (/^[ \t]*/.exec(text)[0].length <= base) break;
+      after = n;
+    }
+  }
+  return { after, indent: indent ?? indentOf(header) + '  ' };
+}
