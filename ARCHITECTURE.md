@@ -1,244 +1,191 @@
-# Clarity - New Architecture
+# How Clarity is built
 
-## Overview
+Clarity is a static site: Vite, vanilla JavaScript, CodeMirror 6 for the
+editor and the Web Audio API for sound. There is no backend. The one
+server-side piece, the Claude panel's endpoint, exists only on the
+development server.
 
-The new architecture implements a **generic, schema-driven system** that eliminates hard-coded component logic. The system is based on **4 element types** (Triggers, Components, Attributes, Variables) with clear nesting rules and scope semantics.
+The rule the code is built around: **the text is the instrument.** Every
+edit re-parses the whole document into a fresh instance store, and
+everything else (the sound, the panel, the editor's colours and
+diagnostics) is drawn from that store. A panel control never holds a value
+of its own; it edits the number in the text, and the text is parsed again.
 
-## Architecture Files
-
-### 1. **schemas.js** - Component and Attribute Schemas
-Defines all component types (oscillator, lfo, envelope, filter, compressor) and their attributes with:
-- Type system (number, enum, percentage, time, frequency, component references)
-- Validation rules (min, max, step, allowed values)
-- UI hints (control type, labels)
-- Modulation routing rules (what can modulate what)
-
-Key features:
-- `COMPONENT_SCHEMAS` - All component type definitions
-- `TRIGGER_SCHEMAS` - Trigger definitions (master, note, key)
-- `SchemaUtils` - Helper functions for schema access
-- `initializeChordValues()` - Populates chord enum from chords.js
-
-### 2. **instance-store.js** - Scope-Based Instance Storage
-Manages all component instances and variables with scope awareness:
-- Organizes components by scope (global, master, note, key)
-- Tracks variable values and overrides
-- Name registry for uniqueness validation
-- Scope resolution for variable lookups
-
-Key features:
-- `instanceStore.addComponent()` - Create component instance
-- `instanceStore.addVariable()` - Create variable
-- `instanceStore.setVariableOverride()` - Override variable in scope
-- `instanceStore.resolveVariable()` - Resolve with scope chain
-- `instanceStore.getAllComponentsInScope()` - Get all available components
-
-### 3. **parser.js** - Generic Parser
-Parses document text and builds instance store:
-- Recognizes 4 element types by syntax
-- Handles indentation for scope nesting
-- Resolves references (values, variables, components)
-- Schema-driven validation
-
-Syntax recognition:
-- `variable [name] = [value]` → Variable
-- `master|note|key [name]` → Trigger
-- `[componentType] [name]` → Component
-- `[attrName] [value]` → Attribute
-
-Key features:
-- `parser.parse(text)` - Main parse function
-- Returns errors and warnings
-- Builds complete instance store from text
-
-### 4. **audio-engine.js** - Generic Audio Engine
-Creates Web Audio nodes from instance store:
-- Generic component instantiation based on type
-- Automatic modulation routing from attribute references
-- Scope-aware note creation
-- Variable resolution
-
-Key features:
-- `audioEngine.initializeMaster()` - Create master chain
-- `audioEngine.createNote(name, freq, keyScope)` - Create note
-- `NoteInstance` class - Manages oscillators, envelopes, LFOs per note
-- Automatic pitch modulation via LFO references
-- Master envelope application
-
-### 5. **ui-generator.js** - Generic UI Generation
-Generates UI controls dynamically from schemas:
-- Iterates instance store to create sections
-- Schema-driven control generation (sliders, dropdowns, etc.)
-- Shows variable references
-- Updates instance store on interaction
-
-Key features:
-- `uiGenerator.generateUI(container)` - Generate full UI
-- Automatic control type selection based on attribute schema
-- Variable reference display
-- Component reference dropdowns
-
-## Element Types
-
-### 1. **Triggers** (Scope Creators)
-Define where components and variables exist:
-- `master` - Special global scope with attributes
-- `note [name]` - Note-specific scope (e.g., `note c4`)
-- `key [char]` - Key-triggered scope (e.g., `key a`)
-
-Can contain:
-- Components (create scoped instances)
-- Attributes (for `master` only)
-- Variable overrides
-
-### 2. **Components** (Functional Units)
-Audio processing units:
-- `oscillator [name]` - Sound source
-- `lfo [name]` - Low frequency modulator
-- `envelope [name]` - ADSR envelope
-- `filter [name]` - Audio filter
-- `compressor [name]` - Dynamic compressor
-
-Can contain:
-- Attributes only (not other components)
-
-### 3. **Attributes** (Properties)
-Shape components:
-- Direct values: `wave sawtooth`
-- Variable references: `volume my_volume`
-- Component references: `pitch vibrato` (modulation)
-
-### 4. **Variables** (Indirection Layer)
-Reusable values with scope overrides:
-- Syntax: `variable [name] = [value]`
-- Can be overridden in nested scopes
-- Enable flexible parameter control
-
-## Nesting Rules
+## Data flow
 
 ```
-Trigger (master, note, key)
-├── Component (oscillator, lfo, envelope, filter, compressor)
-│   └── Attribute (wave, pitch, volume, etc.)
-├── Attribute (master only - volume, attack, etc.)
-└── Variable override
+                 schemas.js  (what exists, its ranges, units, defaults)
+                     |
+document text ---> parser ---> instance store ---> engine  (sound)
+   ^   (CodeMirror)  |               |
+   |                 |               +-----------> panel   (controls)
+   |                 +--> source map, errors, warnings
+   |                          |
+   |                          +--> editor: diagnostics, section colours,
+   |                                       cursor -> panel focus
+   |
+   +---- write-back: a slider, MIDI knob or Claude edit changes the text
 ```
 
-Key rules:
-- **Components cannot nest inside components** - they reference via attributes
-- **Triggers create scope** for components and variables
-- **Indentation defines scope hierarchy**
+1. **Edit.** `src/editor/editor.js` reports every change. `src/app.js`
+   waits 60 ms for typing to settle (`scheduleSync`), then parses.
+2. **Parse.** `parser.parse(text)` (`src/dsl/parser.js`) empties the store
+   and rebuilds it. Pass 1 reads every line; pass 2 resolves names, since a
+   name may be used above the line that declares it, then checks
+   modulations, `play` references and unused components. It returns
+   `{ success, errors, warnings, sourceMap }`.
+3. **Apply.** `engine.applySnapshot()` (`src/engine/engine.js`) brings the
+   running audio graph up to date: values change in place, and if the
+   master chain's structure changed (a filter added, an effect renamed) a
+   new chain is built and crossfaded in. Held notes follow the new values.
+4. **Draw.** The panel (`src/ui/panel.js`) is regenerated for the section
+   under the cursor, or for everything matching the panel filter. Errors
+   and warnings become underlines in the editor
+   (`src/editor/diagnostics.js`) and a line under it.
+5. **Write back.** Moving a control calls
+   `window.updateTextFromUIChange(type, name, attribute, value)` in
+   `app.js`. The source map finds the line, `src/ui/write-back.js` works out
+   the smallest change (only the value; comments, indentation and a
+   variable's range stay), and the edit is dispatched with
+   `uiEditAnnotation`. Annotated edits re-parse and update the sound at
+   once but don't rebuild the panel, so a slider survives its own drag.
+   MIDI knobs (`cc` sections) take the same path, batched to one write per
+   frame and kept out of undo.
 
-## Example Document
+## Schemas: the single source
 
-```
-# Variables for easy control
-variable vibrato_depth = 30
-variable vibrato_rate = 5
+`src/dsl/schemas.js` declares every component (`oscillator`, `lfo`,
+`lowpass`, `delay`...) and section (`master`, `play`, `bass`, `note`,
+`key`, `pad`, `cc`) with its attributes: type, range, step, default, unit,
+description, and how it takes modulation (`modulationUnit`,
+`modulationTiming`, or `noModulation` with a reason). A loop at the bottom
+gives every number `acceptsModulation`, and every section a `color`.
 
-# Components
-oscillator lead
-  wave sawtooth
-  pitch vibrato     # References LFO component
-  volume 70
+Everything else reads the schemas rather than repeating them:
 
-lfo vibrato
-  rate vibrato_rate  # References variable
-  depth vibrato_depth
-  wave sine
+- the parser validates and clamps against them;
+- the panel picks a control for each attribute;
+- the palette generates its *New ...* commands from the defaults;
+- the editor's highlighting (`src/editor/language.js`) takes its keywords
+  from them;
+- Cmd/Ctrl+Up/Down (`src/editor/increment.js`) steps by their step and
+  stops at their range;
+- the component factory picks node builders by `role`;
+- the syntax cheatsheet and the reference given to Claude
+  (`src/ui/cheatsheet.js`, `syntaxMarkdown()`) are generated from them, and
+  a test parses every block of that reference.
 
-filter main
-  frequency 2000
+An oscillator's `attack`, `decay`, `sustain` and `release` carry
+`inherits: 'master'` and no default: unset, the voice uses master's.
+Elements inherit unless set expressly.
 
-master
-  volume 80
-  filter main       # References filter component
+## Modules
 
-# Note-specific overrides
-note c4
-  variable vibrato_depth = 50   # Override variable for C4
+### `src/dsl/` — the language
 
-# Key-triggered changes
-key a
-  variable vibrato_depth = 100  # More vibrato when 'a' is held
-```
+| File | What it does |
+| --- | --- |
+| `schemas.js` | Components, sections, attributes, modulation rules. |
+| `parser.js` | Text to store, in two passes; errors and warnings with line numbers and "did you mean"; trailing `#` comments; the source map. |
+| `instance-store.js` | The parsed instrument: components by scope (global, or inside a `note`/`key`/`pad` section), section attributes, variables with ranges and per-section overrides, and a registry that keeps names unique. One shared `instanceStore`. |
+| `expression.js` | Safe arithmetic over numbers and variable names (`rate vibrato_rate * 2`). |
+| `chords.js` | Chord names and their intervals. |
+| `name-pool.js` | Words for naming what the palette inserts. |
 
-## Scope Resolution
+The source map is `Map<line, node>`, where a node is a section, component,
+variable, attribute or modulation line, and an attribute's node points to
+its owner. The app uses it to focus the panel on the cursor's section, to
+find the line a control writes to, and to place diagnostics.
 
-**Variable Resolution:**
-1. Check trigger-specific override (e.g., `key_a`)
-2. Check trigger-specific definition
-3. Check global scope
-4. Use attribute default
+### `src/engine/` — the sound
 
-**Component References:**
-- Components are globally unique (no shadowing)
-- Note-scoped components can reference global components
-- Global components cannot reference trigger-scoped variables
+| File | What it does |
+| --- | --- |
+| `engine.js` | `AudioEngine`: the master chain, notes and voices. `noteOn` works out the chord (held key or pad, then `note c4`, then `note c`, then master), voices it, and returns a handle holding every voice it started, so `noteOff` never recomputes anything. Arpeggios, strums and the bass line are scheduled here. Voice stealing past 64 voices. |
+| `voice.js` | One sounding tone: oscillator, its own filter (one per note), envelope, volume, velocity and chord balance, section effects. Re-reads the store on `refresh()`, so a held note follows edits. |
+| `component-factory.js` | Builds Web Audio nodes for components by role: processors (filters, effects, compressor) and modulators (lfo, noise, envelope, and the built-in velocity, key and bend). The master limiter. |
+| `modulation.js` | One reading of modulation for every attribute: its own line plus any on the variables it uses. `live` modulations connect a node to an AudioParam; `note` ones (envelope times, octave, arpeggio rate) are computed as each note or step starts. |
+| `envelopes.js` | ADSR scheduling that records breakpoints, so a release starts from the exact current level without clicks. |
+| `voicing.js` | Chord voicing as pure functions: close, open, drop2, spread, register, voice leading. |
+| `transport.js` | Lookahead scheduler for arpeggio and bass steps; times are absolute, so the engine's `when` arguments work for scheduled and live notes alike. |
+| `resolve.js` | Turns a stored value (number, variable, expression) into a number for a given scope. |
+| `param.js`, `noise.js` | Smooth AudioParam changes; the shared noise buffer. |
 
-## Benefits
+The master chain is
+`voices -> bus -> [compressor] -> [filter] -> [effect] -> [limiter] -> [volume modulation] -> master gain -> output`.
+The visualizer and recorder tap the master gain.
 
-### ✅ **Extensibility**
-- Add new component types: define schema only
-- Add new attributes: update schema, no code changes
-- Add new triggers: follow same pattern
+### `src/editor/` — the text
 
-### ✅ **Flexibility**
-- Variables enable complex parameter control
-- Scope-based overrides without duplication
-- Target-based modulation routing (component owns connections)
+| File | What it does |
+| --- | --- |
+| `editor.js` | The CodeMirror setup, and `uiEditAnnotation`, which marks edits that came from the panel. |
+| `language.js` | Highlighting and `#` comment toggling. |
+| `diagnostics.js` | Parse errors and warnings as underlines and gutter marks. |
+| `palette.js` | The `/` and Cmd/Ctrl+P command palette. *New* commands come from the schemas; the app passes in the rest. |
+| `format.js` | *Format Document*: rebuilds indentation from the nesting and tidies spacing and blank lines without changing meaning. |
+| `increment.js` | Cmd/Ctrl+Up/Down nudges the number under the cursor. |
+| `doc-merge.js` | Applies outside edits (Claude, Format) as small diffs, so the caret and undo behave. |
+| `variable-links.js` | A variable's name links to its definition (Cmd/Ctrl-click or F12). |
+| `section-colors.js`, `appearance.js` | Section colour dots; text size and line spacing. |
 
-### ✅ **Maintainability**
-- Single source of truth (schemas)
-- No hard-coded component logic
-- Generic parsing, audio, and UI code
+### `src/ui/` — everything around the text
 
-### ✅ **Readability**
-- Natural language syntax
-- Clear hierarchy via indentation
-- No code-y keywords
+| File | What it does |
+| --- | --- |
+| `panel.js`, `panel-layout.js` | The instrument panel, generated from the store and schemas. |
+| `write-back.js` | Pure functions for panel-to-text edits. |
+| `filter.js` | The panel filter field. |
+| `help.js`, `cheatsheet.js`, `dialog.js` | The About dialog, the schema-generated syntax cheatsheet, and the focus handling they share. Only one is open at a time. |
+| `notice.js` | The one-line status under the editor ("Yours is kept as ..., go back"). |
+| `readout.js` | What is playing, shown above the keyboard. |
+| `visualizer.js` | Oscilloscope and spectrum. |
+| `section-colors.js` | A colour for every section, from `color` or picked automatically. |
+| `themes.js`, `theme.js` | Design tokens. Choosing a theme is switched off for now (`THEMES_ENABLED`); the app wears one look. |
+| `wordmark.js` | The drawn wordmark, built from `design/wordmark.svg` by `scripts/build-wordmark.mjs`. |
+| `claude-panel.js` | The Claude chat panel (see below). |
 
-## Testing
+### `src/` — the app
 
-Open `test-integration.html` in a browser to:
-1. See the parser process example document
-2. View generated UI from instance store
-3. Play test notes with the audio engine
-4. Inspect debug output
+| File | What it does |
+| --- | --- |
+| `main.js` | Entry point: fonts, then `app.js`. |
+| `app.js` | Wires it all together: the parse and apply pipeline, write-back, the computer keyboard and MIDI (notes, bend, sustain, pads, CC), recording, the instrument library, share links, palette commands and layout. |
+| `seed-document.js` | The instrument a first visit opens with. |
+| `presets.js` | The seven starters, plain documents like the seed. |
+| `instruments.js` | The named-instrument library in localStorage. Unnamed work about to be replaced is kept there as "untitled, <date>". |
+| `share.js` | Share links: the document, deflate-compressed and base64url-encoded, in `#doc=`. Older uncompressed links still open. |
 
-## Migration Path
+The working document autosaves to localStorage (`clarity.doc`) on every
+parse.
 
-The new architecture is complete and functional. To migrate the full application:
+## The Claude panel
 
-1. **Update script.js** to use new systems:
-   - Replace `syncUIFromText()` with `parser.parse()` + `uiGenerator.generateUI()`
-   - Replace `Note` class with `audioEngine.createNote()`
-   - Replace hard-coded UI functions with generic generation
+`claude-live-plugin.js` is Vite dev-server middleware. For each chat it
+writes the document and a generated `SYNTAX.md` into its own folder under
+`.claude-live/`, runs the local `claude` CLI headless with file tools
+confined to that folder, and streams the reply back. Edits the CLI makes to
+the document are pushed into the editor mid-turn through `doc-merge.js`.
+The endpoint answers only requests from this machine (a loopback address,
+a local Host, and no other site's Origin), since the CLI runs as you. A production build has no endpoint, and the
+panel's button explains how to run Clarity locally instead.
 
-2. **Update text editor integration**:
-   - Call `parser.parse()` on document change
-   - Regenerate UI from instance store
-   - Update audio engine configuration
+## Tests
 
-3. **Preserve existing features**:
-   - MIDI input handling
-   - Keyboard mapping
-   - Command palette
-   - Syntax highlighting
+`npm test` runs Vitest in Node (`test/`). The engine tests use a fake
+AudioContext (`test/helpers/fake-audio.js`). The seed document, every
+starter and every block of the syntax reference must parse without errors
+or warnings, so a language change that breaks one fails the build.
+`e2e-driver.html` and `audio-render-test.html` are manual in-browser
+harnesses for the dev server.
 
-4. **Testing**:
-   - Verify all existing documents parse correctly
-   - Test audio playback matches current behavior
-   - Validate UI generation
+## Adding things
 
-## Future Enhancements
-
-With this architecture, future additions are straightforward:
-
-- **New component types**: Add schema, audio node factory
-- **New modulation targets**: Update schema `acceptsModulation`
-- **New triggers**: Add to `TRIGGER_SCHEMAS`
-- **Complex routing**: Extend attribute types
-- **User-defined components**: Make schemas dynamic
-
-The system is designed for growth without complexity.
+- **A new attribute:** add it to the schema. The parser, panel, palette,
+  highlighting and cheatsheet pick it up. If it is a number the engine must
+  hear, read it where the node is built (`component-factory.js` or
+  `voice.js`).
+- **A new component type:** a schema entry with a `role`, and a builder in
+  `component-factory.js` if it makes a new kind of node.
+- **A new section type:** a schema entry in `TRIGGER_SCHEMAS`, and the
+  engine code that gives it meaning.

@@ -1,10 +1,10 @@
 /**
- * Help / readme — what Clarity is and how to drive it. Opened from the
- * command palette ("Help") or by clicking the clarity.instrument header.
- * Syntax details live in the schema-generated cheatsheet; this links to it
- * rather than duplicating it.
+ * About Clarity: what it is, how to make a sound, where the commands are.
+ * Opened from the wordmark, the top bar's "help" and the palette ("Help").
+ * Everything else is a link away: the syntax and shortcuts live in the
+ * schema-generated cheatsheet, the rest in the README.
  */
-import { toggleCheatsheet } from './cheatsheet.js';
+import { toggleCheatsheet, closeCheatsheet } from './cheatsheet.js';
 import { holdFocus } from './dialog.js';
 
 const REPO_URL = 'https://github.com/npyati/clarity';
@@ -16,70 +16,31 @@ export const LOCAL_SETUP_HTML = `
     <li>Get Clarity and start it:
       <pre>git clone ${REPO_URL}
 cd clarity
-npm install
+npm ci
 npm run dev</pre>
     </li>
     <li>Open the address it prints (usually <code>localhost:5173</code>). The Claude button is live there.</li>
   </ol>`;
 
-const SHORTCUTS = [
-  ['/', 'command palette, on an empty line'],
-  ['⌘P', 'command palette, anywhere'],
-  ['⌘↑ ⌘↓', 'nudge the number under the cursor (add ⇧ for ×10)'],
-  ['⌘K', 'focus the playing keyboard'],
-  ['⌘S', 'save instrument'],
-  ['⌘= ⌘−', 'text size'],
-  ['⌘] ⌘[', 'line spacing'],
-  ['⌘/', 'comment out a line'],
-  ['⇧⌥F', 'format document: tidy indents and spacing'],
-  ['⌘J', 'Claude panel (when running locally)'],
-  ['Esc', 'close this'],
-];
-
-function content() {
+export function content() {
   return `
-    <p class="help-lede">Clarity is a synthesizer you write. The document on the left <em>is</em> the instrument:
-    every line becomes sound, and the panel in the middle is generated from the text.</p>
+    <p class="help-lede">Clarity is a synthesizer you write. The text on the left is the instrument:
+    change a line and you hear it. The panel beside it shows a control for each number, and moving one rewrites the text.</p>
 
-    <h3>how it works</h3>
-    <p>Declare components (<code>oscillator</code>, <code>lfo</code>, <code>filter</code>, <code>envelope</code>, effects…)
-    and indent their attributes under them. Edits are heard immediately. The middle panel shows sliders for whatever
-    your cursor is on; moving a slider rewrites the number in the text, so the document stays the single source of truth.</p>
-    <p>Wire things together by name: <code>modulation vibrato</code> under an attribute modulates it,
-    <code>variable</code>s can be shared and given ranges, and attributes accept math like <code>vibrato_rate * 2</code>.</p>
-    <p><button class="help-link" data-action="syntax">Open the syntax reference →</button></p>
+    <h3>make a sound</h3>
+    <p>Click the keyboard strip along the bottom, then play your computer keys. The letter rows are notes,
+    from C3 on <kbd>Z</kbd> upwards. In the starting document, hold a number key from <kbd>1</kbd> to <kbd>8</kbd>
+    for a chord while you play a letter for its root. A MIDI keyboard works too. <kbd>Esc</kbd> takes you back to the text.</p>
 
-    <h3>playing</h3>
-    <p>Click the keyboard on the right (or press ⌘K), then play your computer keyboard: four rows,
-    chromatic from C3, from <kbd>Z</kbd> up to <kbd>0</kbd>. Keys can carry their own settings with a <code>key</code> scope.
-    A key with a <code>chord</code> is a chord key: hold it and play roots with the other hand (the starter document puts chords on <kbd>1</kbd>–<kbd>8</kbd>).
-    <code>play</code> strums or arpeggiates held chords (name one, like <code>play sparkle</code>, and give an oscillator <code>play sparkle</code> to play it differently from the rest), and <code>bass</code> adds a bass line. Try the starters from the <kbd>/</kbd> palette.
-    A MIDI keyboard works too, and MIDI CC can drive any variable that has a range.</p>
+    <h3>commands</h3>
+    <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere, for every command:
+    new sections, starters, saving, share links, recording. The top bar has the common ones.</p>
 
-    <h3>shortcuts</h3>
-    <div class="help-keys">
-      ${SHORTCUTS.map(([k, d]) => `<kbd>${k}</kbd><span>${d}</span>`).join('')}
-    </div>
+    <p class="help-more"><button class="help-link" data-action="syntax">Syntax reference and shortcuts</button>
+    · <a href="${REPO_URL}#readme" target="_blank" rel="noopener">How it works, and running it on your computer</a></p>
 
-    <h3>keeping & sharing</h3>
-    <p>Your document saves in this browser automatically. From the palette: <em>Copy Share Link</em> puts the whole
-    instrument in a URL, <em>Start Recording</em> captures the output as audio, and <em>Reset to Seed Document</em>
-    brings back the example.</p>
-
-    <h3>colours</h3>
-    <p>Clarity is printed in two inks on paper, like a risograph. Type <em>Theme</em> in the palette to pick one of
-    thirteen ink pairs, or the classic dark and light. Your choice is remembered; <code>?theme=riso-night</code>
-    in the address picks one for a single visit. <em>Toggle Top Bar</em> and <em>Toggle Ruled Panes</em> change the layout.</p>
-
-    <h3>claude</h3>
-    <p>When Clarity runs on your own computer, the Claude button opens a chat with Claude Code that edits the
-    instrument live: ask for "a warmer pad" or "add a slow filter sweep" and watch the text and sound change.
-    Each tab is its own conversation. On the web version the button explains this instead, because the hosted
-    site has no way to reach Claude Code on your machine.</p>
-    ${LOCAL_SETUP_HTML}
-
-    <p class="help-foot">Built in 2026 by Nick Pyati · <a href="${REPO_URL}" target="_blank" rel="noopener">source</a></p>
-    <p class="help-foot">Set in <a href="https://github.com/Omnibus-Type/Archivo" target="_blank" rel="noopener">Archivo</a> by Omnibus-Type,
+    <p class="help-foot">Built in 2026 by Nick Pyati · <a href="${REPO_URL}" target="_blank" rel="noopener">source</a>.
+    Set in <a href="https://github.com/Omnibus-Type/Archivo" target="_blank" rel="noopener">Archivo</a> by Omnibus-Type,
     <a href="https://github.com/hafontia/Fredoka-One" target="_blank" rel="noopener">Fredoka</a> by the Fredoka Project Authors,
     and <a href="https://www.jetbrains.com/lp/mono/" target="_blank" rel="noopener">JetBrains Mono</a> by JetBrains, all under the SIL Open Font License.</p>`;
 }
@@ -105,6 +66,10 @@ export function toggleHelp() {
     closeHelp();
     return;
   }
+
+  // One dialog at a time: help and the cheatsheet never stack
+  // (focus goes back to where it was first, so it returns there after)
+  closeCheatsheet();
 
   dialog = document.createElement('div');
   dialog.id = 'help';

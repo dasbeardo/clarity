@@ -1,8 +1,10 @@
 /**
  * Syntax cheatsheet — generated from the schemas, so it can never drift
- * from what the parser actually accepts.
+ * from what the parser actually accepts. It also lists the playing keys and
+ * shortcuts, which the About dialog (help.js) links here for.
  */
 import { holdFocus } from './dialog.js';
+import { closeHelp } from './help.js';
 import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, BUILT_IN_SOURCES, modulationHelp } from '../dsl/schemas.js';
 
 const GENERAL = [
@@ -11,14 +13,36 @@ const GENERAL = [
   ['attribute value', 'set an attribute (2-space indent)'],
   ['attribute variable_name', 'bind an attribute to a variable'],
   ['rate vibrato_rate + 2', 'math expressions (+ - * / parentheses)'],
-  ['    modulation vibrato', 'modulate the attribute above (4-space indent)'],
+  ['    modulation vibrato', 'modulate the attribute above (4-space indent) with an lfo, envelope or noise'],
   ['    modulation vibrato * 0.5', 'modulation at half depth'],
   ['    modulation vibrato * wobble', 'the amount can be a variable or an expression'],
   ['    modulation velocity', 'how hard the key was struck (0 to 1)'],
   ['    modulation key * 0.5', 'which note: octaves from middle C, so higher notes go further'],
   ['    modulation bend', 'the pitch wheel or strip (-1 to 1)'],
   ['variable cutoff = 800\n  modulation sweep', 'a modulated variable moves everything that uses it'],
-  ['# comment', 'ignored by the parser'],
+  ['oscillator lead\n  filter tone', 'its own filter (a lowpass, highpass, bandpass or notch by name), one per note'],
+  ['oscillator lead\n  release 2000', "attack, decay, sustain and release are master's unless set here"],
+  ['key 1\n  chord 0 4 7', 'a chord by name (major, minor7...) or by semitones above the root'],
+  ['note c\n  chord minor', 'every C in any octave; note c4 is that one note'],
+  ['# comment', 'ignored, on its own line or after a value'],
+];
+
+// One way of writing keys throughout (Cmd on a Mac, Ctrl elsewhere)
+export const KEYS = [
+  ['Z X C … P', 'notes, chromatic from C3 on Z (click the keyboard strip first)'],
+  ['1 2 3 … 0', 'more notes, or chords where a key section gives them one (1-8 in the starting document)'],
+  ['Esc', 'from the keyboard back to the text; closes a dialog'],
+  ['/', 'command palette, on an empty line'],
+  ['Cmd/Ctrl + P', 'command palette, anywhere'],
+  ['Cmd/Ctrl + ↑ / ↓', 'nudge the number under the cursor (add Shift for ×10)'],
+  ['Cmd/Ctrl + K', 'focus the playing keyboard'],
+  ['Cmd/Ctrl + S', 'save instrument'],
+  ['Cmd/Ctrl + /', 'comment a line in or out'],
+  ['Cmd/Ctrl-click, F12', "go to a variable's definition"],
+  ['Shift + Alt + F', 'format document: tidy indents and spacing'],
+  ['Cmd/Ctrl + = / −', 'text size'],
+  ['Cmd/Ctrl + ] / [', 'line spacing'],
+  ['Cmd/Ctrl + J', 'Claude panel (when running on your computer)'],
 ];
 
 function exampleFor(type, schema, name) {
@@ -61,18 +85,12 @@ function buildContent() {
     [exampleFor(type, schema, 'name'), schema.description || type]
   ));
 
-  addGroup('scopes & triggers', Object.entries(TRIGGER_SCHEMAS).map(([type, schema]) => {
+  addGroup('sections', Object.entries(TRIGGER_SCHEMAS).map(([type, schema]) => {
     const name = { note: 'c4', key: 'f', pad: '1', cc: '74' }[type];
     return [exampleFor(type, schema, name), schema.description || type];
   }));
 
-  addGroup('playing', [
-    ['Z-/ · A-; · Q-P · 1-0', 'chromatic keyboard from C3 (click the panel first)'],
-    ['Cmd/Ctrl + ↑/↓', 'nudge the value under the cursor (Shift = ×10)'],
-    ['/', 'command palette (empty line) · Cmd/Ctrl+P anywhere'],
-    ['Cmd/Ctrl + K', 'focus the playing keyboard'],
-    ['Shift + Alt + F', 'format document: tidy indents and spacing'],
-  ]);
+  addGroup('keys', KEYS);
 
   return root;
 }
@@ -90,6 +108,10 @@ const BASICS = [
   ['variable wobble = 0.5 [0, 1]\n\noscillator lead\n  pitch 0\n    modulation vibrato * wobble\n\nlfo vibrato\n  rate 5', 'the amount can be a variable (or an expression of them)'],
   ['oscillator lead\n  wave sawtooth\n  filter tone\n  attack 300\n    modulation velocity * -0.5\n\nlowpass tone\n  frequency 800\n    modulation key * 0.5', 'built-in sources: velocity (0 to 1), key (octaves from middle C), bend (-1 to 1); they count as depth 100'],
   ['variable cutoff = 800 [200, 4000]\n  modulation sweep\n\nlfo sweep\n  rate 0.2\n  depth 30\n\nlowpass tone\n  frequency cutoff\n\nmaster\n  filter tone', 'a modulation under a variable moves every attribute that uses it'],
+  ['oscillator lead\n  wave sawtooth\n  filter tone\n\nlowpass tone\n  frequency 600\n    modulation sweep\n\nenvelope sweep\n  attack 10\n  decay 300\n  sustain 20', "an oscillator's own filter: each note gets one, so an envelope on it sweeps every key press"],
+  ['master\n  attack 10\n  release 800\n\noscillator lead\n  release 2000\n\noscillator pad\n  wave triangle', "an oscillator's attack, decay, sustain and release are master's unless it sets its own (lead keeps master's attack, pad all four)"],
+  ['key 1\n  chord 0 4 7 11', 'a chord by semitones above the root, where a chord name would go'],
+  ['note c\n  chord minor', 'a note section without an octave sets the chord of every C; note c4 is that one note'],
   ['play\n  mode arp\n  rate 1/8\n    modulation speed\n\nlfo speed\n  rate 0.1\n  depth 50', 'note-time numbers (arpeggio, strum, envelope times) are read as each note or step starts'],
   ['# a comment on its own line\noscillator lead\n  volume 50   # or after a value', 'comments are ignored by the parser'],
 ];
@@ -187,7 +209,9 @@ export function syntaxMarkdown() {
   lines.push(
     '## Wiring notes',
     '',
-    '- `master` `filter` / `compressor` / `effect` attributes take a component NAME (e.g. `effect echo`); a filter or effect master does not name does nothing.',
+    '- `master` `filter` / `compressor` / `effect` attributes take a component NAME (e.g. `effect echo`); a filter or effect nothing names does nothing.',
+    '- An oscillator\'s own `filter <name>` gives each of its notes a copy of that filter.',
+    '- Elements inherit unless set expressly: an oscillator without `attack`, `decay`, `sustain` or `release` uses master\'s.',
     '- Every number can carry `    modulation <source>` (4-space indent), optionally scaled: `modulation vibrato * 0.5`, or by a variable: `modulation vibrato * wobble`. Each attribute above says how its depth reads and whether it moves while sounding or is read as each note starts.',
     `- Sources: an lfo, envelope or noise by name, or built in: ${Object.entries(BUILT_IN_SOURCES).map(([k, v]) => `\`${k}\` (${v})`).join(', ')}. Built-in sources count as depth 100.`,
     '- A `variable` line can carry a modulation too: it moves every attribute that uses the variable, as if written under each.',
@@ -206,7 +230,7 @@ let panel = null;
 let release = null;
 let onKey = null;
 
-function closeCheatsheet({ restore = true } = {}) {
+export function closeCheatsheet({ restore = true } = {}) {
   if (!panel) return;
   panel.remove();
   panel = null;
@@ -220,6 +244,9 @@ export function toggleCheatsheet() {
     closeCheatsheet();
     return;
   }
+
+  // One dialog at a time: help and the cheatsheet never stack
+  closeHelp();
 
   panel = document.createElement('div');
   panel.id = 'cheatsheet';

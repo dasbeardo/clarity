@@ -405,7 +405,7 @@ const COMPONENT_SCHEMAS = {
 
   envelope: {
     role: ComponentRole.MODULATOR,
-    description: 'ADSR envelope for modulation',
+    description: 'Envelope (attack, decay, sustain, release) to modulate with',
     attributes: {
       attack: {
         type: AttributeType.TIME_MS,
@@ -656,7 +656,7 @@ const COMPONENT_SCHEMAS = {
  */
 const TRIGGER_SCHEMAS = {
   master: {
-    description: 'Master output stage',
+    description: 'The whole instrument: level, the envelope oscillators inherit, chord, tempo, filter and effects',
     allowsName: false,
     canHaveAttributes: true,
     canContainComponents: true,
@@ -922,7 +922,7 @@ const TRIGGER_SCHEMAS = {
   },
 
   note: {
-    description: 'Note-specific scope',
+    description: 'One note, such as c4; without an octave (note c) it sets the chord of every C',
     requiresName: true,
     validateName: (name) => (NOTE_NAME.test(name) ? null : 'a note name in lower case with sharps, like c, f# or c4'),
     canHaveAttributes: true,
@@ -956,7 +956,7 @@ const TRIGGER_SCHEMAS = {
   },
 
   key: {
-    description: 'Key-triggered scope',
+    description: 'A computer key: held, it changes the notes you play (a chord, a play mode, pitch or volume)',
     requiresName: true,
     validateName: (name) => (PLAYING_KEYS.includes(name)
       ? null
@@ -1016,7 +1016,7 @@ const TRIGGER_SCHEMAS = {
 // hold it to pick a chord, play mode or pitch shift for the notes you play
 TRIGGER_SCHEMAS.pad = {
   ...TRIGGER_SCHEMAS.key,
-  description: 'Pad-triggered scope (a MIDI controller pad, numbered from 1)',
+  description: 'A MIDI controller pad, numbered from 1: held, it works like a key section',
   validateName: integerIn(1, 16),
   attributes: Object.fromEntries(Object.entries(TRIGGER_SCHEMAS.key.attributes)
     .map(([name, attr]) => [name, { ...attr }])),
