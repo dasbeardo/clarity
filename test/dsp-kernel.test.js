@@ -107,7 +107,7 @@ describe('the worklet processors', () => {
     expect(Object.keys(registered).sort()).toEqual(['clarity-drive', 'clarity-filter', 'clarity-reverb']);
   });
 
-  it('the filter passes DC on both channels, then lets go when its input does', () => {
+  it('the filter passes DC on both channels, idles without input, and ends when told to stop', () => {
     const p = new registered['clarity-filter']({ processorOptions: { mode: 'lowpass' } });
     const out = [[block(0), block(0)]];
     let alive;
@@ -117,6 +117,9 @@ describe('the worklet processors', () => {
     expect(alive).toBe(true);
     expect(out[0][0][127]).toBeCloseTo(0.5, 3);
     expect(out[0][1][127]).toBeCloseTo(-0.5, 3);
+    // No input is silence between notes, not the end (a master filter waits)
+    expect(p.process([[]], out, { frequency: new Float32Array([1000]), resonance: new Float32Array([0]) })).toBe(true);
+    p.port.onmessage({ data: { stop: true } });
     expect(p.process([[]], out, { frequency: new Float32Array([1000]), resonance: new Float32Array([0]) })).toBe(false);
     expect(p.filters.length).toBe(0);
   });
@@ -129,7 +132,7 @@ describe('the worklet processors', () => {
     expect(Math.abs(out[0][0][127])).toBeLessThan(0.01);
   });
 
-  it('the room answers an impulse in stereo and stops once rung out', () => {
+  it('the room answers an impulse in stereo, waits through silence, and ends when told to stop', () => {
     const p = new registered['clarity-reverb']();
     const impulse = block(0); impulse[0] = 1;
     const out = [[block(0), block(0)]];
@@ -142,7 +145,9 @@ describe('the worklet processors', () => {
     expect(energy).toBeGreaterThan(0);
     let alive = true;
     for (let i = 0; i < 2000 && alive; i++) alive = p.process([[]], out, { decay: [0.2] });
-    expect(alive).toBe(false);
+    expect(alive).toBe(true);
+    p.port.onmessage({ data: { stop: true } });
+    expect(p.process([[]], out, { decay: [0.2] })).toBe(false);
     expect(p.reverb).toBe(null);
   });
 

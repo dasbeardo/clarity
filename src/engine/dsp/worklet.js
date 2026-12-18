@@ -53,11 +53,14 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
     process(inputs, outputs, params) {
       const input = inputs[0];
       const output = outputs[0];
-      // Nothing connected (a note that has ended): let the node go
-      if (this.stopped || !input || input.length === 0) {
+      // Only the app ends a processor (stopProcessing, as its note or chain
+      // is cleared away). No input is just silence: master's processors sit
+      // idle between notes and must still be there for the next one.
+      if (this.stopped) {
         freeAll(this.filters);
         return false;
       }
+      if (!input || input.length === 0) return true;
       const filters = perChannel(this.filters, output.length, () => new SVFilter(sampleRate, this.mode));
       for (let ch = 0; ch < output.length; ch++) {
         filters[ch].process(input[Math.min(ch, input.length - 1)], output[ch], params.frequency, params.resonance);
@@ -73,7 +76,6 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
     constructor() {
       super();
       this.reverb = new FDNReverb(sampleRate);
-      this.quietBlocks = 0;
       this.stopped = false;
       this.port.onmessage = (e) => { if (e.data?.stop) this.stopped = true; };
     }
@@ -83,12 +85,9 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
       const output = outputs[0];
       const inL = input && input.length ? input[0] : null;
       const inR = input && input.length > 1 ? input[1] : null;
-      const peak = this.reverb.process(inL, inR, output[0], output.length > 1 ? output[1] : null, params.decay[0]);
-      // Disconnected and rung out (about a second below -100 dB): let it go
-      if (!inL) {
-        this.quietBlocks = peak < 1e-5 ? this.quietBlocks + 1 : 0;
-        if (this.quietBlocks > sampleRate / 128) return this.end();
-      }
+      // With no input it keeps running: the tail rings out, and a master
+      // reverb waits for the next note. Only stopProcessing ends it.
+      this.reverb.process(inL, inR, output[0], output.length > 1 ? output[1] : null, params.decay[0]);
       return true;
     }
     end() {
@@ -111,10 +110,11 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
     process(inputs, outputs, params) {
       const input = inputs[0];
       const output = outputs[0];
-      if (this.stopped || !input || input.length === 0) {
+      if (this.stopped) {
         freeAll(this.drives);
         return false;
       }
+      if (!input || input.length === 0) return true;
       const drives = perChannel(this.drives, output.length, () => new Drive());
       for (let ch = 0; ch < output.length; ch++) {
         drives[ch].process(input[Math.min(ch, input.length - 1)], output[ch], params.amount[0]);
