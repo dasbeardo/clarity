@@ -37,6 +37,7 @@ import { toggleCheatsheet } from './ui/cheatsheet.js';
 import { toggleHelp } from './ui/help.js';
 import { initClaudePanel } from './ui/claude-panel.js';
 import { readoutHTML } from './ui/readout.js';
+import { createHeldKeys } from './ui/held-keys.js';
 import { initTheme, themeCommands, themeIsDark, currentTheme, onThemeApplied } from './ui/themes.js';
 import { mountWordmarks } from './ui/wordmark.js';
 import { sectionColors } from './ui/section-colors.js';
@@ -500,6 +501,7 @@ function stopAllNotes() {
   if (audioEngine) audioEngine.allOff();
   noteHandles.clear();
   heldNotes.clear();
+  releasePlayingKeys();
   updateNoteDisplay();
 }
 
@@ -678,7 +680,7 @@ if (navigator.requestMIDIAccess) {
 // VIRTUAL KEYBOARD (computer keyboard as instrument)
 // ============================================================================
 
-const activeKeys = new Set();
+const heldKeys = createHeldKeys(pressKey, releaseKey);
 const activeModifierScopes = new Set(); // 'key_f' | 'pad_3': held keys/pads with definitions act as modifiers
 
 // On-screen keys with a key section are highlighted; chord keys show
@@ -750,11 +752,10 @@ document.addEventListener('click', (e) => {
 
 // Shared by physical keys and pointer taps on the on-screen keys
 function pressKey(key) {
-  if (!audioEngine || activeKeys.has(key)) return false;
+  if (!audioEngine) return false;
   const midiNote = keyToNote[key];
   if (midiNote === undefined) return false;
 
-  activeKeys.add(key);
   const keyElement = document.querySelector(`.key-label[data-key="${key}"]`);
   if (keyElement) keyElement.classList.add('active');
 
@@ -774,7 +775,6 @@ function pressKey(key) {
 
 function releaseKey(key) {
   if (!audioEngine || keyToNote[key] === undefined) return;
-  activeKeys.delete(key);
 
   const keyElement = document.querySelector(`.key-label[data-key="${key}"]`);
   if (keyElement) keyElement.classList.remove('active');
@@ -800,6 +800,8 @@ function keyOfEvent(e) {
 }
 
 document.addEventListener('keydown', (e) => {
+  // macOS can swallow a held key's release during a Command shortcut.
+  if (e.key === 'Meta') heldKeys.clearPhysical();
   if (e.target.id !== 'virtual-keyboard') return;
   // Esc leaves the keyboard for the editor (blurring stops held notes)
   if (e.key === 'Escape' && !e.repeat) {
@@ -812,72 +814,55 @@ document.addEventListener('keydown', (e) => {
   // Browser shortcuts (Cmd+R, Ctrl+S...) are not notes: a Mac sends no
   // key-up while Cmd is held, so the note would stick
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (pressKey(keyOfEvent(e))) {
+  const key = keyOfEvent(e);
+  if (heldKeys.down(e.code || key, key)) {
     e.preventDefault();
     e.stopPropagation();
   }
 });
 
 document.addEventListener('keyup', (e) => {
-  const key = keyOfEvent(e);
-  if (e.target.id !== 'virtual-keyboard' || keyToNote[key] === undefined) return;
+  if (!heldKeys.up(e.code || keyOfEvent(e))) return;
   e.preventDefault();
   e.stopPropagation();
-  releaseKey(key);
 });
 
 // Click/touch playing: pointer down on a key plays it until release
-const pointerKeys = new Map(); // pointerId -> key
-
 document.addEventListener('pointerdown', (e) => {
   const keyElement = e.target.closest('.key-label');
   if (!keyElement || !keyElement.dataset.key) return;
   e.preventDefault();
   const keyboard = document.getElementById('virtual-keyboard');
   if (keyboard) keyboard.focus();
-  const key = keyElement.dataset.key;
-  pointerKeys.set(e.pointerId, key);
-  pressKey(key);
+  heldKeys.down(e.pointerId, keyElement.dataset.key);
 });
 
-document.addEventListener('pointerup', (e) => {
-  const key = pointerKeys.get(e.pointerId);
-  if (key !== undefined) {
-    pointerKeys.delete(e.pointerId);
-    releaseKey(key);
-  }
-});
-
-document.addEventListener('pointercancel', (e) => {
-  const key = pointerKeys.get(e.pointerId);
-  if (key !== undefined) {
-    pointerKeys.delete(e.pointerId);
-    releaseKey(key);
-  }
-});
-
-// Leaving the playing keyboard releases the computer-keyboard notes only:
-// MIDI notes and pedal-held notes play on while you reach for a slider
-document.addEventListener('blur', (e) => {
-  if (e.target.id === 'virtual-keyboard' && audioEngine) {
-    for (const inputId of [...noteHandles.keys()]) {
-      if (inputId.startsWith('kb-')) stopNote(inputId);
-    }
-    activeKeys.forEach(key => {
-      const keyElement = document.querySelector(`.key-label[data-key="${key}"]`);
-      if (keyElement) keyElement.classList.remove('active');
-    });
-    activeKeys.clear();
-    let chordKeyLifted = false;
-    for (const scope of [...activeModifierScopes]) {
-      if (scope.startsWith('key_')) {
-        activeModifierScopes.delete(scope);
-        chordKeyLifted = chordKeyLifted || isChordScope(scope);
-      }
-    }
-    if (chordKeyLifted) revoiceHeldNotes();
-  }
+// A second finger can move a slider while a key is held. WebKit
+// sometimes reports no relatedTarget on the blur during pointerdown.
+let touchingSlider = false;
+document.addEventListener('pointerdown', e => {
+  touchingSlider = e.target.matches('input[type=range]');
 }, true);
+
+function liftPointer(e) {
+  touchingSlider = false;
+  heldKeys.up(e.pointerId);
+}
+document.addEventListener('pointerup', liftPointer);
+document.addEventListener('pointercancel', liftPointer);
+
+function releasePlayingKeys() {
+  touchingSlider = false;
+  heldKeys.clear();
+}
+document.addEventListener('blur', e => {
+  if (e.target.id !== 'virtual-keyboard' && !e.target.matches?.('input[type=range]')) return;
+  if (touchingSlider || e.relatedTarget?.matches?.('#virtual-keyboard, input[type=range]')) return;
+  releasePlayingKeys();
+}, true);
+window.addEventListener('blur', releasePlayingKeys);
+window.addEventListener('pagehide', releasePlayingKeys);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releasePlayingKeys(); });
 
 // ============================================================================
 // EDITOR INTEGRATION
