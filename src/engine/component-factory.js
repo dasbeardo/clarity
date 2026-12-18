@@ -27,6 +27,7 @@ import { resolveAttr, resolveNumeric } from './resolve.js';
 import { EnvelopeTracker, scheduleADS } from './envelopes.js';
 import { getSharedNoiseBuffer, NOISE_BASE_RATE } from './noise.js';
 import { smoothSet } from './param.js';
+import { usesNewEngine } from './dsp/next.js';
 
 const SWAP_FADE = 0.04; // crossfade when a reverb or distortion is regenerated
 
@@ -375,8 +376,30 @@ export function createModulatorFor(ctx, store, name, scopeKey, env = {}, seen = 
 // A builder returns { input, output, nodes, params, paramScale?, update?,
 // tail? }. createProcessor wraps it with modulation, refresh and teardown.
 
+/** One of Clarity's own processors (./dsp/worklet.js), told to stop with its node */
+function workletNode(ctx, name, options) {
+  const node = new AudioWorkletNode(ctx, name, { numberOfInputs: 1, numberOfOutputs: 1, ...options });
+  node.stopProcessing = () => { try { node.port.postMessage({ stop: true }); } catch (e) { /* fine */ } };
+  return node;
+}
+
 function buildFilter(ctx, store, component, scopeKey) {
   const num = reader(store, component, scopeKey);
+  if (usesNewEngine(ctx)) {
+    // The new engine's state-variable filter: same cutoff and resonance,
+    // smoother sweeps and a resonance that rounds off instead of whistling
+    const filter = workletNode(ctx, 'clarity-filter', {
+      processorOptions: { mode: component.type },
+      parameterData: { frequency: num('frequency'), resonance: num('resonance') },
+    });
+    return {
+      input: filter,
+      output: filter,
+      nodes: [filter],
+      params: { frequency: filter.parameters.get('frequency'), resonance: filter.parameters.get('resonance') },
+      dispose: () => filter.stopProcessing(),
+    };
+  }
   const filter = ctx.createBiquadFilter();
   filter.type = component.type; // lowpass | highpass | bandpass | notch
   filter.frequency.value = num('frequency');
@@ -539,7 +562,19 @@ function buildDelay(ctx, store, component, scopeKey) {
   }
 
   shell.input.connect(delay);
-  delay.connect(feedbackGain);
+  if (usesNewEngine(ctx)) {
+    // Each repeat a little darker than the last, as a tape or analog delay
+    // does, instead of identical digital copies
+    const darken = ctx.createBiquadFilter();
+    darken.type = 'lowpass';
+    darken.frequency.value = 5200;
+    darken.Q.value = -3; // no peak (Web Audio reads lowpass Q in dB)
+    delay.connect(darken);
+    darken.connect(feedbackGain);
+    nodes.push(darken);
+  } else {
+    delay.connect(feedbackGain);
+  }
   feedbackGain.connect(delay);
   delay.connect(shell.wet);
 
@@ -582,7 +617,41 @@ function makeImpulseResponse(ctx, decaySeconds) {
   return buffer;
 }
 
+/** The level that puts the new reverb's tail where the classic one sat */
+export const NEW_REVERB_LEVEL = 0.43;
+
+function buildRoom(ctx, store, component, scopeKey) {
+  const num = reader(store, component, scopeKey);
+  const decayOf = () => Math.max(0.05, num('decay') / 1000);
+  const shell = wetDryShell(ctx, num('mix'));
+  const room = workletNode(ctx, 'clarity-reverb', {
+    outputChannelCount: [2],
+    parameterData: { decay: decayOf() },
+  });
+  const level = ctx.createGain();
+  level.gain.value = NEW_REVERB_LEVEL;
+  shell.input.connect(room);
+  room.connect(level);
+  level.connect(shell.wet);
+  const decayParam = room.parameters.get('decay');
+  return {
+    input: shell.input,
+    output: shell.output,
+    nodes: [...shell.nodes, room, level],
+    params: { mix: mixParam(shell.wet, shell.dry) },
+    paramScale: { mix: 1 / 100 },
+    // A new decay glides: the room changes size without a seam
+    update() {
+      const next = decayOf();
+      if (Math.abs(next - decayParam.value) > 1e-6) smoothSet(ctx, decayParam, next);
+    },
+    tail: () => decayOf(),
+    dispose: () => room.stopProcessing(),
+  };
+}
+
 function buildReverb(ctx, store, component, scopeKey) {
+  if (usesNewEngine(ctx)) return buildRoom(ctx, store, component, scopeKey);
   const num = reader(store, component, scopeKey);
   const decayOf = () => Math.max(0.01, num('decay') / 1000);
   const shell = wetDryShell(ctx, num('mix'));
@@ -631,6 +700,27 @@ function buildDistortion(ctx, store, component, scopeKey) {
   const driveGain = ctx.createGain();
   driveGain.gain.value = 1;
   shell.input.connect(driveGain);
+  if (usesNewEngine(ctx)) {
+    // The same curve, run at four times the sample rate: heavy settings
+    // stay free of the harsh aliasing a plain waveshaper adds
+    const shaper = workletNode(ctx, 'clarity-drive', { parameterData: { amount } });
+    driveGain.connect(shaper);
+    shaper.connect(shell.wet);
+    const amountParam = shaper.parameters.get('amount');
+    return {
+      input: shell.input,
+      output: shell.output,
+      nodes: [...shell.nodes, driveGain, shaper],
+      params: { mix: mixParam(shell.wet, shell.dry) },
+      paramScale: { mix: 1 / 100 },
+      modTargets: { amount: { param: driveGain.gain, base: () => 1 } },
+      update() {
+        const next = num('amount');
+        if (next !== amountParam.value) smoothSet(ctx, amountParam, next);
+      },
+      dispose: () => shaper.stopProcessing(),
+    };
+  }
   const drive = swappable(ctx, driveGain, shell.wet, () => {
     const shaper = ctx.createWaveShaper();
     shaper.curve = distortionCurve(amount);
@@ -695,12 +785,13 @@ export function createModulator(ctx, store, component, scopeKey, env = {}, seen 
  * What a built processor can't follow live: its type and its modulation
  * wiring. When this changes the processor must be built again.
  */
-export function processorSignature(component, store = null) {
+export function processorSignature(component, store = null, ctx = null) {
   if (!component) return '';
+  const engine = ctx && usesNewEngine(ctx) ? 'new' : 'classic';
   const mods = store
     ? liveModulationsOf(store, component).map(({ attr, ref }) => `${attr}<${ref.value}*${amountKey(ref)}`)
     : [];
-  return [component.type, component.name, ...mods].join('|');
+  return [component.type, component.name, engine, ...mods].join('|');
 }
 
 /**
@@ -741,7 +832,7 @@ export function createProcessor(ctx, store, component, scopeKey, { when = ctx.cu
   const processor = {
     ...built,
     modulators,
-    signature: processorSignature(component, store),
+    signature: processorSignature(component, store, ctx),
     /** Follow the document: glide params, regenerate what can't glide */
     refresh() {
       const now = currentComponent(store, component);

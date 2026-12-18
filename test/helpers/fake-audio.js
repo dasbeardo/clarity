@@ -61,6 +61,7 @@ export function fakeContext({ sampleRate = 48000 } = {}) {
   };
 
   ctx.destination = node('destination');
+  ctx._fakeNode = node; // for installFakeWorklet
   ctx.createGain = () => node('gain', { gain: fakeParam(1, 'gain') });
   ctx.createOscillator = () => source('oscillator', {
     type: 'sine', frequency: fakeParam(440, 'frequency'), detune: fakeParam(0, 'detune'),
@@ -104,4 +105,21 @@ export function manualTransport(ctx) {
       return e;
     },
   };
+}
+
+/**
+ * A stand-in AudioWorkletNode (the new engine's processors): a recording
+ * node with the processor's name, its params as fake AudioParams, and the
+ * messages posted to it. Returns a function that removes it again.
+ */
+export function installFakeWorklet() {
+  const before = globalThis.AudioWorkletNode;
+  globalThis.AudioWorkletNode = function FakeWorkletNode(ctx, name, options = {}) {
+    const parameters = new Map(
+      Object.entries(options.parameterData || {}).map(([k, v]) => [k, fakeParam(v, k)]),
+    );
+    const port = { messages: [], postMessage(m) { port.messages.push(m); } };
+    return ctx._fakeNode(`worklet:${name}`, { name, parameters, port, options });
+  };
+  return () => { globalThis.AudioWorkletNode = before; };
 }

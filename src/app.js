@@ -16,6 +16,8 @@ import { uiGenerator, initializeUIGenerator } from './ui/panel.js';
 import { initializeVisualizer } from './ui/visualizer.js';
 import { audioEngine, initializeAudioEngine } from './engine/engine.js';
 import { Transport } from './engine/transport.js';
+import { loadNewEngine, chosenEngine, chooseEngine, onEngineChange } from './engine/dsp/next.js';
+import workletUrl from './engine/dsp/worklet.js?url';
 import { PRESETS } from './presets.js';
 import { createLibrary } from './instruments.js';
 import { encodeShare, decodeShare, sharePayload } from './share.js';
@@ -1140,6 +1142,22 @@ function layoutCommands() {
   ];
 }
 
+/** The new / classic engine switch beside "playing", for hearing the difference */
+function wireEngineSwitch() {
+  const button = document.getElementById('engine-switch');
+  if (!button) return;
+  const show = () => {
+    const isNew = chosenEngine() === 'new';
+    button.textContent = isNew ? 'new engine' : 'classic engine';
+    button.setAttribute('aria-pressed', String(isNew));
+  };
+  button.addEventListener('click', () => {
+    chooseEngine(chosenEngine() === 'new' ? 'classic' : 'new');
+  });
+  onEngineChange(show);
+  show();
+}
+
 function wireTopBar() {
   const actions = {
     loop: () => sequencer.open(),
@@ -1284,6 +1302,10 @@ document.addEventListener('DOMContentLoaded', () => {
     audioContext = new (window.AudioContext || window.webkitAudioContext)();
 
     initializeNewArchitecture();
+    // Clarity's own processing loads alongside; until it's in (or where the
+    // browser can't run it) the classic engine plays
+    loadNewEngine(audioContext, workletUrl);
+    wireEngineSwitch();
 
     // Visualizer connects to the engine's persistent master gain
     visualizer = initializeVisualizer(audioEngine);

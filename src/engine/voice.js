@@ -20,6 +20,11 @@ import { EnvelopeTracker, scheduleADS } from './envelopes.js';
 import { createModulatorFor, createProcessor, currentComponent, noteInfo, noteValue, ringsOut, roleOf } from './component-factory.js';
 import { modulationRefs, amountOf, controlValue } from './modulation.js';
 import { smoothSet } from './param.js';
+import { usesNewEngine } from './dsp/next.js';
+
+// The new engine tunes each oscillator of each note a hair apart, as
+// analog oscillators drift: chords beat gently instead of sitting frozen
+const DRIFT_CENTS = 3;
 import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, ComponentRole } from '../dsl/schemas.js';
 
 const STEAL_FADE = 0.008;
@@ -252,10 +257,11 @@ export class Voice {
     for (const ref of keyVolumeMods) this._modulate(tremGain.gain, ref, 'percentage', 1, when);
 
     // Static detune and level, re-read live by refresh()
+    const drift = usesNewEngine(ctx) ? (Math.random() * 2 - 1) * DRIFT_CENTS : 0;
     const live = {
       osc,
       levelGain,
-      detuneOf: () => (Number(resolveAttr(store, now().detune, this.scopeKey).value) || 0)
+      detuneOf: () => drift + (Number(resolveAttr(store, now().detune, this.scopeKey).value) || 0)
         + (Number(resolveAttr(store, now().pitch, this.scopeKey).value) || 0)
         + this._keyNumber('pitch', 0),
       levelOf: () => (resolveNumeric(store, now().volume, this.scopeKey,

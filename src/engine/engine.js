@@ -21,6 +21,7 @@
 import { CHORD_DEFINITIONS } from '../dsl/chords.js';
 import { InstanceStore } from '../dsl/instance-store.js';
 import { Voice, playGroupOf } from './voice.js';
+import { onEngineChange } from './dsp/next.js';
 import { createProcessor, createModulatorFor, createLimiter, processorSignature, roleOf } from './component-factory.js';
 import { modulationRefs, amountOf, amountKey, controlValue } from './modulation.js';
 import { resolveAttr, resolveNumeric } from './resolve.js';
@@ -166,7 +167,7 @@ export class AudioEngine {
     const parts = [];
     for (const name of [refs.compressor, refs.filter, refs.effect]) {
       const component = name && this.store.getComponent(name);
-      if (component && roleOf(component.type) === ComponentRole.PROCESSOR) parts.push(processorSignature(component, this.store));
+      if (component && roleOf(component.type) === ComponentRole.PROCESSOR) parts.push(processorSignature(component, this.store, this.audioContext));
     }
     if (this._masterSetting('limiter') === 'on') parts.push('limiter');
     for (const mod of this._masterVolumeModulations()) parts.push(`volume<${mod.value}*${amountKey(mod)}`);
@@ -754,8 +755,15 @@ export class AudioEngine {
 // Global instance (window.audioEngine is the visualizer bridge)
 let audioEngine = null;
 
+let stopFollowingEngine = null;
+
 function initializeAudioEngine(audioContext, store) {
   audioEngine = new AudioEngine(audioContext, store);
+  // Choosing an engine, or the new one finishing loading, rebuilds the
+  // master chain; notes started from then on use it
+  stopFollowingEngine?.();
+  const engine = audioEngine;
+  stopFollowingEngine = onEngineChange(() => engine.applySnapshot());
   window.audioEngine = audioEngine;
   return audioEngine;
 }

@@ -112,9 +112,24 @@ find the line a control writes to, and to place diagnostics.
 | `loop-player.js`, `track-player.js` | Play a loop's tracks, phrases and song sections on the transport, through the engine's voices. A track can name an `instrument`. |
 | `resolve.js` | Turns a stored value (number, variable, expression) into a number for a given scope. |
 | `param.js`, `noise.js` | Smooth AudioParam changes; the shared noise buffer. |
+| `src/engine/dsp/worklet.js` | Clarity's own signal processing, run on the audio thread as AudioWorklet processors: a zero-delay-feedback state-variable filter with soft saturation, an 8-line feedback-delay-network reverb, and the distortion curve at 4x oversampling. No imports, so it loads as a worklet, as text in the iPhone app, and as a module in the tests. |
+| `src/engine/dsp/next.js` | The engine switch: `new` (the processors above) or `classic` (the browser's own nodes). The choice is saved, `?engine=classic` sets it for a visit, and until the worklet has loaded, or where AudioWorklet is missing, the classic processors are built. |
 
 The master chain is
 `voices -> bus -> [compressor] -> [filter] -> [effect] -> [limiter] -> [volume modulation] -> master gain -> output`.
+
+### Two engines
+
+Everything above the processors (notes, chords, voicing, envelopes,
+modulation, the transport and the sequencer) is one engine. Only the
+processors differ: the component factory builds Clarity's own (filters,
+reverb, distortion; the delay's repeats darken, and each oscillator drifts
+a few cents) when the new engine is chosen and loaded, and the browser's
+built-in nodes otherwise. Their params are AudioParams either way, so
+modulation, write-back and live edits don't know the difference. A
+processor's signature names its engine, so switching rebuilds the master
+chain; notes started after the switch use the new choice. The switch sits
+beside "playing" above the keyboard.
 The visualizer and recorder tap the master gain.
 
 ### `src/editor/` — the text
