@@ -459,8 +459,8 @@ function mixParam(wetGain, dryGain) {
   };
 }
 
-/** Shell for wet/dry effects: input -> dry -> output, input -> (chain) -> wet -> output */
-function wetDryShell(ctx, mixPercent) {
+/** Delay the dry path only for effects with processing latency. */
+function wetDryShell(ctx, mixPercent, latencySamples = 0) {
   const input = ctx.createGain();
   const output = ctx.createGain();
   const dry = ctx.createGain();
@@ -468,10 +468,20 @@ function wetDryShell(ctx, mixPercent) {
   const mix = Math.max(0, Math.min(1, mixPercent / 100));
   dry.gain.value = 1 - mix;
   wet.gain.value = mix;
-  input.connect(dry);
+  const nodes = [input, output, dry, wet];
+  if (latencySamples) {
+    const seconds = latencySamples / ctx.sampleRate;
+    const delay = ctx.createDelay(seconds);
+    delay.delayTime.value = seconds;
+    input.connect(delay);
+    delay.connect(dry);
+    nodes.push(delay);
+  } else {
+    input.connect(dry);
+  }
   dry.connect(output);
   wet.connect(output);
-  return { input, output, dry, wet, nodes: [input, output, dry, wet] };
+  return { input, output, dry, wet, nodes };
 }
 
 /**
@@ -691,16 +701,21 @@ function distortionCurve(amount) {
   return curve;
 }
 
+// Drive's two 48-tap FIRs delay the signal by 47 samples at 4x.
+// Decimating on phase 3 leaves (47 - 3) / 4 samples to match at the mixer.
+const DRIVE_LATENCY_SAMPLES = 11;
+
 function buildDistortion(ctx, store, component, scopeKey) {
   const num = reader(store, component, scopeKey);
-  const shell = wetDryShell(ctx, num('mix'));
+  const useDrive = usesNewEngine(ctx);
+  const shell = wetDryShell(ctx, num('mix'), useDrive ? DRIVE_LATENCY_SAMPLES : 0);
   let amount = num('amount');
   // Unity unless `amount` is modulated: then it drives the curve harder
   // or softer (the curve stays the one built for the written amount)
   const driveGain = ctx.createGain();
   driveGain.gain.value = 1;
   shell.input.connect(driveGain);
-  if (usesNewEngine(ctx)) {
+  if (useDrive) {
     // The same curve, run at four times the sample rate: heavy settings
     // stay free of the harsh aliasing a plain waveshaper adds
     const shaper = workletNode(ctx, 'clarity-drive', { parameterData: { amount } });

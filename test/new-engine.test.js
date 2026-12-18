@@ -6,6 +6,7 @@ import {
 import { InstanceStore } from '../src/dsl/instance-store.js';
 import { Parser } from '../src/dsl/parser.js';
 import { AudioEngine } from '../src/engine/engine.js';
+import { Drive } from '../src/engine/dsp/worklet.js';
 import { _markLoaded, _setChosen, usesNewEngine } from '../src/engine/dsp/next.js';
 import { fakeContext, manualTransport, installFakeWorklet } from './helpers/fake-audio.js';
 
@@ -24,12 +25,12 @@ afterEach(() => {
   _setChosen('new');
 });
 
-function setup(doc, { loaded = true, engine = 'new' } = {}) {
+function setup(doc, { loaded = true, engine = 'new', sampleRate } = {}) {
   _setChosen(engine);
   const store = new InstanceStore();
   const parser = new Parser(SCHEMAS, store);
   parser.parse(doc);
-  const ctx = fakeContext();
+  const ctx = fakeContext({ sampleRate });
   if (loaded) _markLoaded(ctx);
   const audio = new AudioEngine(ctx, store);
   audio.setTransport(manualTransport(ctx));
@@ -140,6 +141,26 @@ describe('The new engine', () => {
     engine.applySnapshot();
     expect(drive.parameters.get('amount').lastTarget).toBe(90);
     expect(kinds(ctx)).not.toContain('waveshaper');
+  });
+
+  it.each([44100, 48000])('aligns the dry mix with the drive impulse at %i Hz', sampleRate => {
+    const doc = lines('master', '  effect crunch', 'distortion crunch', '  mix 40', 'oscillator tone');
+    const { ctx } = setup(doc, { sampleRate });
+    const drive = new Drive();
+    const impulse = Array.from({ length: 48 }, (_, i) => drive.tick(i === 0 ? 1 : 0, 0));
+    const peak = impulse.indexOf(Math.max(...impulse));
+    expect(peak).toBe(11);
+
+    const [delay] = ctx.nodesOf('delay');
+    expect(delay).toBeDefined();
+    expect(delay.delayTime.value * sampleRate).toBeCloseTo(peak, 5);
+    const input = ctx.nodesOf('gain').find(node => node.connections.includes(delay));
+    const [dry] = delay.connections;
+    const [wet] = ctx.nodesOf('worklet:clarity-drive')[0].connections;
+    expect(input.connections).not.toContain(dry);
+    expect(dry.gain.value).toBeCloseTo(0.6);
+    expect(dry.connections[0]).toBe(wet.connections[0]);
+    expect(setup(doc, { engine: 'classic', sampleRate }).ctx.nodesOf('delay')).toHaveLength(0);
   });
 
   it('delay repeats darken in the new engine', () => {

@@ -148,7 +148,7 @@ describe('the distortion', () => {
     for (let i = 0; i < n; i++) {
       const x = 0.8 * Math.sin((2 * Math.PI * 50 * i) / SR);
       const y = d.tick(x, 40);
-      // the oversampling filter delays by ~6 samples; compare loosely
+      // Compare steady peaks, independent of the oversampling delay.
       if (i > 200) worst = Math.max(worst, Math.abs(y));
     }
     expect(worst).toBeCloseTo(driveCurve(0.8, 40), 1);
