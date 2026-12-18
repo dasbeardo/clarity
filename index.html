@@ -138,6 +138,9 @@
 
   <!-- Keyboard strip: chord keys first, then every note key low to high -->
   <footer class="keyboard-strip">
+    <button class="key-page" type="button" id="keys-lower" aria-label="Previous keys">
+      <svg width="16" height="20" viewBox="0 0 16 20" aria-hidden="true"><path d="M11 3L5 10l6 7" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+    </button>
     <div id="virtual-keyboard" tabindex="0" aria-label="Keyboard: play with your computer keys; Escape goes back to the editor">
       <div class="keyboard-hint" aria-hidden="true"><span class="hint-idle">click,<br>then play</span><span class="hint-playing">playing<br>esc: back</span></div>
       <div class="keyboard-layout">
@@ -183,6 +186,9 @@
         <span class="key-label" data-key="p">P</span>
       </div>
     </div>
+    <button class="key-page" type="button" id="keys-higher" aria-label="Next keys">
+      <svg width="16" height="20" viewBox="0 0 16 20" aria-hidden="true"><path d="M5 3l6 7-6 7" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+    </button>
   </footer>
 
   <!-- Command Modal -->
