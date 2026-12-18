@@ -1,0 +1,154 @@
+diff --git a/test/playback.html b/test/playback.html
+--- a/test/playback.html
++++ b/test/playback.html
+@@ -1,5 +1,5 @@
+ <!doctype html>
+-<!-- Run at /test/playback.html on the Vite server. No speaker output. -->
++<!-- Run /test/playback.html?engine=new or ?engine=classic on Vite. No speaker output. -->
+ <meta charset="utf-8">
+ <title>Clarity playback checks</title>
+ <pre></pre>
+@@ -7,12 +7,55 @@
+ import { initializeChordValues } from '../src/dsl/schemas.js';
+ import { initializeParser, parser } from '../src/dsl/parser.js';
+ import { instanceStore } from '../src/dsl/instance-store.js';
++import { PRESETS } from '../src/presets.js';
+ import { AudioEngine } from '../src/engine/engine.js';
++import { ENGINES, engineProblem, loadNewEngine, usesNewEngine } from '../src/engine/dsp/next.js';
++import workletUrl from '../src/engine/dsp/worklet.js?url';
+ import { Transport } from '../src/engine/transport.js';
+ import { TrackPlayer } from '../src/engine/track-player.js';
+ 
+ const log = line => document.querySelector('pre').textContent += line + '\n';
+ const sampleRate = 48000;
++const engineName = new URLSearchParams(location.search).get('engine') ?? 'classic';
++
++// Each offline context needs its own registration before building the graph.
++// Never let a request for the new engine pass on the classic fallback.
++async function offline(seconds) {
++  const ctx = new OfflineAudioContext(1, Math.round(seconds * sampleRate), sampleRate);
++  if (engineName === 'new') {
++    if (!await loadNewEngine(ctx, workletUrl) || !usesNewEngine(ctx)) {
++      throw new Error(engineProblem() || 'New engine unavailable');
++    }
++  }
++  return ctx;
++}
++
++// Offline checkpoints alone drive the clock, including the second key press.
++class OfflineEngine extends AudioEngine {
++  _resumeIfNeeded() {}
++}
++
++// Only sample-for-sample comparisons need repeatable oscillator drift.
++// Scope it to each synchronous voice start, including later transport ticks.
++class ComparisonEngine extends OfflineEngine {
++  voiceOn(...args) {
++    const random = Math.random;
++    try {
++      Math.random = () => .725;
++      return super.voiceOn(...args);
++    } finally {
++      Math.random = random;
++    }
++  }
++}
++
++function rmsAt(audio, start, duration) {
++  const from = Math.round(start * sampleRate);
++  const count = Math.round(duration * sampleRate);
++  let sum = 0;
++  for (let i = from; i < from + count; i++) sum += audio[i] ** 2;
++  return Math.sqrt(sum / count);
++}
+ 
+ // Each eighth lasts 250 ms. The short release leaves a clear gap between notes.
+ const patch = `master
+@@ -33,8 +76,8 @@
+   gate 50`;
+ 
+ async function render({ end = 1, advance = false, stop = false, stall = false }) {
+-  const ctx = new OfflineAudioContext(1, 1.3 * sampleRate, sampleRate);
+-  const engine = new AudioEngine(ctx, instanceStore);
++  const ctx = await offline(1.3);
++  const engine = new OfflineEngine(ctx, instanceStore);
+   const transport = new Transport(ctx);
+   engine.setTransport(transport);
+   engine.applySnapshot();
+@@ -56,14 +99,7 @@
+   const audio = (await ctx.startRendering()).getChannelData(0);
+   await Promise.all(checkpoints);
+ 
+-  function rms(start, duration) {
+-    const from = Math.round(start * sampleRate);
+-    const count = Math.round(duration * sampleRate);
+-    let sum = 0;
+-    for (let i = from; i < from + count; i++) sum += audio[i] ** 2;
+-    return Math.sqrt(sum / count);
+-  }
+-  return rms;
++  return (start, duration) => rmsAt(audio, start, duration);
+ }
+ 
+ // A tempo change schedules fresh attacks at the next downbeat. Cancel it
+@@ -84,13 +120,11 @@
+   wave triangle
+   volume 24`);
+   if (errors.length) throw new Error(JSON.stringify(errors));
+-  const ctx = new OfflineAudioContext(1, 6.7 * sampleRate, sampleRate);
+-  const engine = new AudioEngine(ctx, instanceStore);
++  const ctx = await offline(6.7);
++  const engine = new ComparisonEngine(ctx, instanceStore);
+   const transport = new Transport(ctx);
+   engine.setTransport(transport);
+   engine.applySnapshot();
+-  // Offline checkpoints alone drive the clock.
+-  engine._resumeIfNeeded = () => {};
+   const player = new TrackPlayer(engine);
+   player.start(loop, 120);
+   const checkpoints = [];
+@@ -105,7 +139,36 @@
+   return audio;
+ }
+ 
++// Add the second voice only after the first has been released and reaped.
++// Scheduling both up front would keep the master filter connected throughout.
++async function checkPlainLead() {
++  const { errors } = parser.parse(PRESETS.find(p => p.name === 'Plain Lead').doc);
++  if (errors.length) throw new Error(JSON.stringify(errors));
++  const ctx = await offline(2.5);
++  const engine = new OfflineEngine(ctx, instanceStore);
++  engine.applySnapshot();
++  const Filter = engineName === 'new' ? AudioWorkletNode : BiquadFilterNode;
++  if (!engine.busProcessors.some(({ processor }) => processor.input instanceof Filter)) {
++    throw new Error('Plain Lead missing the ' + engineName + ' master filter');
++  }
++  engine.noteOn(60).off({ when: .25 });
++  const rest = ctx.suspend(2);
++  const rendered = ctx.startRendering();
++  await rest;
++  try {
++    engine.noteOn(60).off({ when: 2.25 });
++  } finally {
++    await ctx.resume();
++  }
++  const audio = (await rendered).getChannelData(0);
++  const [first, gap, second] = [.1, 1.5, 2.1].map(t => rmsAt(audio, t, .1));
++  const pass = first > .02 && gap < 1e-5 && second > .02;
++  log(`${pass ? 'PASS' : 'FAIL'}  Plain Lead after a rest · RMS ${first.toFixed(3)} / ${gap.toFixed(6)} / ${second.toFixed(3)}`);
++}
++
+ async function run() {
++  if (!ENGINES.includes(engineName)) throw new Error('Unknown engine ' + engineName);
++  log('Testing ' + engineName + ' engine');
+   initializeChordValues();
+   initializeParser();
+   const { errors } = parser.parse(patch);
+@@ -130,6 +193,7 @@
+   const peakError = edited.reduce((max, v, i) => Math.max(max, Math.abs(v - reference[i])), 0);
+   const audible = edited.slice(5.6 * sampleRate, 5.9 * sampleRate).some(v => Math.abs(v) > .01);
+   log(`${audible && peakError < 1e-5 ? 'PASS' : 'FAIL'}  Cancel tempo change during hold · peak difference ${peakError}`);
++  await checkPlainLead();
+ }
+ run().catch(error => log('FAIL  ' + error));
+ </script>

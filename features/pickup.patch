@@ -1,0 +1,450 @@
+diff --git a/src/app.js b/src/app.js
+--- a/src/app.js
++++ b/src/app.js
+@@ -342,7 +342,4 @@
+ });
+ 
+-window.addEventListener('pagehide', pendingCCWrites.clear);
+-document.addEventListener('visibilitychange', () => { if (document.hidden) pendingCCWrites.clear(); });
+-
+ // Bridge for the UI generator: a control change becomes a text edit at the
+ // line the source map points to. The transaction is annotated so the sync
+@@ -514,8 +511,9 @@
+     midiKeys.sustain(port, channel, ccValue >= 64);
+   } else if (midiKeys.channelMode(port, channel, ccNumber)) {
++    pendingCCWrites.reset(port, channel);
+     return;
+   }
+ 
+-  if (!document.hidden) pendingCCWrites.move(ccNumber, ccValue);
++  if (!document.hidden) pendingCCWrites.move(ccNumber, ccValue, port, channel);
+ }
+ 
+@@ -575,5 +573,5 @@
+ // separate from the playing keyboard and discard any queued knob writes.
+ function clearMIDIState() {
+-  pendingCCWrites.clear();
++  pendingCCWrites.reset();
+   midiKeys.clear();
+ }
+@@ -603,4 +601,5 @@
+           port.onmidimessage = null;
+           midiKeys.disconnect(port.id);
++          pendingCCWrites.reset(port.id);
+         }
+         bindMIDIInputs(midiAccess);
+diff --git a/src/ui/midi-controls.js b/src/ui/midi-controls.js
+index f88204a..8485119 100644
+--- a/src/ui/midi-controls.js
++++ b/src/ui/midi-controls.js
+@@ -1,40 +1,47 @@
+ import { writeBackChange, writeBackLine } from './write-back.js';
++import { pickup, supportsPickup } from './midi-pickup.js';
+ 
+-function scale(raw, metadata) {
+-  const min = metadata.min ?? 0;
+-  const range = (metadata.max ?? 100) - min;
+-  const value = min + (raw / 127) * range;
+-  const precision = range <= 1 ? 100 : range <= 20 ? 10 : 1;
+-  return Math.round(value * precision) / precision;
+-}
++// Keep the path between frames so a quick turn through the target and
++// back still catches it. Commit only the final value of each variable.
++export function createMidiControls({ snapshot, apply, onPickup, schedule = requestAnimationFrame }) {
++  const positions = new Map();
++  let pending = [], queued = false, hint = null;
+ 
+-// A knob can send many messages between frames. Resolve all destinations
+-// against one fresh parse and write one change set with no duplicate ranges.
+-// An intervening edit wins over every knob still waiting for that frame.
+-export function createMidiControls({ snapshot, apply, schedule = requestAnimationFrame }) {
+-  const pending = new Map();
+-  let queued = false;
++  function feedback(next) {
++    if (hint === next) return;
++    hint = next;
++    onPickup?.(hint);
++  }
+ 
+   function flush() {
+     queued = false;
+-    if (!pending.size) return;
++    if (!pending.length) return;
+     const current = snapshot();
++    if (!current) return reset();
++    const { doc, store, sourceMap } = current;
+     const values = new Map();
+-    if (current) {
+-      for (const [number, raw] of pending) {
+-        const target = current.store.getTriggerAttribute(`cc_${number}`, 'controls');
+-        const name = target?.value ?? target;
+-        if (!name) continue;
+-        const metadata = current.store.getVariableMetadata(name);
+-        if (metadata) values.set(name, scale(raw, metadata));
++    let waiting = null;
++    for (const event of pending) {
++      const { number, port, channel } = event;
++      const key = `${port}/${channel}/${number}`;
++      const target = store.getTriggerAttribute(`cc_${number}`, 'controls');
++      const name = target?.value ?? target;
++      const metadata = name && store.getVariableMetadata(name);
++      if (!metadata) {
++        positions.delete(key);
++        continue;
+       }
++      const value = values.get(name) ?? metadata.value;
++      const next = pickup(positions.get(key), event, name, metadata, value);
++      positions.set(key, next);
++      waiting = next.direction ? next : null;
++      if (next.value !== value) values.set(name, next.value);
+     }
+-    pending.clear();
+-    if (!values.size) return;
+-
+-    const { doc, sourceMap } = current;
++    pending = [];
++    feedback(waiting);
+     const changes = [];
+     for (const [name, value] of values) {
++      if (store.getVariableMetadata(name).value === value) continue;
+       const line = writeBackLine(sourceMap.lines, { kind: 'variable', name });
+       if (line == null || line > doc.lines) continue;
+       const change = writeBackChange(doc.line(line), 'variable', value, doc.length);
+@@ -43,15 +50,33 @@ export function createMidiControls({ snapshot, apply, schedule = requestAnimatio
+     if (changes.length) apply(changes.sort((a, b) => a.from - b.from));
+   }
+ 
++  function move(number, raw, port = '', channel = 0) {
++    pending.push({ number, raw, port, channel });
++    if (queued) return;
++    queued = true;
++    schedule(flush);
++  }
++
++  function forget(matches) {
++    pending = pending.filter(event => !matches(event));
++    for (const [key, state] of positions) if (matches(state)) positions.delete(key);
++    if (hint && matches(hint)) feedback(null);
++  }
++
++  function reset(port, channel) {
++    forget(event => port == null || (event.port === port && (channel == null || event.channel === channel)));
++  }
++
+   return {
+-    move(number, raw) {
+-      // Preserve arrival order when two knobs control the same variable.
+-      pending.delete(number);
+-      pending.set(number, raw);
+-      if (queued) return;
+-      queued = true;
+-      schedule(flush);
++    move,
++    reset,
++    clear() { pending = []; },
++    // Learn consumes its gesture. Remember the hardware position but
++    // never write the physical value over the player's starting value.
++    prime(number, raw, port, channel) {
++      if (!supportsPickup(number)) return;
++      forget(event => event.number === number);
++      move(number, raw, port, channel);
+     },
+-    clear() { pending.clear(); },
+   };
+ }
+diff --git a/src/ui/midi-pickup.js b/src/ui/midi-pickup.js
+new file mode 100644
+index 0000000..7252391
+--- /dev/null
++++ b/src/ui/midi-pickup.js
+@@ -0,0 +1,68 @@
++// A CC has 128 physical positions. Preserve the written value while
++// catching it, even when no position represents that value exactly.
++const MAX = 127;
++
++export function supportsPickup(number) {
++  return Number.isInteger(number) && number >= 0 && number < 120 && number !== 64;
++}
++
++function scale(position, min, max) {
++  if (position <= 0) return min;
++  if (position >= MAX) return max;
++  const range = Math.abs(max - min);
++  const precision = range <= 1 ? 100 : range <= 20 ? 10 : 1;
++  const value = min + (position / MAX) * (max - min);
++  const rounded = Math.round(value * precision) / precision;
++  return Math.min(Math.max(min, max), Math.max(Math.min(min, max), rounded));
++}
++
++// A fast sweep can cross the target between messages. Anchor that crossing
++// to the current value and stretch the remaining travel to both endpoints.
++// At either hard stop the knob and score agree again.
++function position(raw, anchor) {
++  if (!anchor) return raw;
++  if (raw < anchor.raw) return raw / anchor.raw * anchor.target;
++  return anchor.target + (raw - anchor.raw) / (MAX - anchor.raw) * (MAX - anchor.target);
++}
++
++export function pickup(previous, event, name, metadata, value) {
++  const { raw, number } = event;
++  const min = metadata.min ?? 0;
++  const max = metadata.max ?? 100;
++  const next = { ...event, name, min, max, value };
++  if (min === max) return next;
++
++  // Pedals and channel switches have no continuous travel to pick up.
++  if (!supportsPickup(number)) {
++    next.value = scale(raw, min, max);
++    return next;
++  }
++
++  // A remap, edit, undo or another controller moving the same parameter
++  // invalidates this knob's catch. Never infer a crossing over that change.
++  const same = previous && previous.name === name && previous.value === value &&
++    previous.min === min && previous.max === max;
++  const end = raw === 0 || raw === MAX;
++  if (same && !previous.direction) {
++    if (raw === previous.raw) return previous;
++    if (!end && previous.anchor) next.anchor = previous.anchor;
++    const candidate = scale(position(raw, next.anchor), min, max);
++    // Coarse rounding must not nudge a finely written value backwards.
++    const rising = (raw - previous.raw) * (max - min) > 0;
++    next.value = rising ? Math.max(candidate, value) : Math.min(candidate, value);
++    return next;
++  }
++
++  const target = Math.min(MAX, Math.max(0, (value - min) / (max - min) * MAX));
++  const crossed = same && (previous.raw - target) * (raw - target) <= 0;
++  if (crossed && end) {
++    next.value = scale(raw, min, max);
++  } else if (Math.abs(raw - target) > 0.5 && scale(raw, min, max) !== value) {
++    if (crossed) next.anchor = { raw, target };
++    else {
++      next.direction = raw < target ? 'up' : 'down';
++      next.target = Math.round(target);
++    }
++  }
++  return next;
++}
+diff --git a/test/midi-controls.test.js b/test/midi-controls.test.js
+index 5902568..b04b541 100644
+--- a/test/midi-controls.test.js
++++ b/test/midi-controls.test.js
+@@ -27,9 +27,10 @@ function rig() {
+     return result.success ? { store, doc: state.doc, sourceMap: result.sourceMap } : null;
+   });
+   const apply = vi.fn(changes => { state = state.update({ changes }).state; });
+-  const controls = createMidiControls({ snapshot, apply, schedule: fn => frames.push(fn) });
++  const onPickup = vi.fn();
++  const controls = createMidiControls({ snapshot, apply, onPickup, schedule: fn => frames.push(fn) });
+   return {
+-    ...controls, apply, snapshot, frames,
++    ...controls, apply, snapshot, frames, onPickup,
+     write(doc) {
+       controls.clear();
+       state = EditorState.create({ doc });
+@@ -46,6 +47,7 @@ describe('MIDI knob edits', () => {
+     const knobs = rig();
+     const doc = '# new line\n' + text.replace('20 [0, 100]', '0 [0, 1]');
+     knobs.write(doc);
++    knobs.move(74, 0); // pick up the new starting value
+     knobs.move(74, 64);
+     expect(knobs.flush()).toBe(doc.replace('b = 0 ', 'b = 0.5 '));
+   });
+@@ -67,6 +69,7 @@ describe('MIDI knob edits', () => {
+     knobs.move(74, 12);
+     knobs.move(76, 80);
+     knobs.move(74, 127);
++    knobs.move(75, 13);
+     knobs.move(75, 0);
+     expect(knobs.frames).toHaveLength(1);
+     expect(knobs.flush()).toBe(text.replace('a = 10', 'a = 0').replace('b = 20', 'b = 100'));
+@@ -86,7 +89,188 @@ describe('MIDI knob edits', () => {
+     expect(knobs.apply).not.toHaveBeenCalled();
+     const remapped = text.replace('controls b', 'controls a');
+     knobs.write(remapped);
++    knobs.move(74, 13);
+     knobs.move(74, 127);
+     expect(knobs.flush()).toBe(remapped.replace('a = 10', 'a = 100'));
+   });
+ });
++
++describe('Soft pickup', () => {
++  it('shows the direction and MIDI target, then catches without writing the learned position', () => {
++    const knobs = rig();
++    knobs.prime(74, 92, 'usb', 2);
++    expect(knobs.flush()).toBe(text);
++    expect(knobs.onPickup).toHaveBeenLastCalledWith({
++      name: 'b', value: 20, min: 0, max: 100, number: 74, raw: 92, target: 25,
++      direction: 'down', port: 'usb', channel: 2,
++    });
++    knobs.move(74, 45, 'usb', 2);
++    knobs.move(74, 25, 'usb', 2);
++    knobs.move(74, 25, 'usb', 2);
++    expect(knobs.flush()).toBe(text);
++    expect(knobs.onPickup).toHaveBeenLastCalledWith(null);
++    expect(knobs.apply).not.toHaveBeenCalled();
++    knobs.move(74, 24, 'usb', 2);
++    expect(knobs.flush()).toBe(text.replace('b = 20', 'b = 19'));
++  });
++
++  it('finds a crossing even when a quick reversal ends on the starting side in one frame', () => {
++    const knobs = rig();
++    for (const raw of [0, 10, 25, 12]) knobs.move(74, raw);
++    expect(knobs.flush()).toBe(text.replace('b = 20', 'b = 9'));
++    expect(knobs.apply).toHaveBeenCalledTimes(1);
++    expect(knobs.snapshot).toHaveBeenCalledOnce();
++  });
++
++  it('stays smooth when messages skip the target and returns to absolute values at a hard stop', () => {
++    const knobs = rig();
++    knobs.move(74, 10);
++    knobs.move(74, 80); // a big jump over 25
++    expect(knobs.flush()).toBe(text);
++    knobs.move(74, 81); // 1/47 of the remaining range
++    expect(knobs.flush()).toBe(text.replace('b = 20', 'b = 22'));
++    knobs.move(74, 80);
++    expect(knobs.flush()).toBe(text);
++    knobs.move(74, 40);
++    expect(knobs.flush()).toBe(text.replace('b = 20', 'b = 10'));
++    knobs.move(74, 127);
++    expect(knobs.flush()).toBe(text.replace('b = 20', 'b = 100'));
++    knobs.move(74, 64);
++    expect(knobs.flush()).toBe(text.replace('b = 20', 'b = 50'));
++  });
++
++  it('catches at either hard stop without needing a second movement', () => {
++    const knobs = rig();
++    knobs.move(74, 108);
++    knobs.move(75, 2);
++    expect(knobs.flush()).toBe(text);
++    knobs.move(74, 0);
++    knobs.move(75, 127);
++    expect(knobs.flush()).toBe(text.replace('b = 20', 'b = 0').replace('a = 10', 'a = 100'));
++  });
++
++  it('re-arms after an edit, undo, destination or range change but keeps unrelated edits', () => {
++    const knobs = rig();
++    knobs.move(74, 25);
++    knobs.flush();
++    knobs.write('# note\n' + text);
++    knobs.move(74, 127);
++    expect(knobs.flush()).toContain('b = 100');
++    knobs.write(text);
++    knobs.move(74, 120);
++    expect(knobs.flush()).toBe(text);
++    knobs.move(74, 25);
++    knobs.flush();
++    const range = text.replace('20 [0, 100]', '20 [0, 1000]');
++    knobs.write(range);
++    knobs.move(74, 27);
++    expect(knobs.flush()).toBe(range);
++    const remapped = text.replace('controls b', 'controls a');
++    knobs.write(remapped);
++    knobs.move(74, 0);
++    expect(knobs.flush()).toBe(remapped);
++    expect(knobs.onPickup).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'a', direction: 'up' }));
++  });
++
++  it('separates ports, channels and controllers sharing a variable', () => {
++    const knobs = rig();
++    knobs.move(74, 25, 'A', 1);
++    knobs.move(74, 25, 'A', 2);
++    knobs.move(74, 25, 'B', 1);
++    knobs.move(76, 25, 'A', 1);
++    knobs.flush();
++    knobs.move(74, 64, 'A', 1);
++    const changed = text.replace('b = 20', 'b = 50');
++    expect(knobs.flush()).toBe(changed);
++    knobs.move(74, 26, 'A', 2);
++    knobs.move(74, 26, 'B', 1);
++    knobs.move(76, 26, 'A', 1);
++    expect(knobs.flush()).toBe(changed);
++    expect(knobs.onPickup).toHaveBeenLastCalledWith(expect.objectContaining({
++      port: 'A', number: 76, channel: 1, target: 64, direction: 'up',
++    }));
++  });
++
++  it('discards only the disconnected or reset channel, including its pending input', () => {
++    const knobs = rig();
++    knobs.move(74, 25, 'A', 2);
++    knobs.move(75, 13, 'A', 1);
++    knobs.flush();
++    knobs.move(74, 80, 'A', 2);
++    knobs.move(75, 64, 'A', 1);
++    knobs.reset('A', 2);
++    const changed = text.replace('a = 10', 'a = 50');
++    expect(knobs.flush()).toBe(changed);
++    knobs.move(74, 80, 'A', 2);
++    expect(knobs.flush()).toBe(changed);
++    knobs.reset('A');
++    expect(knobs.onPickup).toHaveBeenLastCalledWith(null);
++    knobs.move(75, 120, 'A', 1);
++    expect(knobs.flush()).toBe(changed);
++    knobs.reset();
++    knobs.move(75, 0, 'A', 1);
++    expect(knobs.flush()).toBe(changed);
++  });
++
++  it('never rewrites formatting at contact or when a sweep comes back to the same value', () => {
++    const knobs = rig();
++    const doc = text.replace('b = 20', 'b = 20.00');
++    knobs.write(doc);
++    knobs.prime(74, 25);
++    expect(knobs.flush()).toBe(doc);
++    knobs.move(74, 48);
++    knobs.move(74, 25);
++    expect(knobs.flush()).toBe(doc);
++    expect(knobs.apply).not.toHaveBeenCalled();
++  });
++
++  it('only moves forward after pickup, even when rounding a finely written value', () => {
++    const knobs = rig();
++    const doc = text.replace('20 [0, 100]', '0.210469 [0.03125, 1]');
++    knobs.write(doc);
++    knobs.move(74, 23); // nearest physical step
++    knobs.move(74, 24); // ordinary rounding would move backwards to 0.21
++    expect(knobs.flush()).toBe(doc);
++    knobs.move(74, 25);
++    expect(knobs.flush()).toBe(doc.replace('0.210469', '0.22'));
++    knobs.move(74, 0);
++    expect(knobs.flush()).toBe(doc.replace('0.210469', '0.03125'));
++  });
++
++  it('preserves exact boundaries across fractional, signed and descending ranges', () => {
++    for (const [min, max] of [[0.0001, 20], [-100, 100], [0.03125, 1], [10, -10]]) {
++      const knobs = rig();
++      const withValue = value => text.replace('20 [0, 100]', value + ' [' + min + ', ' + max + ']');
++      const doc = withValue((min + max) / 2);
++      knobs.write(doc);
++      knobs.move(74, 0);
++      expect(knobs.flush()).toBe(doc);
++      knobs.move(74, 127);
++      expect(knobs.flush()).toBe(withValue(max));
++      knobs.move(74, 0);
++      expect(knobs.flush()).toBe(withValue(min));
++    }
++  });
++
++  it('preserves direct pedal behavior for a hand-written binding', () => {
++    const knobs = rig();
++    const doc = text.replace('cc 74', 'cc 64');
++    knobs.write(doc);
++    knobs.prime(64, 127);
++    knobs.prime(120, 0);
++    expect(knobs.frames).toHaveLength(0);
++    knobs.move(64, 127);
++    expect(knobs.flush()).toBe(doc.replace('b = 20', 'b = 100'));
++  });
++
++  it('relearning a controller removes its previous latch and pending writes', () => {
++    const knobs = rig();
++    knobs.move(74, 25);
++    knobs.flush();
++    knobs.move(74, 127);
++    knobs.prime(74, 0);
++    expect(knobs.flush()).toBe(text);
++    knobs.move(74, 12);
++    expect(knobs.flush()).toBe(text);
++  });
++});

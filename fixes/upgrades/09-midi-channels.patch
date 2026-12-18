@@ -1,0 +1,346 @@
+diff --git a/src/app.js b/src/app.js
+index c16070a..0d59b7f 100755
+--- a/src/app.js
++++ b/src/app.js
+@@ -377,5 +377,5 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
+ 
+ const noteHandles = new Map(); // 'kb-z' | 'midi-port-channel-pitch' -> NoteHandle
+-const heldNotes = new Map();   // inputId -> { midiNote, velocity } (for re-voicing)
++const heldNotes = new Map();   // key-down patch and velocity for revoicing
+ 
+ // Arpeggios, bass rhythms and release tails change the sounding notes
+@@ -390,13 +390,14 @@ setInterval(() => {
+ // The keyboard plays the selected track's instrument. A re-voiced note
+ // keeps the instrument it started with, and isn't written into the score
+-function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope(), revoice = false, instrument } = {}) {
++function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope(), revoice = false, instrument, source } = {}) {
+   if (!audioEngine) return;
+   if (!revoice) {
+     flushSync();
+-    instrument = sequencer?.instrument;
++    // A pad may revoice this key after the instrument was renamed.
++    instrument = audioEngine.instrumentFor(sequencer?.instrument);
+   }
+   stopNote(inputId);
+-  heldNotes.set(inputId, { midiNote, velocity, instrument });
+-  noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope, instrument }));
++  heldNotes.set(inputId, { midiNote, velocity, instrument, source });
++  noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope, instrument, source }));
+   if (!revoice) sequencer?.record(midiNote, keyScope);
+   updateNoteDisplay();
+@@ -471,4 +472,5 @@ const midiKeys = createMidiKeys({
+   padFor: padScope,
+   setBend: value => audioEngine?.setBend(value),
++  cutSource: source => audioEngine?.cutSource(source),
+   holdPad(scope) {
+     const wasChord = isChordScope(scope);
+@@ -490,6 +492,5 @@ function handleMIDIControlChange(port, channel, ccNumber, ccValue) {
+   if (ccNumber === 64) {
+     midiKeys.sustain(port, channel, ccValue >= 64);
+-  } else if (ccNumber === 120 || ccNumber === 123) {
+-    stopAllNotes();
++  } else if (midiKeys.channelMode(port, channel, ccNumber)) {
+     return;
+   }
+@@ -549,4 +550,6 @@ function isChordScope(scope) {
+ 
+ function handleMIDIMessage(port, data) {
++  // A background tab must not play new notes or write controller changes.
++  if (document.hidden) return;
+   const [status, data1 = 0, data2 = 0] = data;
+   const kind = status & 0xf0;
+@@ -562,5 +565,5 @@ function handleMIDIMessage(port, data) {
+   } else if (kind === 0xe0) {
+     const raw = ((data2 << 7) | data1) - 8192;
+-    midiKeys.bend(port, raw / (raw < 0 ? 8192 : 8191));
++    midiKeys.bend(port, channel, raw / (raw < 0 ? 8192 : 8191));
+     showMIDIActivity(`bend ${raw > 0 ? '+' : ''}${raw}`);
+   }
+@@ -680,6 +683,6 @@ function isChordKey(key) {
+ 
+ function revoiceHeldNotes() {
+-  for (const [inputId, { midiNote, velocity, instrument }] of [...heldNotes]) {
+-    startNote(inputId, midiNote, { velocity, instrument, revoice: true });
++  for (const [inputId, { midiNote, ...options }] of [...heldNotes]) {
++    startNote(inputId, midiNote, { ...options, revoice: true });
+   }
+ }
+diff --git a/src/ui/midi-keys.js b/src/ui/midi-keys.js
+index 7172c89..4a62440 100644
+--- a/src/ui/midi-keys.js
++++ b/src/ui/midi-keys.js
+@@ -1,5 +1,9 @@
+ // A key belongs to its input, channel and pitch. Decide what it plays on
+ // press only. The score can gain or lose a pad definition before release.
+-export function createMidiKeys({ start, stop, padFor, holdPad, setBend }) {
++function inputSource(port, channel) {
++  return `midi-${port}-${channel}`;
++}
++
++export function createMidiKeys({ start, stop, padFor, holdPad, setBend, cutSource }) {
+   const keys = new Map();
+   const pedals = new Map(); // input -> channels with sustain down
+@@ -18,5 +22,6 @@ export function createMidiKeys({ start, stop, padFor, holdPad, setBend }) {
+ 
+   function note(port, channel, pitch, velocity) {
+-    const id = `midi-${port}-${channel}-${pitch}`;
++    const source = inputSource(port, channel);
++    const id = `${source}-${pitch}`;
+     const key = keys.get(id);
+     if (!velocity) {
+@@ -31,5 +36,5 @@ export function createMidiKeys({ start, stop, padFor, holdPad, setBend }) {
+     if (key) release(id, key); // retrigger, including a note held by the pedal
+     keys.set(id, { port, channel, scope });
+-    if (!scope) return start(id, pitch, { velocity });
++    if (!scope) return start(id, pitch, { velocity, source });
+     if (!pads.has(scope)) pads.set(scope, { count: 0, lift: holdPad(scope) });
+     pads.get(scope).count++;
+@@ -49,15 +54,38 @@ export function createMidiKeys({ start, stop, padFor, holdPad, setBend }) {
+   }
+ 
+-  function bend(port, amount) {
+-    wheel = port;
++  function bend(port, channel, amount) {
++    wheel = amount ? { port, channel } : null;
+     setBend(amount);
+   }
+ 
++  // Release notes before lifting pads so revoicing skips the lost input.
++  // All Notes Off behaves like lifting the keys, including sustain.
++  function releaseKeys(port, channel, respectPedal) {
++    const matches = key => key.port === port && (channel == null || key.channel === channel);
++    for (const [id, key] of keys) {
++      if (key.scope || !matches(key)) continue;
++      if (respectPedal && pedals.get(port)?.has(channel)) key.sustained = true;
++      else release(id, key);
++    }
++    for (const [id, key] of keys) if (key.scope && matches(key)) release(id, key);
++  }
++
++  // Controller messages belong to one port and channel. The transport,
++  // other inputs and the shared effects belong to the whole performance.
++  function channelMode(port, channel, cc) {
++    if (cc === 121) {
++      sustain(port, channel, false);
++      if (wheel?.port === port && wheel.channel === channel) bend(port, channel, 0);
++    } else if (cc === 120 || cc === 123) {
++      releaseKeys(port, channel, cc === 123);
++      if (cc === 120) cutSource(inputSource(port, channel));
++    } else return false;
++    return true;
++  }
++
+   function disconnect(port) {
+     pedals.delete(port);
+-    // Release notes before lifting pads so revoicing skips the lost input.
+-    for (const [id, key] of keys) if (key.port === port && !key.scope) release(id, key);
+-    for (const [id, key] of keys) if (key.port === port) release(id, key);
+-    if (wheel === port) bend(null, 0);
++    releaseKeys(port);
++    if (wheel?.port === port) bend(port, wheel.channel, 0);
+   }
+ 
+@@ -65,7 +93,7 @@ export function createMidiKeys({ start, stop, padFor, holdPad, setBend }) {
+     pedals.clear();
+     for (const [id, key] of keys) release(id, key, true);
+-    if (wheel !== null) bend(null, 0);
++    if (wheel) bend(wheel.port, wheel.channel, 0);
+   }
+ 
+-  return { note, sustain, bend, disconnect, clear };
++  return { note, sustain, bend, channelMode, disconnect, clear };
+ }
+diff --git a/src/engine/engine.js b/src/engine/engine.js
+index 37a1d6b..6059856 100644
+--- a/src/engine/engine.js
++++ b/src/engine/engine.js
+@@ -354,4 +354,6 @@ export class AudioEngine {
+   instrumentFor(name) {
+     if (!name) return null;
++    // A held key reuses its original patch through later document edits.
++    if (typeof name === 'object') return name;
+     const store = Object.assign(new InstanceStore(), this.store);
+     return { name, scopeKey: `instrument_${name}`, store };
+@@ -469,5 +471,5 @@ export class AudioEngine {
+    * @param {number} midiNote - MIDI note number of the root
+    */
+-  noteOn(midiNote, { velocity = 127, keyScope = null, instrument = null, when = 0 } = {}) {
++  noteOn(midiNote, { velocity = 127, keyScope = null, instrument = null, source = null, when = 0 } = {}) {
+     this._resumeIfNeeded();
+     const t = this._time(when);
+@@ -501,4 +503,7 @@ export class AudioEngine {
+         origin: t, seed: handleInfo.seed,
+       });
++      // A release can outlive the handle that scheduled it.
++      const voice = this.voices.get(voiceId);
++      if (voice) voice.source = source;
+       handle.voices.push({ voiceId, frequency, isRoot: m === midiNote, repeating: handle.repeating });
+       return voiceId;
+@@ -721,4 +726,17 @@ export class AudioEngine {
+   }
+ 
++  // After the caller releases the keys, cut only this input's tails and
++  // scheduled attacks. Other controllers and the shared bus stay live.
++  cutSource(source) {
++    if (source == null) return;
++    const now = this.audioContext.currentTime;
++    for (const voice of this.voices.values()) {
++      if (voice.source !== source) continue;
++      if (voice.startTime > now) voice.cancel();
++      else voice.stop(now);
++      this.voices.delete(voice.id);
++    }
++  }
++
+   allOff({ when = 0 } = {}) {
+     const t = this._time(when);
+diff --git a/test/midi-keys.test.js b/test/midi-keys.test.js
+index 3d3e486..508206e 100644
+--- a/test/midi-keys.test.js
++++ b/test/midi-keys.test.js
+@@ -3,9 +3,9 @@ import { createMidiKeys } from '../src/ui/midi-keys.js';
+ 
+ function rig() {
+-  const start = vi.fn(), stop = vi.fn(), lift = vi.fn(), setBend = vi.fn();
++  const start = vi.fn(), stop = vi.fn(), lift = vi.fn(), setBend = vi.fn(), cutSource = vi.fn();
+   const holdPad = vi.fn(() => lift);
+   const padFor = vi.fn(() => null);
+-  const keys = createMidiKeys({ start, stop, padFor, holdPad, setBend });
+-  return { keys, start, stop, holdPad, lift, padFor, setBend };
++  const keys = createMidiKeys({ start, stop, padFor, holdPad, setBend, cutSource });
++  return { keys, start, stop, holdPad, lift, padFor, setBend, cutSource };
+ }
+ 
+@@ -17,5 +17,5 @@ describe('MIDI note ownership', () => {
+     keys.note('a', 9, 36, 0);
+     keys.note('a', 9, 36, 0);
+-    expect(start).toHaveBeenCalledWith(expect.any(String), 36, { velocity: 97 });
++    expect(start).toHaveBeenCalledWith(expect.any(String), 36, { velocity: 97, source: expect.any(String) });
+     expect(stop).toHaveBeenCalledExactlyOnceWith(start.mock.calls[0][0]);
+     expect(holdPad).not.toHaveBeenCalled();
+@@ -79,6 +79,6 @@ describe('MIDI note ownership', () => {
+     keys.note('a', 0, 60, 0);
+     keys.note('b', 0, 60, 110);
+-    keys.bend('a', 1);
+-    keys.bend('b', -0.5);
++    keys.bend('a', 0, 1);
++    keys.bend('b', 0, -0.5);
+     keys.disconnect('a');
+     expect(stop).toHaveBeenCalledExactlyOnceWith(start.mock.calls[0][0]);
+@@ -98,5 +98,5 @@ describe('MIDI note ownership', () => {
+     keys.sustain('b', 0, true);
+     keys.note('b', 0, 60, 110);
+-    keys.bend('b', 1);
++    keys.bend('b', 0, 1);
+     keys.clear();
+     keys.clear();
+@@ -111,2 +111,65 @@ describe('MIDI note ownership', () => {
+   });
+ });
++
++describe('MIDI channel messages', () => {
++  it('treats All Notes Off as key lifts on this channel, respecting the pedal', () => {
++    const { keys, stop, start, cutSource } = rig();
++    keys.sustain('a', 1, true);
++    for (const [port, ch] of [['a', 0], ['a', 1], ['b', 1]]) keys.note(port, ch, 60, 80);
++    expect(keys.channelMode('a', 1, 123)).toBe(true);
++    expect(stop).not.toHaveBeenCalled();
++    keys.sustain('a', 1, false);
++    expect(stop.mock.calls).toEqual([[start.mock.calls[1][0]]]);
++    keys.channelMode('a', 0, 123);
++    expect(stop.mock.calls[1]).toEqual([start.mock.calls[0][0]]);
++    expect(cutSource).not.toHaveBeenCalled();
++    keys.clear();
++    expect(stop.mock.calls[2]).toEqual([start.mock.calls[2][0]]);
++  });
++
++  it('cuts only the matching source with All Sound Off, including pedal holds and tails', () => {
++    const { keys, start, stop, cutSource } = rig();
++    keys.sustain('a', 0, true);
++    keys.note('a', 0, 60, 90);
++    keys.note('a', 0, 60, 0);
++    keys.note('a', 1, 60, 90);
++    keys.note('b', 0, 60, 90);
++    const [held, otherChannel, otherPort] = start.mock.calls;
++    keys.channelMode('a', 0, 120);
++    expect(stop).toHaveBeenCalledExactlyOnceWith(held[0]);
++    expect(cutSource).toHaveBeenCalledExactlyOnceWith(held[2].source);
++    expect(new Set([held, otherChannel, otherPort].map(args => args[2].source)).size).toBe(3);
++    keys.channelMode('a', 0, 120);
++    expect(cutSource).toHaveBeenCalledTimes(2);
++    expect(stop).toHaveBeenCalledTimes(1);
++  });
++
++  it('resets the pedal and its own bend without lifting keys still played', () => {
++    const { keys, stop, start, setBend } = rig();
++    keys.note('a', 0, 60, 90);
++    keys.sustain('a', 0, true);
++    keys.note('a', 0, 62, 90);
++    keys.note('a', 0, 62, 0);
++    keys.bend('a', 1, 0.5);
++    keys.channelMode('a', 0, 121);
++    expect(stop).toHaveBeenCalledExactlyOnceWith(start.mock.calls[1][0]);
++    keys.channelMode('b', 1, 121);
++    expect(setBend).toHaveBeenLastCalledWith(0.5);
++    keys.channelMode('a', 1, 121);
++    expect(setBend).toHaveBeenLastCalledWith(0);
++    expect(keys.channelMode('a', 0, 74)).toBe(false);
++    keys.note('a', 0, 60, 0);
++    expect(stop).toHaveBeenLastCalledWith(start.mock.calls[0][0]);
++  });
++
++  it('keeps a shared pad until the second controller releases it', () => {
++    const { keys, padFor, lift } = rig();
++    padFor.mockReturnValue('pad_1');
++    keys.note('a', 9, 36, 100);
++    keys.note('b', 9, 36, 100);
++    keys.channelMode('a', 9, 120);
++    expect(lift).not.toHaveBeenCalled();
++    keys.channelMode('b', 9, 123);
++    expect(lift).toHaveBeenCalledExactlyOnceWith({ reset: false });
++  });
++});
+diff --git a/test/engine.test.js b/test/engine.test.js
+index b163641..2240a04 100644
+--- a/test/engine.test.js
++++ b/test/engine.test.js
+@@ -549,2 +549,39 @@ describe('Master references', () => {
+   });
+ });
++
++describe('Live controller sources', () => {
++  it('revoices the key-down patch after its instrument is renamed', () => {
++    const { engine, reparse } = setup(lines('instrument keys', '  oscillator lead', 'pad 1', '  chord major'));
++    const patch = engine.instrumentFor('keys');
++    const key = engine.noteOn(60, { instrument: patch });
++    expect(voicesOf(engine, key)).toHaveLength(1);
++    reparse(lines('instrument tines', '  oscillator lead', 'pad 1', '  chord major'));
++    key.off();
++    const chord = engine.noteOn(60, { instrument: patch, keyScope: 'pad_1' });
++    expect(voicesOf(engine, chord).map(v => v.instrument)).toEqual(['keys', 'keys', 'keys']);
++  });
++
++  it('withdraws strums and long releases without touching the other player or the loop', () => {
++    const { ctx, engine, result } = setup(lines(
++      'master', '  chord major', '  release 2000', 'play', '  mode strum', '  strum 80', 'oscillator main',
++    ));
++    expect(result.errors).toEqual([]);
++    const chord = engine.noteOn(60, { source: 'one' });
++    const other = engine.noteOn(60, { source: 'two' });
++    const loop = engine.voiceOn('e4', 330);
++    const bus = engine.busIn;
++    ctx.currentTime = 0.01;
++    chord.off();
++    const notes = voicesOf(engine, chord);
++    expect(notes.some(v => v.startTime > ctx.currentTime)).toBe(true);
++    engine.cutSource('one');
++    for (const note of notes) {
++      expect(engine.voices.has(note.id)).toBe(false);
++      if (note.startTime > ctx.currentTime) expect(note.outGain.gain.lastTarget).toBe(0);
++      else expect(note.endTime).toBeLessThan(0.04);
++    }
++    expect(voicesOf(engine, other).every(v => !v.released)).toBe(true);
++    expect(engine.voices.get(loop).released).toBe(false);
++    expect(engine.busIn).toBe(bus);
++  });
++});

@@ -1,0 +1,54 @@
+diff --git a/src/app.js b/src/app.js
+index 7659c1c..57c1e3c 100755
+--- a/src/app.js
++++ b/src/app.js
+@@ -16,7 +16,7 @@ import { uiGenerator, initializeUIGenerator } from './ui/panel.js';
+ import { initializeVisualizer } from './ui/visualizer.js';
+ import { audioEngine, initializeAudioEngine } from './engine/engine.js';
+ import { Transport } from './engine/transport.js';
+-import { loadNewEngine, chosenEngine, chooseEngine, onEngineChange } from './engine/dsp/next.js';
++import { loadNewEngine, usesNewEngine, chosenEngine, chooseEngine, onEngineChange } from './engine/dsp/next.js';
+ import workletUrl from './engine/dsp/worklet.js?url';
+ import { PRESETS } from './presets.js';
+ import { createLibrary } from './instruments.js';
+@@ -1143,11 +1143,11 @@ function layoutCommands() {
+ }
+ 
+ /** The new / classic engine switch beside "playing", for hearing the difference */
+-function wireEngineSwitch() {
++function wireEngineSwitch(loading) {
+   const button = document.getElementById('engine-switch');
+   if (!button) return;
+   const show = () => {
+-    const isNew = chosenEngine() === 'new';
++    const isNew = usesNewEngine(audioContext);
+     button.textContent = isNew ? 'new engine' : 'classic engine';
+     button.setAttribute('aria-pressed', String(isNew));
+   };
+@@ -1161,8 +1161,16 @@ function wireEngineSwitch() {
+   button.addEventListener('click', () => {
+     chooseEngine(chosenEngine() === 'new' ? 'classic' : 'new');
+   });
++  // A saved preference can outlive worklet support. Show what is playing
++  // and keep the preference for the next visit if this load fails.
++  button.disabled = true;
+   onEngineChange(show);
+   show();
++  loading.then(available => {
++    button.disabled = !available;
++    if (!available) button.title = 'The new engine is unavailable on this page. Playing with the classic engine.';
++    show();
++  });
+ }
+ 
+ function wireTopBar() {
+@@ -1311,8 +1319,7 @@ document.addEventListener('DOMContentLoaded', () => {
+     initializeNewArchitecture();
+     // Clarity's own processing loads alongside; until it's in (or where the
+     // browser can't run it) the classic engine plays
+-    loadNewEngine(audioContext, workletUrl);
+-    wireEngineSwitch();
++    wireEngineSwitch(loadNewEngine(audioContext, workletUrl));
+ 
+     // Visualizer connects to the engine's persistent master gain
+     visualizer = initializeVisualizer(audioEngine);

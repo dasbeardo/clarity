@@ -1,0 +1,43 @@
+diff --git a/src/engine/dsp/worklet.js b/src/engine/dsp/worklet.js
+index 44113ae..5ca5d1f 100644
+--- a/src/engine/dsp/worklet.js
++++ b/src/engine/dsp/worklet.js
+@@ -196,7 +196,9 @@ export class FDNReverb {
+     this.sampleRate = sampleRate;
+     const ms = (m) => Math.round(m * sampleRate / 1000);
+     this.lengths = FDN_LINES_MS.map(ms);
+-    this.lines = this.lengths.map(n => new DelayLine(n + 64));
++    // Reserve the full swing in samples, including at high sample rates.
++    this.modDepth = sampleRate * 0.0006; // ±0.6 ms
++    this.lines = this.lengths.map(n => new DelayLine(n + Math.ceil(this.modDepth)));
+     this.damp = new Float32Array(8);
+     this.gains = new Float32Array(8);
+     this.dampCoef = 0.3;
+@@ -206,7 +208,6 @@ export class FDNReverb {
+     this.mix = new Float32Array(8);
+     this.phase = 0;
+     this.modRate = (2 * Math.PI * 0.31) / sampleRate;
+-    this.modDepth = sampleRate * 0.0006; // +-0.6 ms
+     this.decay = -1;
+     this.setDecay(1.5);
+   }
+diff --git a/test/dsp.test.js b/test/dsp.test.js
+index f5dea11..2e0973c 100644
+--- a/test/dsp.test.js
++++ b/test/dsp.test.js
+@@ -112,6 +112,15 @@ describe('the reverb', () => {
+     expect(Math.abs(correlation)).toBeLessThan(0.3);
+   });
+ 
++  it('keeps the oldest modulated sample at 192 kHz', () => {
++    const room = new FDNReverb(192000);
++    const delay = room.lengths[1] + room.modDepth;
++    // A descending ramp gives each sample its age, even between samples.
++    const line = room.lines[1];
++    for (let age = Math.ceil(delay); age > 0; age--) line.push(age);
++    expect(line.read(delay - 1)).toBeCloseTo(delay, 3);
++  });
++
+   it('stays bounded at the longest decay with steady noise', () => {
+     const r = new FDNReverb(SR);
+     r.setDecay(8);

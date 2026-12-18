@@ -1,0 +1,217 @@
+diff --git a/index.html b/index.html
+index 4c6ca39..ccf310f 100755
+--- a/index.html
++++ b/index.html
+@@ -138,6 +138,9 @@
+ 
+   <!-- Keyboard strip: chord keys first, then every note key low to high -->
+   <footer class="keyboard-strip">
++    <button class="key-page" type="button" id="keys-lower" aria-label="Previous keys">
++      <svg width="16" height="20" viewBox="0 0 16 20" aria-hidden="true"><path d="M11 3L5 10l6 7" stroke="currentColor" stroke-width="2" fill="none"/></svg>
++    </button>
+     <div id="virtual-keyboard" tabindex="0" aria-label="Keyboard: play with your computer keys; Escape goes back to the editor">
+       <div class="keyboard-hint" aria-hidden="true"><span class="hint-idle">click,<br>then play</span><span class="hint-playing">playing<br>esc: back</span></div>
+       <div class="keyboard-layout">
+@@ -183,6 +186,9 @@
+         <span class="key-label" data-key="p">P</span>
+       </div>
+     </div>
++    <button class="key-page" type="button" id="keys-higher" aria-label="Next keys">
++      <svg width="16" height="20" viewBox="0 0 16 20" aria-hidden="true"><path d="M5 3l6 7-6 7" stroke="currentColor" stroke-width="2" fill="none"/></svg>
++    </button>
+   </footer>
+ 
+   <!-- Command Modal -->
+diff --git a/src/main.js b/src/main.js
+index ebf5a8c..00bb6c2 100644
+--- a/src/main.js
++++ b/src/main.js
+@@ -5,3 +5,4 @@
+ // Archivo and Fredoka are imported by style.css, so they load before this script.
+ // JetBrains Mono, used only by the classic themes, is loaded by src/ui/themes.js.
+ import './app.js';
++import './ui/compact.js';
+diff --git a/src/ui/compact.css b/src/ui/compact.css
+new file mode 100644
+index 0000000..a6a8024
+--- /dev/null
++++ b/src/ui/compact.css
+@@ -0,0 +1,65 @@
++/* On a phone the editor, its controls and the scope share one column.
++   They scroll above the transport so playing never hides the text. */
++@media (max-width: 760px) {
++  body { height: 100dvh; }
++  .topbar { padding: 3px 12px; gap: 4px; min-height: 48px; }
++  #wordmark[data-wordmark] { margin-bottom: 0; align-self: center; }
++  #wordmark[data-wordmark] svg { height: clamp(29px, 10vw, 42px); }
++  .topbar-links { gap: 0; flex-wrap: wrap; justify-content: flex-end; }
++  .topbar-links button { padding: 4px min(1.3vw, 8px); font-size: clamp(12px, 3.4vw, 14px); }
++  .container { display: block; overflow-y: auto; }
++  .left-pane, .middle-pane, .right-pane { width: 100%; min-width: 0; border-right: none; }
++  :root:not([data-topbar="off"]) .left-pane { padding-top: 0; }
++  :root:not([data-topbar="off"]) #parameters .cm-content { padding-top: 10px; }
++  .left-pane { height: 48%; min-height: 190px; border-bottom: 1px solid var(--edge); }
++  .middle-pane .panel-scroll { overflow: visible; }
++  .middle-pane .panel-filter { margin-block: 10px 0; }
++  .right-pane { padding-block: 0 16px; }
++  #command-modal { max-width: calc(100vw - 24px); max-height: 60dvh; }
++  #sequencer .loop-toolbar .loop-metrics { flex: 1 1 100%; justify-content: space-between; }
++  #sequencer .loop-toolbar #loop-add { margin-left: 0; }
++  #sequencer .loop-toolbar :is(#loop-add, #loop-add-phrase, #loop-arrange) { margin-right: 8px; }
++
++  /* Step across the register without sounding or recording notes on a swipe. */
++  .keyboard-strip {
++    display: flex;
++    gap: 4px;
++    padding: 7px 6px max(8px, env(safe-area-inset-bottom));
++  }
++  #virtual-keyboard { flex: 1; min-width: 0; }
++  #virtual-keyboard .keyboard-hint { display: none; }
++  #virtual-keyboard .keyboard-layout {
++    flex-wrap: nowrap;
++    min-width: 0;
++    overflow: hidden;
++    gap: 4px;
++  }
++  #virtual-keyboard .key-label {
++    flex: 0 0 calc((100% - 28px) / 8);
++    height: 54px;
++    font-size: 11px;
++  }
++  #virtual-keyboard .key-label::after { font-size: 13px; font-weight: 600; }
++  .key-page {
++    display: grid;
++    place-items: center;
++    flex: 0 0 32px;
++    background: transparent;
++    color: var(--text);
++    border: 0;
++    touch-action: manipulation;
++  }
++  .key-page:disabled { opacity: .25; }
++}
++@media (min-width: 761px) { .key-page { display: none; } }
++@media (max-height: 520px) {
++  body { height: 100dvh; overflow-y: auto; }
++  .container { min-height: max(215px, 52dvh); }
++}
++
++/* iOS zooms into fields smaller than 16px. Keep pinch zoom available. */
++@media (any-pointer: coarse), (max-width: 760px) {
++  #parameters .cm-content { font-size: max(1em, 16px); }
++  #sequencer :is(input, select), select, #command-search, .panel-filter input,
++  .panel-filter-ghost, #claude-model, #claude-input { font-size: 16px; }
++}
+diff --git a/src/ui/compact.js b/src/ui/compact.js
+new file mode 100644
+index 0000000..fad277a
+--- /dev/null
++++ b/src/ui/compact.js
+@@ -0,0 +1,82 @@
++import './compact.css';
++
++// A single playable row on phones. The same keys and note handlers are
++// used at every size. Moving the window never sends a note to the score.
++function wireCompactKeys() {
++  const layout = document.querySelector('.keyboard-layout');
++  const lower = document.getElementById('keys-lower');
++  const higher = document.getElementById('keys-higher');
++  if (!layout || !lower || !higher) return;
++  const compact = matchMedia('(max-width: 760px)');
++  let first = [...layout.children].findIndex(key => key.dataset.key === 'd'); // C4
++  const pageSize = 8;
++  function show(start) {
++    if (!compact.matches || !layout.clientWidth) return;
++    const stride = layout.children[1].offsetLeft - layout.children[0].offsetLeft;
++    if (!stride) return;
++    const last = layout.children.length - pageSize;
++    first = Math.max(0, Math.min(last, start));
++    layout.scrollLeft = layout.children[first].offsetLeft - layout.children[0].offsetLeft;
++    lower.disabled = first === 0;
++    higher.disabled = first === last;
++  }
++  function pageButton(button, delta) {
++    const move = () => {
++      if (button.disabled) return;
++      show(first + delta * pageSize);
++    };
++    // A second finger in Safari may never produce a click. Use the
++    // pointer press directly and leave focus with the held chord.
++    button.onpointerdown = event => {
++      if (event.button !== 0) return;
++      event.preventDefault();
++      move();
++    };
++    button.onclick = event => {
++      if (event.detail === 0) move(); // keyboard / assistive activation
++    };
++  }
++  pageButton(lower, -1);
++  pageButton(higher, 1);
++  new ResizeObserver(() => show(first)).observe(layout);
++}
++
++globalThis.document?.addEventListener('DOMContentLoaded', wireCompactKeys);
++
++// iOS can put the number pad's accessory bar over the selected tempo.
++// Only lift by the overlap. Leave the browser in charge of pinch zoom.
++export function numberFieldLift(bottom, viewport, layoutHeight) {
++  if (viewport.scale !== 1) return 0;
++  const edge = viewport.offsetTop + viewport.height;
++  // Constrain the adjustment on short screens where the top panels
++  // may already be at their minimum height.
++  return Math.max(0, Math.min(layoutHeight - edge, Math.ceil(bottom + 20 - edge)));
++}
++
++function wireNumberFields() {
++  const viewport = window.visualViewport;
++  const section = document.getElementById('sequencer');
++  if (!viewport || !section) return;
++  const compact = matchMedia('(max-width: 760px)');
++  let lift = 0;
++
++  function fit() {
++    const field = document.activeElement;
++    const editing = compact.matches && field?.matches('#loop-bpm, #loop-volume');
++    // Restore the unshifted bottom before measuring the next frame.
++    const next = editing
++      ? numberFieldLift(field.getBoundingClientRect().bottom + lift, viewport, window.innerHeight)
++      : 0;
++    if (next === lift) return;
++    lift = next;
++    section.style.marginBottom = lift ? lift + 'px' : '';
++  }
++
++  section.addEventListener('focusin', fit);
++  section.addEventListener('focusout', () => requestAnimationFrame(fit));
++  viewport.addEventListener('resize', fit);
++  viewport.addEventListener('scroll', fit);
++  compact.addEventListener('change', fit);
++}
++
++globalThis.document?.addEventListener('DOMContentLoaded', wireNumberFields);
+diff --git a/test/compact-numbers.test.js b/test/compact-numbers.test.js
+new file mode 100644
+index 0000000..92ad525
+--- /dev/null
++++ b/test/compact-numbers.test.js
+@@ -0,0 +1,19 @@
++import { describe, expect, it } from 'vitest';
++import { numberFieldLift } from '../src/ui/compact.js';
++
++describe('Sequencer fields above the phone keyboard', () => {
++  const visible = { scale: 1, offsetTop: 0, height: 389 };
++
++  it('clears the keyboard accessory bar and restores the normal layout on dismissal', () => {
++    const shift = numberFieldLift(471, visible, 699);
++    expect(shift).toBe(102);
++    expect(numberFieldLift(471, { ...visible, height: 699 }, 699)).toBe(0);
++    expect(numberFieldLift(250, visible, 699)).toBe(0);
++  });
++
++  it('honors Safari panning, leaves pinch zoom alone and limits the lift on short screens', () => {
++    expect(numberFieldLift(471, { ...visible, offsetTop: 76 }, 699)).toBe(26);
++    expect(numberFieldLift(471, { ...visible, scale: 1.5 }, 699)).toBe(0);
++    expect(numberFieldLift(900, visible, 699)).toBe(310);
++  });
++});

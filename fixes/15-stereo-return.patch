@@ -1,0 +1,98 @@
+diff --git a/src/engine/dsp/worklet.js b/src/engine/dsp/worklet.js
+index d2d0852..3e87f1e 100644
+--- a/src/engine/dsp/worklet.js
++++ b/src/engine/dsp/worklet.js
+@@ -336,9 +336,10 @@ export class Drive {
+ // ---------------------------------------------------------------------------
+ 
+ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 'function') {
+-  /** Per-channel state, grown when the input gains channels */
+-  const perChannel = (list, count, make) => {
+-    while (list.length < count) list.push(make());
++  // A stereo source can leave while a mono note continues. Keep that
++  // note's history, but never replay a missing channel when it returns.
++  const activeChannels = (list, count) => {
++    if (list.length > count) list.length = count;
+     return list;
+   };
+ 
+@@ -370,11 +371,11 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor ===
+-      const filters = perChannel(this.filters, input.length, () => new SVFilter(sampleRate, this.mode));
++      const filters = activeChannels(this.filters, output.length);
+       const freq = params.frequency;
+       const res = params.resonance;
+       const n = output[0].length;
+       for (let ch = 0; ch < output.length; ch++) {
+         const x = input[Math.min(ch, input.length - 1)];
+         const y = output[ch];
+-        const f = filters[ch];
++        const f = filters[ch] ??= new SVFilter(sampleRate, this.mode);
+         if (freq.length === 1 && res.length === 1) {
+           f.tune(freq[0], res[0]);
+           for (let i = 0; i < n; i++) y[i] = f.tick(x[i]);
+@@ -446,10 +447,10 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor ===
+-      const drives = perChannel(this.drives, input.length, () => new Drive());
++      const drives = activeChannels(this.drives, output.length);
+       const amount = params.amount[0];
+       const n = output[0].length;
+       for (let ch = 0; ch < output.length; ch++) {
+         const x = input[Math.min(ch, input.length - 1)];
+         const y = output[ch];
+-        const d = drives[ch];
++        const d = drives[ch] ??= new Drive();
+         for (let i = 0; i < n; i++) y[i] = d.tick(x[i], amount);
+       }
+       return true;
+diff --git a/test/worklet-channels.test.js b/test/worklet-channels.test.js
+new file mode 100644
+index 0000000..83c8cfb
+--- /dev/null
++++ b/test/worklet-channels.test.js
+@@ -0,0 +1,47 @@
++import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
++
++const processors = new Map();
++const block = () => new Float32Array(128);
++
++beforeAll(async () => {
++  vi.stubGlobal('sampleRate', 48000);
++  vi.stubGlobal('AudioWorkletProcessor', class { port = {}; });
++  vi.stubGlobal('registerProcessor', (name, ctor) => processors.set(name, ctor));
++  await import('../src/engine/dsp/worklet.js');
++});
++afterAll(() => vi.unstubAllGlobals());
++
++function renderer(kind) {
++  const Processor = processors.get('clarity-' + kind);
++  const fx = new Processor();
++  const params = Object.fromEntries(Processor.parameterDescriptors.map(
++    ({ name, defaultValue }) => [name, Float32Array.of(defaultValue)],
++  ));
++  return (input, channels = input.length) => {
++    const output = Array.from({ length: channels }, block);
++    fx.process([input], [output], params);
++    return output;
++  };
++}
++
++describe.each(['filter', 'drive'])('%s channel changes', kind => {
++  it('keeps the continuing channel but discards the history of a dropped channel', () => {
++    const render = renderer(kind);
++    const impulse = block();
++    impulse[127] = 0.5;
++    render([impulse, impulse]);
++    const [mono] = render([block()]);
++    expect(mono.some(sample => sample !== 0)).toBe(true);
++    const [, right] = render([block(), block()]);
++    expect(right).toEqual(block());
++  });
++
++  it('can feed both outputs from a single input channel', () => {
++    const render = renderer(kind);
++    const impulse = block();
++    impulse[0] = 0.5;
++    const [left, right] = render([impulse], 2);
++    expect(left.some(sample => sample !== 0)).toBe(true);
++    expect(right).toEqual(left);
++  });
++});

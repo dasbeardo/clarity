@@ -1,0 +1,474 @@
+diff --git a/index.html b/index.html
+--- a/index.html
++++ b/index.html
+@@ -22,6 +22,12 @@
+   <header class="topbar">
+     <button id="wordmark" class="wordmark overprint" data-t="clarity" data-wordmark title="About Clarity, help and shortcuts">clarity</button>
+     <nav class="topbar-links" aria-label="Clarity">
++      <button id="silence" type="button" aria-label="Silence all sound" title="Silence all sound (Esc twice)">
++        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
++          <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" stroke-linejoin="round"/>
++          <path d="m16 9 6 6m0-6-6 6"/>
++        </svg>
++      </button>
+       <button data-action="loop" title="Add a loop to this instrument">+ loop</button>
+       <button data-action="share" title="Copy a link that opens this exact instrument">share</button>
+       <button data-action="starters" title="Open a starter instrument">starters</button>
+@@ -74,6 +80,7 @@
+     </div>
+   </div>
+ 
++  <button type="button" id="resume-audio" hidden>audio paused · tap to resume</button>
+   <section id="sequencer" hidden aria-label="Loop sequencer">
+     <div class="loop-toolbar">
+       <button type="button" id="loop-play" aria-label="Play loop">
+diff --git a/src/app.js b/src/app.js
+--- a/src/app.js
++++ b/src/app.js
+@@ -32,5 +32,6 @@
+ import { changeFontSize, changeLineHeight } from './editor/appearance.js';
+ import { toggleCheatsheet } from './ui/cheatsheet.js';
+ import { toggleHelp } from './ui/help.js';
++import { bindAudioControls } from './ui/audio-controls.js';
+ import { initClaudePanel } from './ui/claude-panel.js';
+ import { readoutHTML } from './ui/readout.js';
+@@ -71,3 +72,4 @@
++  bindAudioControls(engine, silence);
+   // Arpeggios and bass rhythms schedule through the lookahead transport
+   const transport = new Transport(audioContext);
+   engine.setTransport(transport);
+@@ -422,6 +424,18 @@
+   updateNoteDisplay();
+ }
+ 
++function silence() {
++  audioEngine?.panic();
++  stopAllNotes();
++  pendingCCWrites.clear();
++  // Older MIDI input resets the pedal separately on disconnect.
++  if (typeof releaseMIDIState === 'function') releaseMIDIState();
++  activeModifierScopes.clear();
++  if (typeof activeKeys !== 'undefined') activeKeys.clear();
++  if (typeof pointerKeys !== 'undefined') pointerKeys.clear();
++  for (const key of document.querySelectorAll('.key-label.active')) key.classList.remove('active');
++}
++
+ // ============================================================================
+ // NOTE DISPLAY
+ // ============================================================================
+@@ -1182,6 +1196,11 @@
+       name: 'New Loop',
+       description: 'Add a loop to this instrument or find its existing score',
+       run: () => sequencer.open(),
++    },
++    {
++      name: 'Silence All Sound',
++      description: 'Stop notes, loops and effects immediately (Esc twice)',
++      run: silence,
+     },
+     {
+       name: 'Play or Stop Loop',
+diff --git a/src/engine/audio-recovery.js b/src/engine/audio-recovery.js
+new file mode 100644
+--- /dev/null
++++ b/src/engine/audio-recovery.js
+@@ -0,0 +1,68 @@
++// One recovery path for all notes sharing the context. A user gesture may
++// supersede an earlier resume that the browser has left pending indefinitely.
++export function createAudioRecovery(ctx, { onBlocked, onReady } = {}) {
++  let hasRun = ctx.state === 'running';
++  let blocked = false, disposed = false;
++  let attempt = null;
++  const needsResume = () => ctx.state === 'suspended' || ctx.state === 'interrupted';
++
++  function clearAttempt() {
++    if (attempt) clearTimeout(attempt.timer);
++    attempt = null;
++  }
++
++  function showRetry() {
++    if (blocked) return;
++    blocked = true;
++    onBlocked?.();
++  }
++
++  function sync() {
++    if (ctx.state === 'closed') return dispose();
++    if (ctx.state === 'running') {
++      hasRun = true;
++      clearAttempt();
++      if (!blocked) return;
++      blocked = false;
++      onReady?.();
++    } else if (hasRun && needsResume()) {
++      // Safari can interrupt an already running performance between notes.
++      showRetry();
++    }
++  }
++
++  function resume() {
++    if (disposed) return;
++    if (!needsResume()) return sync();
++    if (attempt) return;
++    const current = {};
++    attempt = current;
++    const check = () => {
++      if (current !== attempt) return;
++      clearTimeout(current.timer);
++      // A fulfilled promise alone doesn't guarantee that audio is running.
++      if (needsResume()) showRetry();
++      else sync();
++    };
++    current.timer = setTimeout(check, 500);
++    try {
++      ctx.resume().then(check, check);
++    } catch {
++      check();
++    }
++  }
++
++  function retry() {
++    clearAttempt();
++    resume();
++  }
++
++  function dispose() {
++    disposed = true;
++    clearAttempt();
++    ctx.removeEventListener?.('statechange', sync);
++  }
++
++  ctx.addEventListener?.('statechange', sync);
++  return { resume, retry, dispose };
++}
+diff --git a/src/engine/engine.js b/src/engine/engine.js
+--- a/src/engine/engine.js
++++ b/src/engine/engine.js
+@@ -13,12 +13,13 @@
+  * Node topology:
+  *   voices -> busIn -> [compressor?] -> [filter?] -> [effect?] -> [limiter?]
+  *          -> [tremolo?] -> chainOut -> masterGain -> destination
+- * busIn and masterGain are permanent (voices connect to busIn; the
++ * busIn and masterGain persist across edits (voices connect to busIn; the
+  * visualizer taps masterGain). When the chain's structure changes (a
+  * processor added, removed, retyped or rewired), a new chain is built
+  * beside the old one and they crossfade; the old one is then torn down.
+  */
+ import { CHORD_DEFINITIONS } from '../dsl/chords.js';
++import { createAudioRecovery } from './audio-recovery.js';
+ import { InstanceStore } from '../dsl/instance-store.js';
+ import { Voice, playGroupOf } from './voice.js';
+ import { onEngineChange } from './dsp/next.js';
+@@ -49,6 +50,13 @@
+ export class AudioEngine {
+   constructor(audioContext, store, { maxVoices = 64 } = {}) {
+     this.audioContext = audioContext;
++    // Offline renders own their suspend checkpoints.
++    if (!audioContext.startRendering) {
++      this.recovery = createAudioRecovery(audioContext, {
++        onBlocked: () => this.onAudioBlocked?.(true),
++        onReady: () => this.onAudioBlocked?.(false),
++      });
++    }
+     this.store = store;
+     this.maxVoices = maxVoices;
+ 
+@@ -64,7 +72,7 @@
+       this.masterGain.connect(this.recordDestination);
+     }
+ 
+-    // Permanent bus input; the chain behind it is rebuilt on structure change
++    // Only an emergency stop retires the input with its entire signal path.
+     this.busIn = audioContext.createGain();
+     this._chain = null; // { out, processors: [{ name, processor }], modulators, signature }
+ 
+@@ -178,7 +186,7 @@
+     const ctx = this.audioContext;
+     const t = ctx.currentTime;
+     const refs = this._masterRefs();
+-    const chain = { processors: [], modulators: [], signature: this._chainSignature() };
++    const chain = { input: this.busIn, processors: [], modulators: [], signature: this._chainSignature() };
+ 
+     // busIn -> [compressor] -> [filter] -> [effect] -> [limiter] -> [tremolo] -> out
+     let tail = this.busIn;
+@@ -235,7 +243,7 @@
+ 
+   _disposeChain(chain) {
+     const first = chain.processors[0]?.processor.input || chain.tremolo || chain.out;
+-    try { this.busIn.disconnect(first); } catch (e) { /* fine */ }
++    try { chain.input.disconnect(first); } catch (e) { /* fine */ }
+     for (const { processor } of chain.processors) processor.dispose();
+     for (const modulator of chain.modulators) modulator.dispose();
+     for (const node of [chain.tremolo, chain.out]) {
+@@ -458,9 +466,7 @@
+   }
+ 
+   _resumeIfNeeded() {
+-    if (this.audioContext.state === 'suspended') {
+-      this.audioContext.resume().catch(() => {});
+-    }
++    this.recovery?.resume();
+   }
+ 
+   /**
+@@ -730,6 +736,28 @@
+     this.handles.clear();
+   }
+ 
++  // Emergency silence also retires delay and reverb. Isolate the next
++  // note from the old voices' short fades without disconnecting the
++  // visualizer, recorder or output. The sequencer owns its own clocks.
++  panic() {
++    const now = this.audioContext.currentTime;
++    for (const handle of this.handles.values()) {
++      handle.stopped = true;
++      for (const event of handle.events) this.transport?.cancel(event);
++      handle.events = [];
++    }
++    this.handles.clear();
++    for (const voice of this.voices.values()) {
++      if (voice.startTime > now) voice.cancel();
++      else voice.stop(now);
++    }
++    this.voices.clear();
++    this._lastChord = null;
++    this.setBend(0);
++    this.busIn = this.audioContext.createGain();
++    this._rebuildBus();
++  }
++
+   /**
+    * Info for the note display: currently sounding voices.
+    */
+diff --git a/src/ui/audio-controls.css b/src/ui/audio-controls.css
+new file mode 100644
+--- /dev/null
++++ b/src/ui/audio-controls.css
+@@ -0,0 +1,22 @@
++.topbar-links #silence {
++  display: grid;
++  place-items: center;
++  padding: 0;
++  width: 42px;
++  min-height: 40px;
++  touch-action: manipulation;
++}
++#silence:is(:hover, :focus-visible) { color: var(--accent-warm, var(--text)); }
++#silence:active { background: var(--text); color: var(--bg-deep); }
++#resume-audio {
++  border: 0;
++  padding: 12px;
++  min-height: 44px;
++  font: 600 15px var(--font-ui);
++  cursor: pointer;
++  background: var(--text);
++  color: var(--bg-deep);
++}
++@media (max-width: 370px) {
++  .topbar-links #silence { width: 34px; }
++}
+diff --git a/src/ui/audio-controls.js b/src/ui/audio-controls.js
+new file mode 100644
+--- /dev/null
++++ b/src/ui/audio-controls.js
+@@ -0,0 +1,33 @@
++import './audio-controls.css';
++
++// A regular Stop only ends the sequence. Make the emergency action
++// available even with no loop, a hidden top bar or focus inside an editor.
++export function bindAudioControls(engine, silence) {
++  const recovery = document.getElementById('resume-audio');
++  const panic = document.getElementById('silence');
++  engine.onAudioBlocked = blocked => { recovery.hidden = !blocked; };
++  recovery.onclick = () => engine.recovery.retry();
++  panic.onclick = silence;
++
++  // A new play gesture can supersede a request left pending after an interruption.
++  document.addEventListener('click', event => {
++    if (!recovery.hidden && event.target.closest('#loop-play[aria-label^="Play"], .key-label')) {
++      engine.recovery.retry();
++    }
++  }, true);
++
++  let lastEscape = -Infinity;
++  document.addEventListener('keydown', event => {
++    if (event.repeat || event.isComposing) return;
++    const previous = lastEscape;
++    lastEscape = -Infinity;
++    if (event.key !== 'Escape') return;
++    if (event.timeStamp - previous > 550) {
++      lastEscape = event.timeStamp;
++      return; // leave the first Escape to the focused control
++    }
++    event.stopPropagation();
++    event.preventDefault();
++    silence();
++  }, true);
++}
+diff --git a/src/ui/help.js b/src/ui/help.js
+--- a/src/ui/help.js
++++ b/src/ui/help.js
+@@ -36,3 +36,6 @@
++
++    <p>For an immediate stop, tap the crossed speaker or press <kbd>Esc</kbd> twice.
++    This clears held notes, the pedal, loops and effect tails. Play again whenever you’re ready.</p>
+ 
+     <h3>commands</h3>
+     <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere, for every command:
+diff --git a/test/audio-recovery.test.js b/test/audio-recovery.test.js
+new file mode 100644
+--- /dev/null
++++ b/test/audio-recovery.test.js
+@@ -0,0 +1,99 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { createAudioRecovery } from '../src/engine/audio-recovery.js';
++
++function setup(state = 'suspended') {
++  const ctx = Object.assign(new EventTarget(), { state, resume: vi.fn() });
++  const change = state => {
++    ctx.state = state;
++    ctx.dispatchEvent(new Event('statechange'));
++  };
++  const onBlocked = vi.fn(), onReady = vi.fn();
++  const recovery = createAudioRecovery(ctx, { onBlocked, onReady });
++  return { ctx, change, onBlocked, onReady, ...recovery };
++}
++
++describe('Audio context recovery', () => {
++  beforeEach(() => { vi.useFakeTimers(); });
++  afterEach(() => { vi.useRealTimers(); });
++
++  it.each(['suspended', 'interrupted'])('starts quietly from %s with one request for a chord', async state => {
++    const { ctx, resume, change, onBlocked, onReady } = setup(state);
++    change(state);
++    await vi.advanceTimersByTimeAsync(1000);
++    expect(ctx.resume).not.toHaveBeenCalled();
++    ctx.resume.mockResolvedValue();
++    for (let i = 0; i < 8; i++) resume();
++    change('running');
++    await vi.advanceTimersByTimeAsync(1000);
++    expect(ctx.resume).toHaveBeenCalledOnce();
++    expect(onBlocked).not.toHaveBeenCalled();
++    expect(onReady).not.toHaveBeenCalled();
++  });
++
++  it('keeps one recovery action through failures until real audio resumes', async () => {
++    const { ctx, resume, retry, onBlocked, onReady } = setup();
++    ctx.resume.mockRejectedValueOnce(new Error('gesture required')).mockResolvedValue();
++    resume();
++    await Promise.resolve();
++    expect(onBlocked).toHaveBeenCalledOnce();
++    for (let i = 0; i < 16; i++) resume();
++    expect(ctx.resume).toHaveBeenCalledOnce();
++    retry();
++    await Promise.resolve();
++    expect(onReady).not.toHaveBeenCalled();
++    expect(onBlocked).toHaveBeenCalledOnce();
++    retry();
++    ctx.state = 'running';
++    await Promise.resolve();
++    expect(onReady).toHaveBeenCalledOnce();
++    expect(vi.getTimerCount()).toBe(0);
++  });
++
++  it('lets a fresh gesture supersede a hung request and ignores stale failures', async () => {
++    const { ctx, resume, retry, change, onBlocked, onReady } = setup();
++    let fail;
++    ctx.resume.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }))
++      .mockReturnValue(new Promise(() => {}));
++    resume();
++    await vi.advanceTimersByTimeAsync(300);
++    retry();
++    expect(ctx.resume).toHaveBeenCalledTimes(2);
++    fail(new Error('old request'));
++    await vi.advanceTimersByTimeAsync(300);
++    expect(onBlocked).not.toHaveBeenCalled();
++    await vi.advanceTimersByTimeAsync(200);
++    expect(onBlocked).toHaveBeenCalledOnce();
++    expect(vi.getTimerCount()).toBe(0);
++    retry();
++    expect(ctx.resume).toHaveBeenCalledTimes(3);
++    change('running');
++    expect(onReady).toHaveBeenCalledOnce();
++    expect(vi.getTimerCount()).toBe(0);
++  });
++
++  it('reports interruptions between notes and follows automatic recovery', () => {
++    const { ctx, change, onBlocked, onReady } = setup('running');
++    change('interrupted');
++    change('suspended');
++    expect(onBlocked).toHaveBeenCalledOnce();
++    change('running');
++    change('running');
++    expect(onReady).toHaveBeenCalledOnce();
++    change('suspended');
++    expect(onBlocked).toHaveBeenCalledTimes(2);
++    expect(ctx.resume).not.toHaveBeenCalled();
++  });
++
++  it('drops pending callbacks when the audio context closes', async () => {
++    const { ctx, resume, retry, change, onBlocked, onReady } = setup();
++    ctx.resume.mockRejectedValue(new Error('closing'));
++    resume();
++    change('closed');
++    retry();
++    await Promise.resolve();
++    expect(ctx.resume).toHaveBeenCalledOnce();
++    expect(vi.getTimerCount()).toBe(0);
++    expect(onBlocked).not.toHaveBeenCalled();
++    expect(onReady).not.toHaveBeenCalled();
++  });
++});
+diff --git a/test/engine.test.js b/test/engine.test.js
+--- a/test/engine.test.js
++++ b/test/engine.test.js
+@@ -541,6 +541,49 @@
+   });
+ });
+ 
++describe('Emergency silence', () => {
++  it('cuts the tail, cancels future strums and leaves the same output ready for a new chord', () => {
++    const { engine, ctx, result } = setup(lines(
++      'master', '  chord major', '  release 3000', '  effect echo',
++      'oscillator keytone', '  wave sine', 'delay echo', '  time 300', '  feedback 60',
++      'play', '  mode strum', '  strum 100'));
++    expect(result.errors).toEqual([]);
++    const output = engine.masterGain;
++    const bus = engine.busIn;
++    const echo = engine.busProcessors[0].processor;
++    const held = engine.noteOn(60);
++    const [first, ...future] = voicesOf(engine, held);
++    expect(future).toHaveLength(2);
++    engine.setBend(1);
++    ctx.currentTime = 0.01;
++    engine.panic();
++    expect(first.endTime).toBeLessThan(0.03);
++    for (const voice of future) expect(voice.outGain.gain.lastTarget).toBe(0);
++    expect(engine.bendSource.offset.lastTarget).toBe(0);
++    expect(engine.voices.size).toBe(0);
++    expect(engine.handles.size).toBe(0);
++    expect(engine.masterGain).toBe(output);
++    expect(engine.busProcessors[0].processor).not.toBe(echo);
++    expect(engine.busIn).not.toBe(bus);
++    const fresh = engine.noteOn(60);
++    held.off();
++    expect(voicesOf(engine, fresh)[0].outGain.connections).toContain(engine.busIn);
++    expect(fresh.stopped).toBe(false);
++  });
++
++  it('removes repeating arp events, including any scheduled by a previous tick', () => {
++    const { engine, transport } = setup(lines(
++      'master', '  chord major', 'oscillator tone', 'play', '  mode arp', '  rate 1/8'));
++    const held = engine.noteOn(60);
++    transport.fireNext();
++    expect(transport.queue.length).toBeGreaterThan(0);
++    engine.panic();
++    expect(held.stopped).toBe(true);
++    expect(transport.queue).toHaveLength(0);
++    expect(engine.voices.size).toBe(0);
++  });
++});
++
+ describe('Master references', () => {
+   it('a master filter declared after master still applies', () => {
+     const doc = lines('oscillator a', '  wave sine', 'master', '  filter tone', 'lowpass tone', '  frequency 900');

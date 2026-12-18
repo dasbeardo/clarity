@@ -1,0 +1,113 @@
+diff --git a/src/engine/loop-player.js b/src/engine/loop-player.js
+index 9cb9a6d..5e73683 100644
+--- a/src/engine/loop-player.js
++++ b/src/engine/loop-player.js
+@@ -325,7 +325,16 @@ export class LoopPlayer {
+       }
+     }
+-    from ??= Math.max(scheduled, now - 0.003);
++    // If the scheduler slept past its window, a long gate inside this
++    // cycle can still have bars left. Only consider previously unbooked
++    // attacks on the same plan. Already sounding tones keep their phase.
+     const boundary = this._next?.origin ?? Infinity;
+-    this._render(this._current, from, Math.min(boundary, this._until), restore);
++    const earliest = now - 0.003; // same tolerance as a live edit
++    let gap = null;
++    if (from == null && scheduled < earliest && scheduled >= this._current.origin) {
++      const minimumEnd = now + 60 / this._current.tempo;
++      if (boundary >= minimumEnd - EPSILON) gap = { start: scheduled, end: now, minimumEnd };
++    }
++    from ??= Math.max(scheduled, earliest);
++    this._render(this._current, from, Math.min(boundary, this._until), restore, gap);
+     if (boundary < this._until - EPSILON) {
+       if (from <= boundary + EPSILON) this._trimSustains();
+@@ -343,6 +352,6 @@ export class LoopPlayer {
+   }
+ 
+-  _render(plan, from, until, restore = false) {
+-    if (!this._spans) return this._renderNotes(plan, from, until, restore);
++  _render(plan, from, until, restore = false, gap = null) {
++    if (!this._spans) return this._renderNotes(plan, from, until, restore, Infinity, gap);
+     // A part entering halfway through a note plays just its remainder.
+     // Cap each release at the exit, even if that exit is many bars away.
+@@ -353,9 +362,9 @@ export class LoopPlayer {
+       if (end <= from + EPSILON) continue;
+       const cycle = cycleFor(plan, span);
+-      if (cycle) this._renderNotes(cycle, Math.max(from, start), Math.min(until, end), restore || start >= from - EPSILON, end);
++      if (cycle) this._renderNotes(cycle, Math.max(from, start), Math.min(until, end), restore || start >= from - EPSILON, end, gap);
+     }
+   }
+ 
+-  _renderNotes(plan, from, until, restore, exit = Infinity) {
++  _renderNotes(plan, from, until, restore, exit = Infinity, gap = null) {
+     const { attacks, origin, seconds, period, velocity, patch } = plan;
+     // Jump over a stalled tab's missed cycles. Derive every timestamp from
+@@ -366,11 +375,15 @@ export class LoopPlayer {
+       for (const attack of attacks) {
+         const when = at + attack.start * seconds;
+-        if (!restore && when < from - EPSILON) continue;
++        const missed = !restore && when < from - EPSILON;
++        if (missed && (!gap || when < gap.start - EPSILON)) continue;
+         if (when >= until - EPSILON) return;
+         for (const { midi, end } of attack.notes) {
+           const release = Math.min(at + end * seconds, exit);
+-          if (release > from + EPSILON) {
+-            this._sound(this._voices, attack.root, midi, restore ? Math.max(when, from) : when, release, velocity, patch);
+-          }
++          if (release <= from + EPSILON) continue;
++          // Skip late percussive hits. Restore a sustain only with at
++          // least a beat left before its release or the next edit.
++          if (missed && release < gap.minimumEnd - EPSILON) continue;
++          const start = missed ? gap.end : restore ? Math.max(when, from) : when;
++          this._sound(this._voices, attack.root, midi, start, release, velocity, patch);
+         }
+       }
+diff --git a/test/song-player.test.js b/test/song-player.test.js
+index 292c8bf..9b6980f 100644
+--- a/test/song-player.test.js
++++ b/test/song-player.test.js
+@@ -217,4 +217,44 @@ song
+   });
+ 
++  it('restores a missed sustained change inside a part without replaying held or short notes', () => {
++    const { player, parse, tick, voices } = setup();
++    player.start(parse(`loop dawn
++  track sky
++    note g4 for 2
++    note e4 for 8
++  track pulse
++    note c3
++  track pad
++    note f3 for 16
++song
++  2 bars sky pulse pad`), 120);
++    const pad = voices().find(v => v.noteName === 'f3');
++    tick(0.175);
++    tick(0.375);
++    tick(0.525); // the 150 ms gap misses two attacks at 0.5 s
++    const recovered = voices().find(v => v.noteName === 'e4');
++    expect(recovered).toMatchObject({ startTime: 0.525, releaseAt: 2.5 });
++    expect(voices().some(v => v.noteName === 'c3' && v.startTime >= 0.5)).toBe(false);
++    tick(0.8);
++    expect(voices().filter(v => v.noteName === 'e4')).toEqual([recovered]);
++    expect(voices().filter(v => v.noteName === 'f3')).toEqual([pad]);
++  });
++
++  it('skips a missed long gate when an exit leaves less than one beat to play', () => {
++    const { player, parse, tick, voices } = setup();
++    player.start(parse(`loop dawn
++  track sky
++    note g4 for 2
++    note e4 for 8
++song
++  2 beats sky`), 120);
++    tick(0.1);
++    tick(0.375);
++    tick(0.525);
++    expect(voices().some(v => v.noteName === 'e4')).toBe(false);
++    tick(1);
++    expect(player.running).toBe(false);
++  });
++
+   it('does not expand long songs or run past the end after a stalled tab', () => {
+     const { player, parse, tick, voices, transport } = setup();

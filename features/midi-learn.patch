@@ -1,0 +1,2059 @@
+diff --git a/README.md b/README.md
+index fdcf403..98f659f 100644
+--- a/README.md
++++ b/README.md
+@@ -38,4 +38,9 @@ changes with it: the text is always the instrument.
+   `pad 16`, held like chord keys) and knobs (`cc 74` with `controls cutoff`
+   drives a variable across its range).
++- Tap a dotted setting name to link it to a variable. Give each setting
++  its own range or swap the endpoints to reverse it. **Unlink** keeps the current value.
++- Tap **learn** beside a variable, turn a MIDI knob or enter its CC number
++  and press **link**. Move the knob until the hollow tick meets the slider.
++  The mapping lives in the score. Tap its CC number to remove it.
+ - The display under the right pane switches between Terrain and Trace when
+   you tap it. A `display` section colours Terrain: `front pink` fills the
+diff --git a/src/app.js b/src/app.js
+index bea95ad..fe95d15 100755
+--- a/src/app.js
++++ b/src/app.js
+@@ -9,4 +9,5 @@
+  */
+ import { Transaction } from '@codemirror/state';
++import { isolateHistory, undo } from '@codemirror/commands';
+ import { SEED_DOCUMENT } from './seed-document.js';
+ import { TRIGGER_SCHEMAS, initializeChordValues } from './dsl/schemas.js';
+@@ -41,6 +42,7 @@ import { sectionColors } from './ui/section-colors.js';
+ import { sectionColorHighlight, refreshSectionColors } from './editor/section-colors.js';
+ import { initFilter, applyFilter } from './ui/filter.js';
+-import { variableLinks, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
++import { variableLinks, goToText, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
+ import { createSequencer } from './ui/sequencer.js';
++import { createControlLinks } from './ui/control-links.js';
+ import { createMidiControls } from './ui/midi-controls.js';
+ 
+@@ -61,4 +63,17 @@ function initializeNewArchitecture() {
+   // Variable names in the panel link to their definitions in the editor
+   uiGenerator.onVariableLink = (name) => editorView && goToVariable(editorView, name);
++  uiGenerator.onControl = controlLinks.attach;
++  uiGenerator.onLinkedSource = controlLinks.linkedSource;
++  uiGenerator.onSettingLink = (type, name, attribute) => {
++    flushSync();
++    const source = getSourceMap();
++    if (!editorView || !source) return;
++    const query = writeBackQuery(type, name, attribute, Object.keys(TRIGGER_SCHEMAS));
++    const line = writeBackLine(source.lines, query);
++    if (line == null) return;
++    const target = editorView.state.doc.line(line);
++    const from = target.from + target.text.indexOf(attribute);
++    goToText(editorView, { line, from, to: from + attribute.length });
++  };
+   const filterRoot = document.querySelector('.panel-filter');
+   if (filterRoot) {
+@@ -192,4 +207,5 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
+   lastParseResult = result;
+ 
++  pendingCCWrites.reconcile(result.success ? instanceStore : null);
+   // Errors show in the status strip; the panel and audio still update
+   updateParseStatus(result);
+@@ -309,4 +325,5 @@ function updateFocusedPanel() {
+   }
+   uiGenerator.setUpdatingFromText(false);
++  controlLinks.refresh();
+   if (panelFilter?.active) applyFilter(container, panelFilter.query);
+ 
+@@ -328,4 +345,5 @@ function updateFocusedPanel() {
+ // ============================================================================
+ const pendingCCWrites = createMidiControls({
++  onPickup: hint => controlLinks.showPickup(hint),
+   snapshot() {
+     if (!editorView || editorView.composing || document.hidden) return;
+@@ -342,4 +360,29 @@ const pendingCCWrites = createMidiControls({
+ });
+ 
++let dismissControlChange;
++const controlLinks = createControlLinks({
++  metadata: name => instanceStore.getVariableMetadata(name),
++  midi: pendingCCWrites,
++  connected: () => !!midiDeviceLabel,
++  getDoc() {
++    flushSync();
++    return editorView.state.doc;
++  },
++  apply(changes, message, controlId) {
++    // Stay on the same section if a new declaration lands at the caret.
++    const edits = editorView.state.changes(changes);
++    const { main, ranges } = editorView.state.selection;
++    const selection = main.empty && ranges.length === 1 && changes.some(c => c.from === main.head && c.from === c.to)
++      ? { anchor: edits.mapPos(main.head, 1) } : undefined;
++    editorView.dispatch({ changes: edits, selection, annotations: isolateHistory.of('full') });
++    flushSync();
++    dismissControlChange = showNotice(message, {
++      near: document.getElementById(controlId)?.closest('.slider-container'),
++      timeout: 5000,
++      actions: [{ label: 'undo', run: () => { undo(editorView); flushSync(); } }],
++    });
++  },
++});
++
+ // Bridge for the UI generator: a control change becomes a text edit at the
+ // line the source map points to. The transaction is annotated so the sync
+@@ -515,4 +558,5 @@ function handleMIDIControlChange(port, channel, ccNumber, ccValue) {
+   }
+ 
++  if (controlLinks.capture(ccNumber, ccValue, port, channel)) return;
+   if (!document.hidden) pendingCCWrites.move(ccNumber, ccValue, port, channel);
+ }
+@@ -573,4 +617,5 @@ function showMIDIActivity(text) {
+ // separate from the playing keyboard and discard any queued knob writes.
+ function clearMIDIState() {
++  controlLinks.reset();
+   pendingCCWrites.reset();
+   midiKeys.clear();
+@@ -585,5 +630,5 @@ function bindMIDIInputs(midiAccess) {
+     if (input.state === 'disconnected') continue;
+     input.onmidimessage = event => handleMIDIMessage(input.id, event.data);
+-    names.push(input.name);
++    names.push(input.name || 'MIDI input');
+   }
+   midiDeviceLabel = names.length ? names.join(', ') : '';
+@@ -604,4 +649,5 @@ if (navigator.requestMIDIAccess) {
+         }
+         bindMIDIInputs(midiAccess);
++        controlLinks.inputsChanged(port?.state === 'disconnected' ? port.id : null);
+       };
+     })
+@@ -826,4 +872,7 @@ let cursorSyncTimer = null;
+ 
+ function onDocChanged(update) {
++  dismissControlChange?.();
++  dismissControlChange = null;
++  controlLinks.close();
+   pendingCCWrites.clear();
+   sequencer?.changed();
+diff --git a/src/editor/control-edits.js b/src/editor/control-edits.js
+new file mode 100644
+index 0000000..feca9b5
+--- /dev/null
++++ b/src/editor/control-edits.js
+@@ -0,0 +1,310 @@
++import { ChangeSet } from '@codemirror/state';
++import { InstanceStore } from '../dsl/instance-store.js';
++import { Parser } from '../dsl/parser.js';
++import { ExpressionEvaluator } from '../dsl/expression.js';
++import * as schemas from '../dsl/schemas.js';
++import { resolveNumeric } from '../engine/resolve.js';
++import { inheritedValue } from '../ui/panel-layout.js';
++import {
++  formatWriteBackValue as print, insertionPoint, valueSpan, variableSliderRange,
++  writeBackChange, writeBackLine, writeBackQuery,
++} from '../ui/write-back.js';
++
++// A link is just a global variable and a use of it. Learning adds a cc
++// block. Prepare one transaction against the current text, never the live
++// store, so a failed edit cannot leave a partial instrument behind.
++function read(doc) {
++  const store = new InstanceStore();
++  const result = new Parser(schemas, store).parse(doc.toString());
++  if (!result.success) return null;
++  return { doc, store, lines: result.sourceMap.lines };
++}
++
++function finish(doc, changes, name, number = null) {
++  if (changes.some(c => !c)) return invalid;
++  changes.sort((a, b) => a.from - b.from);
++  const next = ChangeSet.of(changes, doc.length).apply(doc);
++  if (!read(next)) return { error: 'Check the score before changing this link.' };
++  return { changes, name, number };
++}
++
++const round = n => Number(print(n));
++const invalid = { error: 'Choose a numeric control in a valid score.' };
++
++function variablesFor(store, scopeKey, target) {
++  const overrides = store.components.triggers[scopeKey]?.variableOverrides ?? {};
++  const cc = store.getTriggersByType('cc');
++  return Object.entries(store.variables.global)
++    .filter(([name]) => !Object.hasOwn(overrides, name))
++    .map(([name, { value, min, max }]) => {
++      const numbers = cc.filter(key => store.getTriggerAttribute(key, 'controls')?.value === name)
++        .map(key => Number(key.slice(3)));
++      const slider = target.type === 'variable' && target.name === name && +target.max > +target.min
++        ? { min: +target.min, max: +target.max, step: +target.step || 1 } : null;
++      const range = variableSliderRange(value, min, max, slider);
++      return { name, value, ...range, number: numbers[0] ?? null, numbers };
++    });
++}
++
++// Prefer a plain reference when it already fits. Otherwise use the
++// longest practical travel with readable endpoints and the same sound.
++// At either extreme there may be no such slope. Offer the native range
++// for preview, but require explicit endpoints before changing the sound.
++export function linkRange(info, variable) {
++  if (info.linked && variable.name === info.name) return { from: info.from, to: info.to };
++  const { min, max, value } = info;
++  if (value === variable.value && variable.min >= min && variable.max <= max) {
++    return { from: variable.min, to: variable.max };
++  }
++  const t = (variable.value - variable.min) / (variable.max - variable.min);
++  if ((t === 0 && value === max) || (t === 1 && value === min)) return { from: max, to: min };
++  const size = Math.min(t > 0 ? (value - min) / t : Infinity, t < 1 ? (max - value) / (1 - t) : Infinity);
++  if (size > 0) {
++    // The distance on either side of the source sets the ratio. Fit
++    // whole units first, then tenths, without throwing away much travel.
++    const left = variable.value - variable.min;
++    const right = variable.max - variable.value;
++    if ([left, right, value].every(Number.isSafeInteger)) {
++      let a = left, b = right;
++      while (b) [a, b] = [b, a % b];
++      const unit = (left + right) / a;
++      for (const scale of [1, 10, 100]) {
++        const travel = unit * Math.floor(size * scale / unit + 1e-9) / scale;
++        if (travel >= size * .8) return { from: round(value - travel * t), to: round(value + travel * (1 - t)) };
++      }
++    }
++    return { from: round(value - size * t), to: round(value + size * (1 - t)) };
++  }
++  return { from: min, to: max };
++}
++
++function expression({ name, min, max }, from, to) {
++  if (from === min && to === max) return name;
++  const input = min === 0 ? name : `(${name} ${min < 0 ? '+' : '-'} ${print(Math.abs(min))})`;
++  const span = print(Math.abs(to - from));
++  const ratio = span === print(max - min) ? '' : ` * ${span} / ${print(max - min)}`;
++  return `${print(from)} ${to < from ? '-' : '+'} ${input}${ratio}`;
++}
++
++// Only direct links and the reversible range form above belong to the
++// panel. Never replace other calculations, even if they use one variable.
++function readLink(raw, variables) {
++  const text = raw.value;
++  const name = raw.type === 'expression' ? ExpressionEvaluator.check(text).variables[0] : text;
++  const source = variables.find(v => v.name === name);
++  if (!source) return { error: 'Choose a global variable or a number.' };
++  if (raw.type === 'variable_ref') return { ...source, from: source.min, to: source.max };
++  return rangeLink(text, source) ?? { error: 'Edit this expression in the score.' };
++}
++
++// Recognise only the exact range the editor would write. A hand-written
++// expression with the same endpoints may have a different curve.
++export function rangeLink(text, source) {
++  if (!source || !(source.max > source.min)) return;
++  const from = round(ExpressionEvaluator.evaluate(text, () => source.min));
++  const to = round(ExpressionEvaluator.evaluate(text, () => source.max));
++  if (text !== expression(source, from, to)) return;
++  return { ...source, from, to };
++}
++
++// Accept either a panel scope (key_a) or the separate type and name
++// passed to write-back (key, a).
++function describe(context, target) {
++  if (!context || typeof target?.type !== 'string') return invalid;
++  const { store } = context;
++  const { type, name, attribute } = target;
++  if (type === 'variable') {
++    const variables = variablesFor(store, null, target);
++    const source = variables.find(v => v.name === name);
++    return source ? { ...source, from: source.min, to: source.max, linked: false, variables }
++      : { error: 'Only global variables can be learned.' };
++  }
++
++  const trigger = type.split('_')[0];
++  const isTrigger = Object.hasOwn(schemas.TRIGGER_SCHEMAS, trigger);
++  const component = isTrigger ? null : store.getComponent(name);
++  const named = name != null && name !== '';
++  const scopeKey = isTrigger ? (named ? `${trigger}_${name}` : type) : component?.scopeKey;
++  if (isTrigger && type !== trigger && type !== scopeKey) return invalid;
++  if (isTrigger ? !store.components.triggers[scopeKey] : component?.type !== type) return invalid;
++  const schema = isTrigger ? schemas.SchemaUtils.getTriggerAttributeSchema(trigger, attribute)
++    : schemas.SchemaUtils.getAttributeSchema(type, attribute);
++  if (!schema?.canReference?.includes('variable_ref') || !Number.isFinite(schema.min)) return invalid;
++  const raw = isTrigger ? store.getTriggerAttribute(scopeKey, attribute)
++    : store.getComponentAttribute(name, attribute).value;
++  const variables = variablesFor(store, scopeKey, target);
++  const link = raw && typeof raw === 'object' ? readLink(raw, variables) : null;
++  if (link?.error) return link;
++  const { min, max, step = 1 } = schema;
++  const inherited = inheritedValue(schema, attribute, {
++    triggers: store.components.triggers, triggerSchemas: schemas.TRIGGER_SCHEMAS,
++    resolve: v => resolveNumeric(store, v, scopeKey),
++  });
++  // An oscillator in an instrument takes that envelope before master's.
++  const local = schema.inherits && scopeKey?.startsWith('instrument_')
++    ? store.getTriggerAttribute(scopeKey, attribute) : null;
++  const fallback = inherited?.value ?? (target.value == null ? schema.default : +target.value);
++  let value = resolveNumeric(store, raw ?? local, scopeKey, fallback);
++  if (!Number.isFinite(value)) return invalid;
++  // A variable can exceed a slider's limits. Freezing one as a
++  // literal would silently clamp it and change the sound.
++  value = round(value);
++  if (value < min || value > max) return { error: `Bring this value between ${min} and ${max} first.` };
++  const subject = scopeKey && isTrigger ? scopeKey : name;
++  const base = `${subject}_${attribute}`.replace(/\W/g, '_');
++  let suggestion = base;
++  for (let n = 2; store.getNameInfo(suggestion); n++) suggestion = base + n;
++  const query = writeBackQuery(isTrigger ? trigger : type,
++    isTrigger ? scopeKey.slice(trigger.length + 1) : name, attribute, Object.keys(schemas.TRIGGER_SCHEMAS));
++  // The parser folds out-of-bounds constant expressions into numbers.
++  // Protect their original text exactly as we protect live calculations.
++  const line = !link && writeBackLine(context.lines, query);
++  if (line) {
++    const text = context.doc.line(line).text;
++    const span = valueSpan(text, 'attribute');
++    if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(text.slice(span.from, span.to))) {
++      return { error: 'Edit this expression in the score.' };
++    }
++  }
++  return {
++    value, min, max, step, suggestion, variables, query,
++    linked: !!link, name: link?.name, number: link?.number ?? null, numbers: link?.numbers ?? [],
++    from: link?.from ?? min, to: link?.to ?? max,
++  };
++}
++
++export function controlInfo(doc, target) {
++  return describe(read(doc), target);
++}
++
++function setAttribute({ lines, doc }, query, value) {
++  const line = writeBackLine(lines, query);
++  if (line) return writeBackChange(doc.line(line), 'attribute', value);
++  const point = insertionPoint(lines, query, n => doc.line(n).text, doc.lines);
++  if (!point) return null;
++  const at = doc.line(point.after).to;
++  return { from: at, to: at, insert: `\n${point.indent}${query.attribute} ${value}` };
++}
++
++// A CC can already have comments, duplicated definitions or unrelated
++// lines. Only a simple, unambiguous assignment can be moved or removed.
++function mapping({ lines, store, doc }, number) {
++  const scope = `cc_${number}`;
++  let header, controls;
++  for (const [line, node] of lines) {
++    if (node.kind === 'trigger' && node.type === 'cc' && Number(node.scopeKey.slice(3)) === number) {
++      if (header || node.scopeKey !== scope) return null;
++      header = line;
++    } else if (node.owner?.scopeKey === scope) {
++      if (controls || node.attribute !== 'controls') return null;
++      controls = line;
++    }
++  }
++  // A local variable has no owner in the source map. Removing its
++  // section header would move it into the previous section.
++  if (!header) return {};
++  for (let n = header + 1; n <= doc.lines; n++) {
++    const text = doc.line(n).text;
++    if (!text.trim() || text.trimStart().startsWith('#')) continue;
++    if (!/^\s/.test(text)) break;
++    if (n !== controls) return null;
++  }
++  return { header, controls, name: store.getTriggerAttribute(scope, 'controls')?.value };
++}
++
++export function mapControl(doc, target, { name, number, from, to, replace } = {}) {
++  const context = read(doc);
++  const info = describe(context, target);
++  if (info.error) return info;
++  const { store, lines } = context;
++  name ??= info.name ?? info.suggestion;
++  if (typeof name !== 'string' || !schemas.IDENTIFIER.test(name) || name in Object.prototype) {
++    return { error: 'Use a name starting with a letter or underscore, followed by letters, numbers or underscores.' };
++  }
++  if (!info.query && name !== info.name) return { error: 'Choose the original variable.' };
++
++  const changes = [];
++  let declaration = '', assignment = '';
++  let source = info.variables.find(v => v.name === name);
++  if (!source) {
++    if (store.getNameInfo(name)) return { error: `${name} is already in use here.` };
++    const low = from ?? info.min, high = to ?? info.max;
++    if (![low, high].every(Number.isFinite) || low === high ||
++        info.value < Math.min(low, high) || info.value > Math.max(low, high)) {
++      return { error: 'Include the current value in the new range.' };
++    }
++    const value = low < high ? info.value : low + high - info.value;
++    source = { name, value, min: Math.min(low, high), max: Math.max(low, high) };
++    declaration = `variable ${name} = ${print(value)} [${print(source.min)}, ${print(source.max)}]\n`;
++  } else if (!source.explicit) {
++    const line = doc.line(store.getVariableMetadata(name).lineNumber);
++    const span = valueSpan(line.text, 'variable');
++    if (!span || line.text.slice(span.to).trimStart().startsWith('[')) return invalid;
++    const at = line.from + span.to;
++    changes.push({ from: at, to: at, insert: ` [${print(source.min)}, ${print(source.max)}]` });
++  }
++  if (!(source.max > source.min && source.value >= source.min && source.value <= source.max)) {
++    return { error: `Check the range of ${name} in the score.` };
++  }
++  if (info.query && (!info.linked || name !== info.name || from != null || to != null)) {
++    const defaults = linkRange(info, source);
++    if (from == null && to == null && source.value > source.min && source.value < source.max &&
++        (info.value === info.min || info.value === info.max) && name !== info.name) {
++      return { error: 'Choose a range to preview how this link will sound.' };
++    }
++    from ??= defaults.from;
++    to ??= defaults.to;
++    if (round(from) === round(to) || ![from, to].every(v => Number.isFinite(v) && v >= info.min && v <= info.max)) {
++      return { error: `Choose two different values between ${info.min} and ${info.max}.` };
++    }
++    changes.push(setAttribute(context, info.query, expression(source, from, to)));
++  }
++
++  if (number != null) {
++    if (!Number.isInteger(number) || number < 0 || number === 64 || number >= 120) {
++      return { error: 'Choose a continuous knob or slider.' };
++    }
++    const existing = mapping(context, number);
++    if (!existing) return { error: `Check the CC ${number} lines in the score.` };
++    if (existing.name && existing.name !== name && replace !== existing.name) {
++      return { error: `CC ${number} already controls ${existing.name}.`, conflict: existing.name };
++    }
++    if (!existing.header) assignment = `cc ${number}\n  controls ${name}\n`;
++    else if (existing.name !== name) {
++      const query = writeBackQuery('cc', String(number), 'controls', ['cc']);
++      changes.push(setAttribute(context, query, name));
++    }
++  }
++  if (declaration || assignment) {
++    const first = [...lines].find(([, n]) => n.kind !== 'variable' && !n.variable);
++    const at = first ? doc.line(first[0]).from : doc.length;
++    const lead = !first && !doc.toString().endsWith('\n') ? '\n' : '';
++    const insert = lead + declaration + assignment + (first ? '\n' : '');
++    changes.push({ from: at, to: at, insert });
++  }
++  return finish(doc, changes, name, number ?? source.number ?? null);
++}
++
++export function unlinkControl(doc, target) {
++  const context = read(doc);
++  const info = describe(context, target);
++  if (!info.linked) return { error: info.error ?? 'Choose a linked setting.' };
++  const change = setAttribute(context, info.query, info.value);
++  return finish(doc, [change], info.name, info.number);
++}
++
++export function unmapControl(doc, name, number) {
++  const context = read(doc);
++  const found = context && Number.isInteger(number) && mapping(context, number);
++  if (!found?.header || !found.controls || found.name !== name) {
++    return { error: 'Check the controller assignment in the score.' };
++  }
++  const changes = [found.header, found.controls].map(n => {
++    const line = doc.line(n);
++    const comment = line.text.indexOf('#');
++    const separator = n === found.controls && n < doc.lines && doc.line(n + 1).text === '';
++    const to = comment >= 0 ? line.from + comment : Math.min(line.to + (separator ? 2 : 1), doc.length);
++    return { from: line.from, to, insert: '' };
++  });
++  return finish(doc, changes, name);
++}
+diff --git a/src/editor/variable-links.js b/src/editor/variable-links.js
+index 4d5246d..1e23b24 100644
+--- a/src/editor/variable-links.js
++++ b/src/editor/variable-links.js
+@@ -75,4 +75,10 @@ export function goToVariable(view, name) {
+   const def = findDefinitions(view.state.doc).get(name);
+   if (!def) return false;
++  return goToText(view, def);
++}
++
++// A panel destination points to the line that consumes the variable.
++// Keep the mobile keyboard closed until the player taps into the text.
++export function goToText(view, def) {
+   view.dispatch({
+     selection: { anchor: def.from, head: def.to },
+@@ -83,8 +89,10 @@ export function goToVariable(view, name) {
+   });
+   // Re-add on the next frame so the animation restarts on repeat jumps
+-  requestAnimationFrame(() => view.dispatch({ effects: flashEffect.of(def.line) }));
++  requestAnimationFrame(() => {
++    if (def.line <= view.state.doc.lines) view.dispatch({ effects: flashEffect.of(def.line) });
++  });
+   clearTimeout(flashTimer);
+   flashTimer = setTimeout(() => view.dispatch({ effects: flashEffect.of(null) }), 1600);
+-  view.focus();
++  if (!matchMedia('(pointer: coarse)').matches) view.focus();
+   return true;
+ }
+diff --git a/src/ui/cc-scale.js b/src/ui/cc-scale.js
+new file mode 100644
+index 0000000..ab42521
+--- /dev/null
++++ b/src/ui/cc-scale.js
+@@ -0,0 +1,48 @@
++// A consecutive keyboard step crosses the pedal reservation (CC 64)
++// without stopping on it. The scale and the number field use this same map.
++export const ccStep = number => number > 64 ? number - 1 : number;
++export const ccNumber = step => step >= 64 ? step + 1 : step;
++export const ccAt = fraction => ccNumber(Math.round(Math.max(0, Math.min(1, fraction)) * 118));
++
++export function wireScale(scale, marks, select) {
++  // Mark every other position and label the five major divisions.
++  for (let n = 0; n <= 118; n += 2) {
++    const mark = document.createElement('i');
++    // Keep major labels on their real CC position beyond the pedal.
++    const number = n === 118 ? 119 : n;
++    if (number % 30 === 0 || number === 119) mark.dataset.label = String(number);
++    const step = n === 90 ? ccStep(number) : n;
++    mark.style.left = `${100 * step / 118}%`;
++    marks.append(mark);
++  }
++
++  // Keep the native range for keyboard and assistive technology. On
++  // touch screens a native range drag can require finding its thumb.
++  let start;
++  const point = event => {
++    const rect = scale.getBoundingClientRect();
++    if (rect.width) select(ccAt((event.clientX - rect.left) / rect.width));
++  };
++  scale.onpointerdown = event => {
++    if (!event.isPrimary || event.button !== 0) return;
++    event.preventDefault();
++    scale.setPointerCapture(event.pointerId);
++    start = { id: event.pointerId, x: event.clientX, y: event.clientY };
++  };
++  scale.onpointermove = event => {
++    if (event.pointerId !== start?.id) return;
++    if (!start.dragging) {
++      const dx = Math.abs(start.x - event.clientX);
++      if (dx < 4 || dx < Math.abs(start.y - event.clientY)) return;
++      start.dragging = true;
++    }
++    point(event);
++  };
++  scale.onpointerup = event => {
++    if (event.pointerId !== start?.id) return;
++    point(event);
++    start = null;
++  };
++  scale.onlostpointercapture = scale.onpointercancel = () => { start = null; };
++  scale.oninput = () => select(ccNumber(scale.valueAsNumber));
++}
+diff --git a/src/ui/control-links.css b/src/ui/control-links.css
+new file mode 100644
+index 0000000..c1e9282
+--- /dev/null
++++ b/src/ui/control-links.css
+@@ -0,0 +1,371 @@
++.setting-destinations {
++  font: var(--text-base) var(--font-mono);
++  overflow-wrap: anywhere;
++  display: flex;
++  flex-wrap: wrap;
++  gap: var(--space-1) var(--space-3);
++  margin-top: var(--space-2);
++  color: var(--text-muted);
++}
++.setting-destinations button {
++  padding: 6px 0;
++  border: 0;
++  background: transparent;
++  font: inherit;
++  color: inherit;
++  cursor: pointer;
++  text-decoration: underline dotted;
++  text-underline-offset: 3px;
++}
++.setting-destinations button:hover { color: var(--text); text-decoration-style: solid; }
++.setting-destinations button::before {
++  content: "";
++  display: inline-block;
++  width: 8px;
++  height: 8px;
++  margin-right: var(--space-1);
++  border-radius: 50%;
++  background: var(--sec, currentColor);
++}
++
++.slider-container .control-name {
++  font: inherit;
++  background: none;
++  color: inherit;
++  text-align: left;
++  padding: 0;
++  margin: 0;
++  border: none;
++  cursor: pointer;
++  justify-self: start;
++  text-decoration: underline dotted var(--border-strong) 1px;
++  text-underline-offset: 4px;
++  min-height: 28px;
++  overflow-wrap: anywhere;
++  max-width: 100%;
++}
++.control-name:hover, .control-name:focus-visible { text-decoration-style: solid; }
++[data-variable] .control-name { text-decoration: none; }
++.setting-destinations .learn-cc {
++  margin-left: auto;
++  color: var(--text);
++  font-weight: 550;
++  min-width: 42px;
++}
++.setting-destinations .learn-cc::before {
++  background: none;
++  box-sizing: border-box;
++  border: 1.5px solid currentColor;
++  border-radius: 0;
++  width: 5px;
++  height: 12px;
++  vertical-align: -1px;
++}
++[data-caption^="cc"]:not([data-pickup]) .learn-cc::before { background: currentColor; }
++.editing-control .setting-destinations .learn-cc { display: none; }
++.editing-control:not([data-variable]) .control-name {
++  text-decoration: underline 3px var(--sec, var(--accent));
++}
++
++
++/* Share the rail's grid cell. Never move the thumb until contact. */
++.slider-container:is([data-pickup], [data-incoming])::after {
++  content: "";
++  grid-area: 1 / 2;
++  position: relative;
++  left: clamp(0px, calc(var(--physical, var(--incoming)) - 4px), 100% - 8px);
++  width: 8px;
++  height: 22px;
++  box-sizing: border-box;
++  background: var(--bg-deep);
++  border: 2px solid var(--text);
++  pointer-events: none;
++}
++
++/* Learn grows out of the slider. The CC selector reuses the same
++   three columns so the scale sits directly beneath the track. */
++.control-sheet {
++  --signal: var(--sec, var(--spray-orange, var(--accent)));
++  min-width: 0;
++  color: var(--text);
++  font: 450 14px/1.2 var(--font-ui);
++  font-variant-numeric: tabular-nums;
++  border-block: 1px solid var(--border-strong);
++  margin-block: 4px 12px;
++  break-inside: avoid;
++  scroll-margin-block: 8px;
++}
++.control-sheet:focus { outline: none; }
++.control-sheet.midi-strip {
++  grid-column: 1 / -1;
++  display: grid;
++  grid-template-columns: subgrid;
++  align-items: center;
++  margin-block: 4px;
++  padding-top: 4px;
++}
++.control-sheet [hidden], .control-sheet [data-error]:empty, .control-sheet [data-bindings]:empty {
++  display: none !important;
++}
++.control-sheet button {
++  background: none;
++  color: inherit;
++  border: none;
++  font: inherit;
++  padding: 0;
++  min-height: 40px;
++  min-width: 40px;
++  cursor: pointer;
++}
++.control-sheet button:hover { text-decoration: underline; text-underline-offset: 3px; }
++.control-sheet input:not([type=range]), .control-sheet select {
++  min-width: 0;
++  width: 100%;
++  height: 40px;
++  text-align: left;
++  color: var(--text);
++  background: transparent;
++  border: 0;
++  border-radius: 0;
++  border-bottom: 1px solid var(--border-strong);
++  box-shadow: none;
++  padding: 0;
++  font: 520 16px/1 var(--font-ui);
++  font-variant-numeric: tabular-nums;
++}
++.control-sheet input[type=number] { appearance: textfield; }
++.control-sheet input::-webkit-inner-spin-button { appearance: none; }
++.control-sheet [data-midi] {
++  display: grid;
++  grid-template-columns: minmax(60px, 25%) 1fr;
++  gap: 0 10px;
++  align-items: center;
++}
++.midi-strip [data-midi] { display: contents; }
++.midi-strip .cc-scale { grid-column: 2 / -1; }
++.midi-strip .cc-footer { flex: 1; min-width: 0; }
++.control-actions button { text-align: right; }
++.cc-field, .cc-footer, .control-actions, .link-sound {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 6px;
++}
++.cc-field { grid-column: 1; grid-row: 1; justify-content: start; gap: clamp(4px, 2vw, 10px); }
++.control-actions { justify-content: flex-end; gap: 16px; }
++.midi-strip .control-actions { grid-column: 1 / -1; gap: 13px; }
++.midi-strip .cc-footer { justify-content: start; gap: 10px; }
++.midi-strip .cc-footer [data-hint] { flex: 0 1 auto; }
++#oscillators-container .cc-field label {
++  color: var(--text);
++  font: 600 12px/1 var(--font-ui);
++  flex: none;
++  white-space: nowrap;
++  text-transform: uppercase;
++  cursor: text;
++  letter-spacing: .04em;
++}
++#oscillators-container #cc-number {
++  font: 550 25px/1 'Archivo Variable', var(--font-ui);
++  font-variant-numeric: tabular-nums;
++  letter-spacing: -.045em;
++  text-align: center;
++  min-width: 0;
++  max-width: 3.4ch;
++  border: 0;
++  border-bottom: 2px solid var(--signal);
++}
++#cc-number::placeholder { color: var(--text); opacity: 1; }
++.cc-scale {
++  position: relative;
++  grid-row: 1;
++  grid-column: 2;
++  display: flex;
++  align-items: center;
++  height: 48px;
++  padding-bottom: 13px;
++  min-width: 0;
++}
++#oscillators-container .cc-scale input[type=range] {
++  position: absolute;
++  inset: 0;
++  width: 100%;
++  height: 100%;
++  padding: 0;
++  margin: 0;
++  opacity: 0;
++  cursor: ew-resize;
++  touch-action: pan-y;
++}
++.cc-scale:has(:focus-visible) { outline: 2px solid var(--text); }
++.cc-marks {
++  position: relative;
++  width: 100%;
++  height: 19px;
++  color: var(--text);
++}
++.cc-marks i {
++  position: absolute;
++  bottom: 0;
++  width: 1px;
++  height: 7px;
++  background: var(--border-strong);
++}
++.cc-marks i:nth-child(5n+1) { background: currentColor; height: 13px; }
++.cc-marks i[data-label] { height: 19px; }
++.cc-marks i[data-label]::before {
++  content: attr(data-label);
++  position: absolute;
++  top: calc(100% + 4px);
++  font: 500 10px/1 var(--font-ui);
++  color: var(--text-muted);
++  transform: translateX(-50%);
++}
++.cc-marks i:first-child::before { transform: none; }
++.cc-marks i:last-child::before { transform: translateX(-100%); }
++.cc-marks.chosen::after {
++  content: "";
++  position: absolute;
++  left: clamp(0px, calc(var(--number) - 2px), 100% - 4px);
++  width: 4px;
++  height: 24px;
++  bottom: -2px;
++  background: var(--signal);
++  border-block: 2px solid var(--text);
++  box-sizing: border-box;
++}
++.cc-footer, .control-sheet [data-bindings], .control-sheet [data-error] {
++  grid-column: 1 / -1;
++  font-size: 13px;
++  color: var(--text-muted);
++  overflow-wrap: anywhere;
++}
++.cc-footer {
++  min-height: 32px;
++  gap: 5px;
++}
++.cc-footer [data-hint] { flex: 1; }
++.listening [data-hint]::before {
++  content: "";
++  display: inline-block;
++  background: var(--signal);
++  width: 8px;
++  height: 8px;
++  margin-right: 7px;
++  border-radius: 50%;
++}
++.control-sheet [data-bindings] button { margin-right: 12px; }
++.control-sheet [data-error] { color: var(--text); padding: 8px 0; }
++.control-sheet [type=submit] {
++  text-align: right;
++  font-size: 16px;
++  font-weight: 650;
++  text-decoration: underline 3px var(--signal);
++  text-underline-offset: 4px;
++}
++#oscillators-container #cc-number:focus {
++  outline: none;
++  background: var(--bg-raised);
++  border-bottom: 3px solid var(--text);
++}
++.slider-source button {
++  padding: 4px 0 4px 10px;
++  font: inherit;
++  color: var(--text);
++  background: none;
++  border: 0;
++  min-height: 36px;
++  cursor: pointer;
++  text-decoration: underline;
++  text-underline-offset: 3px;
++}
++.control-sheet [type=submit]:disabled {
++  cursor: default;
++  text-decoration: none;
++  color: var(--border-strong);
++}
++
++/* Each destination edits inside its own instrument, including in the
++   two narrow columns on phones. */
++.control-sheet:not(.midi-strip) {
++  border-top: 2px solid var(--signal);
++  container-type: inline-size;
++}
++.control-sheet [data-range] > label {
++  display: grid;
++  grid-template-columns: auto 1fr;
++  align-items: center;
++  gap: 12px;
++  color: var(--text-muted);
++}
++.control-sheet select { appearance: auto; }
++.link-travel {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr) 34% minmax(0, 1fr);
++  align-items: end;
++  gap: 8px;
++  margin-top: 11px;
++  color: var(--text-muted);
++  font-size: 13px;
++}
++.link-travel button { color: var(--text); }
++.link-travel svg { width: 100%; display: block; margin: 0 auto 3px; max-width: 110px; }
++.link-travel path { stroke: var(--border-strong); }
++.link-travel line { stroke: var(--text); stroke-width: 2; }
++.link-travel circle { fill: var(--signal); stroke: var(--text); }
++.link-travel label:last-child, .link-travel label:last-child input { text-align: right; }
++.link-sound { min-height: 34px; color: var(--text-muted); font-size: 13px; }
++.link-sound button { color: var(--text); text-align: right; }
++.control-actions button[data-close] { text-align: left; }
++@container (max-width: 210px) {
++  .control-sheet [data-range] > label { gap: 4px; font-size: 12px; }
++  .control-sheet [data-range] > label:has([name=control]) { display: block; margin-top: 8px; }
++  .control-sheet .link-travel { gap: 3px; }
++  .control-sheet .link-sound { flex-wrap: wrap; padding-top: 7px; gap: 0; }
++  .control-sheet .link-sound button { text-align: left; min-height: 34px; }
++  .cc-marks i:nth-child(even), .cc-marks i:nth-child(16)::before,
++  .cc-marks i:nth-child(46)::before { display: none; }
++}
++@media (pointer: coarse) {
++  .slider-container .control-name, .setting-destinations button { min-height: 36px; }
++  .control-sheet [type=submit] { min-width: 44px; }
++  .control-sheet button { min-height: 44px; }
++  .midi-strip .control-actions { margin-block: -2px; }
++}
++
++/* Show the proposed output span on the actual control, without
++   touching its live value before the player confirms. */
++.slider-container[data-travel]::before {
++  content: "";
++  grid-area: 1 / 2;
++  height: 7px;
++  margin-inline: var(--low) var(--high);
++  background: var(--sec, var(--accent));
++  opacity: .35;
++  pointer-events: none;
++}
++
++.control-notice {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: baseline;
++  gap: 0 8px;
++  font: 450 13px/1.25 var(--font-ui);
++  overflow-wrap: anywhere;
++  border-bottom: 1px solid var(--border);
++  margin-bottom: 8px;
++}
++.control-notice button {
++  margin-left: auto;
++  padding: 0;
++  border: none;
++  background: none;
++  color: var(--text);
++  font: inherit;
++  min-width: 44px;
++  min-height: 44px;
++  text-align: right;
++  text-decoration: underline;
++  text-underline-offset: 3px;
++  cursor: pointer;
++}
+diff --git a/src/ui/control-links.js b/src/ui/control-links.js
+new file mode 100644
+index 0000000..16539d6
+--- /dev/null
++++ b/src/ui/control-links.js
+@@ -0,0 +1,417 @@
++import { controlInfo, linkRange, mapControl, rangeLink, unlinkControl, unmapControl } from '../editor/control-edits.js';
++import { ExpressionEvaluator } from '../dsl/expression.js';
++import { createMidiLearn } from './midi-learn.js';
++import { ccStep, wireScale } from './cc-scale.js';
++import './control-links.css';
++
++// The setting can change from a slider to a link when the panel redraws.
++const controlId = ({ type, name, attribute }) => `edit-${type}-${name ?? ''}-${attribute ?? ''}`;
++
++function button(text, action) {
++  const el = document.createElement('button');
++  el.type = 'button';
++  el.textContent = text;
++  el.addEventListener('click', action);
++  return el;
++}
++
++// The score owns the mapping. Only a pending gesture and the last chosen
++// variable live here. Re-open from the current text, including handwritten CCs.
++export function createControlLinks({ getDoc, apply, midi, connected, metadata }) {
++  let current, lastName, waiting;
++  function close(restore = false) {
++    if (!current) return;
++    const { sheet, row, origin, events } = current;
++    current = null;
++    events.abort();
++    row.classList.remove('editing-control', 'listening');
++    row.removeAttribute('data-incoming');
++    row.style.removeProperty('--incoming');
++    row.removeAttribute('data-travel');
++    row.style.removeProperty('--low');
++    row.style.removeProperty('--high');
++    for (const el of row.querySelectorAll('[aria-controls="control-edit"]')) {
++      el.setAttribute('aria-expanded', 'false');
++      el.removeAttribute('aria-controls');
++    }
++    sheet.remove();
++    const learn = row.querySelector('.learn-cc');
++    if (learn) learn.textContent = row.dataset.caption;
++    if (restore === true && origin?.isConnected) origin.focus({ preventScroll: true });
++    if (waiting) showPickup(waiting);
++  }
++
++  function showPickup(hint) {
++    waiting = hint;
++    document.querySelectorAll('[data-pickup]').forEach(el => {
++      el.removeAttribute('data-pickup');
++      el.style.removeProperty('--physical');
++      el.querySelector('.learn-cc').textContent = el.dataset.caption;
++    });
++    if (!hint) return;
++    for (const row of document.querySelectorAll('[data-variable]')) {
++      if (row.dataset.variable !== hint.name || row === current?.row) continue;
++      row.dataset.pickup = hint.direction;
++      row.style.setProperty('--physical', `${100 * hint.raw / 127}%`);
++      row.querySelector('.learn-cc').textContent = `turn ${hint.direction} to ${hint.value}`;
++    }
++  }
++
++  function attach(row, label, slider, target, numbers) {
++    const variable = target.type === 'variable';
++    const title = variable ? `Learn MIDI for ${target.name}` : `Link ${label.textContent} or learn MIDI`;
++    const open = event => {
++      if (current?.row === row) return close(true);
++      const bounds = slider && { min: +slider.min, max: +slider.max, step: +slider.step, value: +slider.value };
++      edit(row, { ...target, ...bounds }, label.textContent, event.currentTarget);
++    };
++    const trigger = button(label.textContent, open);
++    trigger.className = 'control-name';
++    trigger.id = controlId(target);
++    trigger.setAttribute('aria-expanded', 'false');
++    trigger.title = title;
++    trigger.setAttribute('aria-label', title);
++    trigger.addEventListener('dblclick', event => event.stopPropagation());
++    if (slider && !slider.hasAttribute('aria-label')) slider.setAttribute('aria-label', label.textContent);
++    label.replaceWith(trigger);
++    if (!variable) return;
++
++    row.dataset.variable = target.name;
++    row.dataset.caption = numbers.length ? `cc ${numbers.join(' · ')}` : 'learn';
++    let list = row.querySelector('.setting-destinations');
++    if (!list) {
++      list = document.createElement('div');
++      list.className = 'setting-destinations';
++      row.append(list);
++    }
++    const learn = button(row.dataset.caption, open);
++    learn.className = 'learn-cc';
++    learn.title = title;
++    learn.setAttribute('aria-expanded', 'false');
++    list.append(learn);
++  }
++
++  function linkedSource(el, raw, target) {
++    const variable = el.querySelector('.var-link');
++    if (!variable) return;
++    const name = variable.textContent;
++    if (raw.type === 'expression') {
++      if (ExpressionEvaluator.check(raw.value).variables.length !== 1) return;
++      const range = rangeLink(raw.value, { ...metadata(name), name });
++      if (!range) return;
++      el.replaceChildren(variable, ` · ${range.from} → ${range.to}`);
++    }
++    const unlink = button('unlink', () => {
++      const result = unlinkControl(getDoc(), target);
++      if (!result.error) apply(result.changes, `Unlinked ${target.attribute}.`, controlId(target));
++      else edit(el.parentElement, target, target.attribute);
++    });
++    unlink.setAttribute('aria-label', `Unlink ${target.attribute} from ${name}`);
++    el.append(unlink);
++  }
++
++  function edit(row, target, label, origin) {
++    close();
++    const doc = getDoc();
++    midi.clear();
++    const info = controlInfo(doc, target);
++    const variable = target.type === 'variable';
++    const sheet = document.createElement('form');
++    sheet.noValidate = true;
++    sheet.id = 'control-edit';
++    sheet.className = 'control-sheet';
++    sheet.setAttribute('aria-label', variable ? `MIDI for ${label}` : `Link ${label}`);
++    sheet.classList.toggle('midi-strip', variable);
++    // The instrument stays in view. The existing label opens and closes
++    // its own editor, so the control needs no second title or window.
++    sheet.innerHTML = `
++        <div data-range>
++          <label>follows<select aria-label="Follows"></select></label>
++          <label data-new>name<input name="control" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
++          <div class="link-travel">
++            <label>from<input type="number" name="from" step="any"></label>
++            <button type="button" data-reverse aria-label="Swap ends" title="Swap ends">
++              <svg viewBox="0 0 100 32" aria-hidden="true">
++                <path d="M6 2V30 M50 2V30 M94 2V30"/>
++                <line x1="6" x2="94"/><circle r="4"/>
++              </svg>
++              swap
++            </button>
++            <label>to<input type="number" name="to" step="any"></label>
++          </div>
++          <div class="link-sound"><span data-readout></span><button type="button" data-unlink>unlink</button></div>
++        </div>
++        <div data-midi>
++          <div class="cc-field">
++            <label for="cc-number">cc</label>
++            <input name="cc" id="cc-number" aria-label="CC number" type="number" min="0" max="119" inputmode="numeric" placeholder="–">
++          </div>
++          <div class="cc-scale">
++            <div class="cc-marks" aria-hidden="true"></div>
++            <input type="range" aria-label="Choose CC number" min="0" max="118" step="1" value="0">
++          </div>
++          <div class="cc-footer">
++            <span data-hint role="status"></span>
++            <button type="button" data-learn>learn</button>
++          </div>
++          <div data-bindings></div>
++        </div>
++        <p data-error role="alert"></p>
++        <div class="control-actions">
++          <button type="button" data-close>cancel</button>
++          <button type="submit">link</button>
++        </div>`;
++    const find = sel => sheet.querySelector(sel);
++    const { control, from, to, cc } = sheet.elements;
++    const scale = find('.cc-scale input');
++    const marks = find('.cc-marks');
++    for (const input of [from, to, cc, control]) {
++      input.addEventListener('focus', () => input.select());
++    }
++    const select = find('select');
++    const learn = find('[data-learn]');
++    const hint = find('[data-hint]');
++    const error = find('[data-error]');
++    const save = find('[type=submit]');
++    const unlink = find('[data-unlink]');
++    const keyboard = origin?.matches(':focus-visible');
++    const events = new AbortController();
++    const { signal } = events;
++    const actions = find('.control-actions');
++    for (const el of row.querySelectorAll('.control-name, .learn-cc')) {
++      el.setAttribute('aria-controls', sheet.id);
++      el.setAttribute('aria-expanded', 'true');
++    }
++    if (variable) actions.prepend(find('.cc-footer'));
++    find('[data-close]').onclick = () => close(true);
++    current = { sheet, row, origin, events };
++    row.classList.add('editing-control');
++    row.removeAttribute('data-pickup');
++    row.style.removeProperty('--physical');
++    if (variable) row.append(sheet);
++    else row.after(sheet);
++    document.addEventListener('keydown', event => {
++      if (event.key !== 'Escape') return;
++      event.preventDefault();
++      event.stopPropagation();
++      close(true);
++    }, { capture: true, signal });
++    document.addEventListener('click', event => {
++      if (!row.contains(event.target) && !sheet.contains(event.target)) close();
++    }, { capture: true, signal });
++    const viewport = window.visualViewport;
++    const reveal = () => {
++      if (!sheet.isConnected) return;
++      const scroller = sheet.closest('.container');
++      if (!scroller || !viewport || !matchMedia('(max-width: 760px)').matches) {
++        sheet.scrollIntoView({ block: 'nearest', inline: 'nearest' });
++        return;
++      }
++      // Safari's keyboard floats over the layout viewport. Scroll only
++      // the instrument pane and leave room above the browser controls.
++      const frame = scroller.getBoundingClientRect();
++      const bottom = Math.min(frame.bottom - 8, viewport.offsetTop + viewport.height - 24);
++      const top = Math.max(frame.top, viewport.offsetTop) + 8;
++      let bounds = sheet.getBoundingClientRect();
++      if (bounds.height > bottom - top && sheet.contains(document.activeElement)) {
++        bounds = document.activeElement.getBoundingClientRect();
++      }
++      if (bounds.bottom > bottom) scroller.scrollTop += bounds.bottom - bottom;
++      else if (bounds.top < top) scroller.scrollTop -= top - bounds.top;
++    };
++    requestAnimationFrame(reveal);
++    viewport?.addEventListener('resize', reveal, { signal });
++    sheet.addEventListener('focusin', () => requestAnimationFrame(reveal));
++    // Leave the phone keyboard down until the player requests it.
++    if (keyboard) {
++      sheet.tabIndex = -1;
++      sheet.focus({ preventScroll: true });
++    }
++    find('[data-range]').hidden = variable || !!info.error;
++    if (info.error) {
++      error.textContent = info.error;
++      find('[data-midi]').hidden = save.hidden = true;
++      find('.cc-footer').hidden = true;
++      return;
++    }
++
++    const proposal = createMidiLearn();
++    // The ruler selects a CC. The hollow mark on the instrument's
++    // own slider shows the position of the physical knob.
++    wireScale(scale, marks, number => {
++      if (cc.valueAsNumber === number && !proposal.gesture) return;
++      cc.value = number;
++      cc.oninput();
++    });
++    let source, replace;
++    function commit(result, message) {
++      if (result.error) {
++        error.textContent = result.error;
++        replace = result.conflict;
++        if (replace) {
++          save.textContent = 'move';
++          save.setAttribute('aria-label', `Move CC ${cc.value}`);
++        }
++        reveal();
++        return;
++      }
++      close();
++      lastName = result.name;
++      if (result.changes.length) apply(result.changes, message, controlId(target));
++      const { gesture } = proposal;
++      if (gesture) midi.prime(gesture.number, gesture.raw, gesture.port, gesture.channel);
++    }
++
++    function preview() {
++      replace = undefined;
++      error.textContent = '';
++      save.disabled = variable && !cc.value;
++      save.textContent = info.linked ? 'apply' : 'link';
++      save.setAttribute('aria-label', cc.value ? `Link CC ${cc.value}` : save.textContent);
++      if (variable) return;
++      const a = from.valueAsNumber, b = to.valueAsNumber;
++      const t = source ? (source.value - source.min) / (source.max - source.min)
++        : (info.value - a) / (b - a);
++      const y = n => 27 - 22 * (n - info.min) / (info.max - info.min);
++      const valid = [a, b, t].every(Number.isFinite) && a !== b &&
++        Math.min(a, b) >= info.min && Math.max(a, b) <= info.max && t >= 0 && t <= 1;
++      find('svg').style.visibility = valid ? '' : 'hidden';
++      const value = a + t * (b - a);
++      row.toggleAttribute('data-travel', valid);
++      const readout = find('[data-readout]');
++      const same = +info.value.toFixed(3) === +value.toFixed(3);
++      readout.textContent = valid ? `${label} ${same ? 'stays at' : 'moves to'} ${+value.toFixed(3)}`
++        : `range  ${info.min} – ${info.max}`;
++      if (!valid) return;
++      const percent = n => 100 * (n - info.min) / (info.max - info.min);
++      row.style.setProperty('--low', `${percent(Math.min(a, b))}%`);
++      row.style.setProperty('--high', `${100 - percent(Math.max(a, b))}%`);
++      find('line').setAttribute('y1', y(a));
++      find('line').setAttribute('y2', y(b));
++      find('circle').setAttribute('cx', 6 + 88 * t);
++      find('circle').setAttribute('cy', y(value));
++    }
++
++    function choose() {
++      source = info.variables.find(v => v.name === select.value);
++      find('[data-new]').hidden = !!source;
++      // A knob belongs to the shared variable. Every new destination
++      // follows its existing assignments automatically.
++      find('[data-midi]').hidden = !variable && !!source;
++      cc.value = '';
++      if (variable && connected()) proposal.arm();
++      else proposal.type(null);
++      const range = source ? linkRange(info, source) : { from: info.min, to: info.max };
++      from.value = range.from;
++      to.value = range.to;
++      const bindings = find('[data-bindings]');
++      bindings.replaceChildren();
++      for (const number of variable ? source.numbers : []) {
++        const remove = button(`remove cc ${number}`, () => {
++          proposal.type(null);
++          commit(unmapControl(doc, source.name, number), `Removed CC ${number} from ${source.name}.`);
++        });
++        bindings.append(remove);
++      }
++      showLearning();
++    }
++
++    for (const v of info.variables) {
++      select.add(new Option(v.numbers.length ? `${v.name} · cc ${v.numbers.join(', ')}` : v.name, v.name));
++    }
++    select.add(new Option('new control', ''));
++    select.value = info.name ?? (info.variables.some(v => v.name === lastName) ? lastName : info.variables[0]?.name ?? '');
++    control.value = info.suggestion ?? '';
++    select.onchange = () => { choose(); requestAnimationFrame(reveal); };
++    control.oninput = from.oninput = to.oninput = preview;
++    find('[data-reverse]').onclick = () => {
++      [from.value, to.value] = [to.value, from.value];
++      preview();
++    };
++    unlink.hidden = !info.linked;
++    unlink.onclick = () => {
++      proposal.type(null);
++      commit(unlinkControl(doc, target), `Unlinked ${label}.`);
++    };
++    choose();
++
++    function showLearning() {
++      const active = proposal.listening;
++      const canLearn = connected() && !find('[data-midi]').hidden;
++      learn.hidden = !canLearn || active;
++      learn.textContent = cc.value ? 'retry' : 'learn';
++      row.classList.toggle('listening', active);
++      const n = cc.valueAsNumber;
++      const valid = cc.validity.valid && Number.isInteger(n) && n !== 64;
++      scale.value = valid ? ccStep(n) : 0;
++      scale.setAttribute('aria-valuetext', valid ? `CC ${n}` : 'Choose a CC');
++      marks.classList.toggle('chosen', valid);
++      marks.style.setProperty('--number', `${100 * Number(scale.value) / 118}%`);
++      if (!proposal.gesture) row.removeAttribute('data-incoming');
++      if (active) hint.textContent = 'Turn a knob or choose a CC.';
++      else if (cc.value && !valid) hint.textContent = n === 64 ? 'CC 64 is the sustain pedal.' : 'Use a CC from 0 to 119.';
++      else if (proposal.gesture) hint.textContent = 'Knob detected';
++      else if (cc.value) hint.textContent = variable ? `CC ${n} → ${label}` : 'Optional MIDI control';
++      else if (!connected()) hint.textContent = 'Drag or type a CC number.';
++      else hint.textContent = 'Optional MIDI control';
++      preview();
++      if (cc.value && !valid) save.disabled = true;
++    }
++    learn.onclick = () => {
++      cc.value = '';
++      if (proposal.listening) proposal.type(null);
++      else proposal.arm();
++      showLearning();
++    };
++    cc.oninput = () => {
++      proposal.type(cc.valueAsNumber);
++      showLearning();
++    };
++    learn.disabled = !connected();
++    current.capture = (...args) => {
++      const wasListening = proposal.listening;
++      if (!proposal.capture(...args)) return false;
++      if (wasListening) {
++        cc.value = proposal.gesture.number;
++        showLearning();
++      }
++      if (variable && proposal.gesture) {
++        row.style.setProperty('--incoming', `${proposal.gesture.raw * 100 / 127}%`);
++        row.toggleAttribute('data-incoming', true);
++      }
++      return true;
++    };
++    current.inputsChanged = port => {
++      if (port != null && proposal.gesture?.port === port) return close();
++      learn.disabled = !connected();
++      if (learn.disabled && proposal.listening) proposal.type(null);
++      showLearning();
++    };
++    sheet.onsubmit = event => {
++      event.preventDefault();
++      if (getDoc() !== doc) return close();
++      if (cc.validity.badInput) return cc.reportValidity();
++      if (variable && !cc.value) return;
++      const name = source?.name ?? control.value.trim();
++      if (!source && info.variables.some(v => v.name === name)) {
++        error.textContent = 'Choose that control in the follows menu.';
++        return;
++      }
++      commit(mapControl(doc, target, {
++        name, replace, number: cc.value ? cc.valueAsNumber : null,
++        ...(!variable && { from: from.valueAsNumber, to: to.valueAsNumber }),
++      }), variable ? `CC ${cc.value} controls ${name}.` : `${label} follows ${name}.`);
++    };
++  }
++
++  return {
++    attach, linkedSource, showPickup, close,
++    refresh() {
++      if (current && !current.sheet.isConnected) close();
++      if (waiting) showPickup(waiting);
++    },
++    capture: (...args) => current?.capture?.(...args),
++    inputsChanged: port => current?.inputsChanged?.(port),
++    reset() { close(); lastName = null; showPickup(null); },
++  };
++}
+diff --git a/src/ui/help.js b/src/ui/help.js
+index cf6b670..e5164fd 100644
+--- a/src/ui/help.js
++++ b/src/ui/help.js
+@@ -35,4 +35,9 @@ export function content() {
+     Open the Dusk or First Light starters to hear one. Tap the visualizer to switch between Terrain and Trace.</p>
+ 
++    <p>Tap a dotted setting name to follow a variable or make a new control.
++    Give each setting its own range. <em>Swap</em> reverses it. Tap <em>learn</em> by a variable,
++    turn a MIDI knob, drag the scale or type a CC number, then tap <em>link</em>. Move the hollow tick to the solid handle
++    to take over. Tap the CC tag to remove the assignment.</p>
++
+     <h3>commands</h3>
+     <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere, for every command:
+diff --git a/src/ui/midi-controls.js b/src/ui/midi-controls.js
+index 8485119..ace18fe 100644
+--- a/src/ui/midi-controls.js
++++ b/src/ui/midi-controls.js
+@@ -21,5 +21,5 @@ export function createMidiControls({ snapshot, apply, onPickup, schedule = reque
+     const { doc, store, sourceMap } = current;
+     const values = new Map();
+-    let waiting = null;
++    let waiting = hint;
+     for (const event of pending) {
+       const { number, port, channel } = event;
+@@ -72,4 +72,16 @@ export function createMidiControls({ snapshot, apply, onPickup, schedule = reque
+     reset,
+     clear() { pending = []; },
++    // Clear a waiting marker even before the next physical movement.
++    // Leave unrelated latches and new, unprocessed messages alone.
++    reconcile(store) {
++      for (const [key, state] of positions) {
++        const target = store?.getTriggerAttribute(`cc_${state.number}`, 'controls');
++        const meta = store?.getVariableMetadata(state.name);
++        if ((target?.value ?? target) === state.name && meta && meta.value === state.value &&
++            (meta.min ?? 0) === state.min && (meta.max ?? 100) === state.max) continue;
++        positions.delete(key);
++        if (hint === state) feedback(null);
++      }
++    },
+     // Learn consumes its gesture. Remember the hardware position but
+     // never write the physical value over the player's starting value.
+diff --git a/src/ui/midi-learn.js b/src/ui/midi-learn.js
+new file mode 100644
+index 0000000..c691d22
+--- /dev/null
++++ b/src/ui/midi-learn.js
+@@ -0,0 +1,32 @@
++import { supportsPickup } from './midi-pickup.js';
++
++// One proposal per open editor. The assignment is global by number, but
++// only the physical knob we heard can establish its pickup position.
++export function createMidiLearn() {
++  let listening = false, number = null, gesture = null;
++
++  function select(next, armed = false) {
++    number = next;
++    listening = armed;
++    gesture = null;
++  }
++
++  function capture(cc, raw, port, channel) {
++    if (!supportsPickup(cc)) return false;
++    if (listening) {
++      select(cc);
++      gesture = { number, raw, port, channel };
++    }
++    if (number !== cc) return false;
++    if (gesture && gesture.port === port && gesture.channel === channel) gesture.raw = raw;
++    return true;
++  }
++
++  return {
++    arm: () => select(null, true),
++    type: value => select(value),
++    get listening() { return listening; },
++    get gesture() { return gesture; },
++    capture,
++  };
++}
+diff --git a/src/ui/notice.js b/src/ui/notice.js
+index 356a90d..4cf7685 100644
+--- a/src/ui/notice.js
++++ b/src/ui/notice.js
+@@ -5,10 +5,19 @@
+  */
+ let hideTimer = null;
++let inlineNotice = null;
+ 
+-export function showNotice(message, { actions = [], timeout = 0 } = {}) {
+-  const el = document.getElementById('doc-notice');
++export function showNotice(message, { actions = [], timeout = 0, near } = {}) {
++  hideNotice();
++  let el = document.getElementById('doc-notice');
+   if (!el) return;
+-  clearTimeout(hideTimer);
+-  el.replaceChildren();
++  // On phones the editor may be scrolled entirely above the controls.
++  // Keep Undo beside the changed setting in that case.
++  const pane = near?.closest('.container');
++  if (pane && el.parentElement.getBoundingClientRect().bottom < pane.getBoundingClientRect().top + 36) {
++    inlineNotice = el = document.createElement('div');
++    el.className = 'control-notice';
++    el.setAttribute('role', 'status');
++    near.after(el);
++  }
+   const text = document.createElement('span');
+   text.className = 'doc-notice-text';
+@@ -27,8 +36,12 @@ export function showNotice(message, { actions = [], timeout = 0 } = {}) {
+   el.hidden = false;
+   if (timeout) hideTimer = setTimeout(hideNotice, timeout);
++  // A newer notice may already own this space when the next edit arrives.
++  return () => { if (el.isConnected && text.parentNode === el) hideNotice(); };
+ }
+ 
+ export function hideNotice() {
+   clearTimeout(hideTimer);
++  inlineNotice?.remove();
++  inlineNotice = null;
+   const el = document.getElementById('doc-notice');
+   if (el) {
+diff --git a/src/ui/panel.js b/src/ui/panel.js
+index c8f34b7..2bd6ed4 100644
+--- a/src/ui/panel.js
++++ b/src/ui/panel.js
+@@ -2,4 +2,5 @@ import { AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils } from '
+ import { instanceStore } from '../dsl/instance-store.js';
+ import { ExpressionEvaluator } from '../dsl/expression.js';
++import { settingDestinations } from './setting-destinations.js';
+ import { variableSliderRange } from './write-back.js';
+ import { expressionReadout, sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables, isInherited, inheritedValue, shownAttributes } from './panel-layout.js';
+@@ -72,4 +73,5 @@ class UIGenerator {
+     container.innerHTML = '';
+     this._refreshers = [];
++    this._settings = settingDestinations(this.store);
+ 
+     // Unnamed sections: master, then play, bass and display
+@@ -140,4 +142,5 @@ class UIGenerator {
+     container.innerHTML = '';
+     this._refreshers = [];
++    this._settings = settingDestinations(this.store);
+ 
+     if (!context) {
+@@ -150,4 +153,17 @@ class UIGenerator {
+ 
+   _renderFocused(container, context) {
++    if (context.triggerType === 'cc') {
++      const name = this.store.getTriggerAttribute(`cc_${context.name}`, 'controls')?.value;
++      if (name && this.store.getVariableMetadata(name)) {
++        this._generateSingleVariable(container, { name });
++        return;
++      }
++    }
++    for (const [name, destinations] of this._settings) {
++      const type = context.componentType ?? context.triggerType;
++      if (destinations.some(d => d.type === type && d.name === (context.name ?? ''))) {
++        this._generateSingleVariable(container, { name });
++      }
++    }
+     if (context.type === 'component') {
+       // Find the component
+@@ -447,4 +463,28 @@ class UIGenerator {
+     sliderContainer.appendChild(slider);
+ 
++    const destinations = this._settings.get(name);
++    if (destinations?.length) {
++      const list = document.createElement('div');
++      list.className = 'setting-destinations';
++      list.id = sliderId + '-destinations';
++      slider.setAttribute('aria-describedby', list.id);
++      for (const { instrument, attribute, type, name, colorKey } of destinations) {
++        const destination = document.createElement('button');
++        destination.type = 'button';
++        destination.title = `Show ${instrument} ${attribute} in the editor`;
++        destination.addEventListener('click', () => this.onSettingLink?.(type, name, attribute));
++        this._paint(destination, colorKey);
++        destination.textContent = `${instrument} ${attribute}`;
++        list.appendChild(destination);
++      }
++      sliderContainer.appendChild(list);
++    }
++
++    if (Object.hasOwn(this.store.variables.global, name)) {
++      const numbers = this.store.getTriggersByType('cc')
++        .filter(key => this.store.getTriggerAttribute(key, 'controls')?.value === name)
++        .map(key => Number(key.slice(3)));
++      this.onControl?.(sliderContainer, label, slider, { type: 'variable', name }, numbers);
++    }
+     return sliderContainer;
+   }
+@@ -680,4 +720,5 @@ class UIGenerator {
+     const source = document.createElement('span');
+     source.className = 'slider-source';
++    let lastSource;
+     const showSource = (raw) => {
+       const inherited = inheritedNow(raw);
+@@ -693,4 +734,6 @@ class UIGenerator {
+       const text = v && typeof v === 'object' && (v.type === 'variable_ref' || v.type === 'expression')
+         ? String(v.value).replace(/\s#.*$/, '').trim() : '';
++      if (text === lastSource) return;
++      lastSource = text;
+       source.replaceChildren(...(text ? [this._linkVariables(text)] : []));
+       source.hidden = !text;
+@@ -865,4 +908,10 @@ class UIGenerator {
+       container.appendChild(control);
+       container.appendChild(source);
++      if (attrSchema.canReference?.includes(AttributeType.VARIABLE_REF) && Number.isFinite(attrSchema.min)) {
++        this.onControl?.(container, label, control, { type: ownerType, name: ownerName, attribute: attrName });
++        if (usesExpression || usesVariable) {
++          this.onLinkedSource?.(source, actualValue, { type: ownerType, name: ownerName, attribute: attrName });
++        }
++      }
+ 
+       return container;
+diff --git a/src/ui/setting-destinations.js b/src/ui/setting-destinations.js
+new file mode 100644
+index 0000000..b8a59db
+--- /dev/null
++++ b/src/ui/setting-destinations.js
+@@ -0,0 +1,46 @@
++import { ExpressionEvaluator } from '../dsl/expression.js';
++import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS } from '../dsl/schemas.js';
++import { sectionTitle } from './panel-layout.js';
++import { sectionKey } from './section-colors.js';
++
++/** Ordinary sliders driven by a variable. */
++export function settingDestinations(store) {
++  const links = new Map();
++
++  function collect(owner, schema, scopeKey, destination) {
++    const overrides = store.components.triggers[scopeKey]?.variableOverrides || {};
++    for (const [attribute, { value }] of Object.entries(owner.attributes)) {
++      if (schema?.attributes[attribute]?.ui?.control !== 'slider') continue;
++      const names = value?.type === 'variable_ref' ? [value.value]
++        : value?.type === 'expression' ? ExpressionEvaluator.check(value.value).variables : [];
++      for (const name of names) {
++        if (Object.hasOwn(overrides, name) || store.resolveVariable(name, scopeKey) == null) continue;
++        if (!links.has(name)) links.set(name, []);
++        links.get(name).push({ ...destination, attribute });
++      }
++    }
++  }
++
++  function components(buckets) {
++    for (const instances of Object.values(buckets)) {
++      for (const component of Object.values(instances)) {
++        const { type, name, scopeKey } = component;
++        collect(component, COMPONENT_SCHEMAS[type], scopeKey, {
++          instrument: name, type, name, colorKey: sectionKey({ kind: 'component', name }),
++        });
++      }
++    }
++  }
++
++  components(store.components.global);
++  for (const [scopeKey, trigger] of Object.entries(store.components.triggers)) {
++    const { type } = trigger;
++    const name = scopeKey.slice(type.length + 1);
++    collect(trigger, TRIGGER_SCHEMAS[type], scopeKey, {
++      instrument: type === 'instrument' ? name : sectionTitle(scopeKey),
++      type, name, colorKey: sectionKey({ kind: 'trigger', scopeKey }),
++    });
++    components(trigger.components);
++  }
++  return links;
++}
+diff --git a/style.css b/style.css
+index 745d204..239ff67 100755
+--- a/style.css
++++ b/style.css
+@@ -434,5 +434,5 @@
+ :root[data-theme="riso"] input[type="range"]::-moz-range-thumb { background: var(--ink); width: 2px; height: 22px; }
+ :root[data-theme="riso"] .slider-value { color: var(--ink); font-weight: 500; }
+-:root[data-theme="riso"] .slider-container label { color: var(--ink); font-weight: 400; }
++:root[data-theme="riso"] .slider-container :is(label, .control-name) { color: var(--ink); font-weight: 400; }
+ 
+ /* Keys: ink edges; held keys solid ink with a spot block overprinted */
+@@ -791,5 +791,5 @@ body {
+ }
+ 
+-.slider-container label {
++.slider-container :is(label, .control-name) {
+   display: block;
+   font-family: var(--font-mono);
+@@ -1746,5 +1746,5 @@ body {
+ }
+ .slider-container .control-head { display: contents; }
+-.slider-container label {
++.slider-container :is(label, .control-name) {
+   grid-column: 1;
+   line-height: 1.2;
+diff --git a/test/cc-scale.test.js b/test/cc-scale.test.js
+new file mode 100644
+index 0000000..aeaf9f0
+--- /dev/null
++++ b/test/cc-scale.test.js
+@@ -0,0 +1,41 @@
++import { expect, it, vi } from 'vitest';
++import { ccAt, ccStep, ccNumber, wireScale } from '../src/ui/cc-scale.js';
++
++it('selects every learnable CC exactly once and steps over sustain', () => {
++  const numbers = Array.from({ length: 119 }, (_, i) => ccAt(i / 118));
++  expect(numbers).toEqual(Array.from({ length: 120 }, (_, i) => i).filter(n => n !== 64));
++  for (const n of numbers) expect(ccNumber(ccStep(n))).toBe(n);
++  expect([ccAt(-.1), ccAt(1.2)]).toEqual([0, 119]);
++});
++
++it('accepts a drag anywhere on the scale, skips vertical pans and cancels cleanly', () => {
++  const select = vi.fn();
++  const input = {
++    setPointerCapture: vi.fn(),
++    getBoundingClientRect: () => ({ left: 30, width: 236 }),
++  };
++  const marks = { append: vi.fn() };
++  const touch = (x, y = 0) => ({ isPrimary: true, pointerId: 1, button: 0, clientX: x, clientY: y, preventDefault() {} });
++  vi.stubGlobal('document', { createElement: () => ({ dataset: {}, style: {} }) });
++  try {
++    wireScale(input, marks, select);
++  } finally {
++    vi.unstubAllGlobals();
++  }
++  input.onpointerdown(touch(102));
++  input.onpointermove(touch(104, 18));
++  input.onpointercancel();
++  input.onpointerup(touch(106, 18));
++  expect(select).not.toHaveBeenCalled();
++  input.onpointerdown(touch(92));
++  input.onpointermove(touch(176));
++  expect(select).toHaveBeenLastCalledWith(74);
++  input.onpointerup(touch(300));
++  expect(select).toHaveBeenLastCalledWith(119);
++  input.onpointerdown(touch(30));
++  input.onpointerup(touch(30));
++  expect(select).toHaveBeenLastCalledWith(0);
++  input.valueAsNumber = 64;
++  input.oninput();
++  expect(select).toHaveBeenLastCalledWith(65);
++});
+diff --git a/test/control-edits.test.js b/test/control-edits.test.js
+new file mode 100644
+index 0000000..56ed205
+--- /dev/null
++++ b/test/control-edits.test.js
+@@ -0,0 +1,248 @@
++import { describe, expect, it } from 'vitest';
++import { EditorState } from '@codemirror/state';
++import { history, undo, undoDepth } from '@codemirror/commands';
++import { initializeChordValues } from '../src/dsl/schemas.js';
++import { controlInfo, linkRange, mapControl, unlinkControl, unmapControl } from '../src/editor/control-edits.js';
++
++initializeChordValues();
++
++const document = text => EditorState.create({ doc: text }).doc;
++const variable = name => ({ type: 'variable', name });
++const level = name => ({ type: 'oscillator', name, attribute: 'volume' });
++const volume = { type: 'master', attribute: 'volume' };
++const patch = document(`variable dawn = 49 [25, 76]
++oscillator mist
++  volume dawn
++oscillator lantern
++  volume dawn
++oscillator chime
++  volume 25
++oscillator bell
++  volume 38`);
++
++// Keep each complete operation in one ordinary undo step.
++function apply(doc, result) {
++  expect(result.error).toBeUndefined();
++  const state = EditorState.create({ doc, extensions: [history()] });
++  const next = state.update({ changes: result.changes }).state;
++  expect(undoDepth(next)).toBe(1);
++  let restored;
++  undo({ state: next, dispatch: tr => { restored = tr.newDoc; } });
++  expect(restored.eq(doc)).toBe(true);
++  return next.doc;
++}
++
++describe('Learning a control', () => {
++  it('reuses Dawn from either linked oscillator and never duplicates a mapping', () => {
++    const mist = level('mist');
++    const result = mapControl(patch, mist, { number: 1 });
++    expect(result).toMatchObject({ name: 'dawn', number: 1 });
++    const next = apply(patch, result);
++    expect(next.toString()).toContain('cc 1\n  controls dawn');
++    expect(next.toString()).toContain('  volume dawn\n');
++    expect(controlInfo(next, level('lantern'))).toMatchObject({
++      linked: true, name: 'dawn', value: 49, from: 25, to: 76, numbers: [1],
++    });
++    expect(mapControl(next, variable('dawn'), { number: 1 }).changes).toEqual([]);
++    expect(apply(next, unmapControl(next, 'dawn', 1)).eq(patch)).toBe(true);
++  });
++
++  it('turns the winning literal into a named control without moving its modulation or comments', () => {
++    const doc = document(`# Play this
++variable master_volume = 17 [0, 100]
++master
++  volume 20
++  volume 72  # level
++    modulation velocity * 0.2
++oscillator body`);
++    expect(controlInfo(doc, volume).suggestion).toBe('master_volume2');
++    const next = apply(doc, mapControl(doc, volume, { number: 74 }));
++    expect(next.toString()).toContain('variable master_volume2 = 72 [0, 100]\ncc 74\n  controls master_volume2');
++    expect(next.toString()).toContain('volume 20\n  volume master_volume2  # level\n    modulation velocity * 0.2');
++    expect(controlInfo(next, volume).value).toBe(72);
++  });
++
++  it('makes the actual slider bounds explicit for a variable with no range', () => {
++    const doc = document('variable high = 240   # Hz');
++    const target = { ...variable('high'), min: 0, max: 500, step: 2 };
++    const next = apply(doc, mapControl(doc, target, { number: 7 }));
++    expect(next.toString()).toBe('variable high = 240 [0, 500]   # Hz\ncc 7\n  controls high\n');
++    expect(controlInfo(next, target).number).toBe(7);
++  });
++
++  it('asks before replacing a different assignment and preserves every comment on removal', () => {
++    const doc = document(`variable one = 1 [0, 100]
++variable two = 2 [0, 100]
++cc 1 # wheel
++  # leave the knob alone
++  controls one  # shared
++cc 74
++  controls one`);
++    const choose = replace => mapControl(doc, variable('two'), { number: 1, replace });
++    expect(choose().conflict).toBe('one');
++    expect(choose('stale').conflict).toBe('one');
++    const next = apply(doc, choose('one'));
++    expect(next.toString()).toBe(doc.toString().replace('controls one  #', 'controls two  #'));
++    expect(controlInfo(next, variable('one')).numbers).toEqual([74]);
++    expect(unmapControl(next, 'one', 1).error).toBeTruthy();
++    expect(unmapControl(next, 'two', '1').error).toBeTruthy();
++    const off = apply(next, unmapControl(next, 'two', 1));
++    expect(off.toString()).toContain('# wheel\n  # leave the knob alone\n# shared\ncc 74\n  controls one');
++    expect(controlInfo(off, variable('two')).numbers).toEqual([]);
++  });
++
++  it('fills an empty CC but refuses to guess between repeated blocks or duplicate assignments', () => {
++    const doc = document('variable dawn = 42 [20, 70]\ncc 71');
++    const next = apply(doc, mapControl(doc, variable('dawn'), { number: 71 }));
++    expect(next.toString()).toBe(doc + '\n  controls dawn');
++    for (const tail of ['\ncc 71', '\ncc 071', '\n  controls dawn', '\n  other 5']) {
++      const ambiguous = document(next + tail);
++      expect(mapControl(ambiguous, variable('dawn'), { number: 71 }).error).toBeTruthy();
++      expect(unmapControl(ambiguous, 'dawn', 71).error).toBeTruthy();
++    }
++  });
++
++  it('does not move a local variable into the preceding section on removal', () => {
++    const doc = document('variable dawn = 42 [20, 70]\nmaster\n  volume 65\ncc 1\n  controls dawn\n  variable local = 20');
++    expect(controlInfo(doc, variable('dawn')).number).toBe(1);
++    expect(unmapControl(doc, 'dawn', 1).error).toBeTruthy();
++  });
++
++  it('rejects invalid scores, reserved messages, unsafe names and existing components', () => {
++    const doc = document('master\n  volume 60\noscillator lead');
++    for (const number of [-1, 12.5, 64, 120, 121, 123, 127, 255]) {
++      expect(mapControl(doc, volume, { number }).error).toBeTruthy();
++    }
++    for (const name of ['__proto__', 'lead', '', '1', 'hi fi', 'a\\nb']) {
++      expect(mapControl(doc, volume, { name }).error).toBeTruthy();
++    }
++    expect(mapControl(document('master\n  volume'), volume).error).toBeTruthy();
++    expect(mapControl(doc, { type: 'oscillator', name: 'lead', attribute: 'wave' }).error).toBeTruthy();
++  });
++});
++
++describe('Linking parameters', () => {
++  it('refuses a conflicting encoded scope instead of editing the other key', () => {
++    const doc = document('key a\n  pitch 45\nkey b\n  pitch 995');
++    const target = { type: 'key_a', name: 'b', attribute: 'pitch' };
++    expect(mapControl(doc, target, { number: 16 }).error).toBeTruthy();
++  });
++
++  it('never freezes a hot oscillator at the slider maximum', () => {
++    const doc = document('variable hot = 180 [0, 200]\noscillator bell\n  volume hot');
++    const target = { type: 'oscillator', name: 'bell', attribute: 'volume' };
++    expect(unlinkControl(doc, target).error).toBeTruthy();
++    expect(mapControl(doc, variable('hot'), { number: 16 }).error).toBeUndefined();
++  });
++
++  it('requires an explicit range to move an already linked destination off an edge', () => {
++    const doc = document('variable low = 0 [0, 100]\nvariable mid = 50 [0, 100]\nmaster\n  volume low');
++    expect(mapControl(doc, volume, { name: 'mid' }).error).toBeTruthy();
++    expect(mapControl(doc, volume, { name: 'mid', from: 0, to: 100 }).error).toBeUndefined();
++    expect(mapControl(doc, volume, { name: 'tiny', from: 0, to: 0.0000001 }).error).toBeTruthy();
++  });
++
++  it('suggests short endpoints without changing the current sound', () => {
++    const chime = level('chime');
++    const info = controlInfo(patch, chime);
++    expect(linkRange(info, info.variables[0])).toEqual({ from: 1, to: 52 });
++    const next = apply(patch, mapControl(patch, chime, { name: 'dawn' }));
++    expect(next.toString()).toContain('volume 1 + (dawn - 25)\n');
++    expect(controlInfo(next, chime)).toMatchObject({ linked: true, value: 25 });
++  });
++
++  it('uses a direct link when ranges fit and the two current values agree', () => {
++    const doc = document('variable dawn = 49 [25, 76]\nmaster\n  volume 49');
++    const next = apply(doc, mapControl(doc, volume, { name: 'dawn' }));
++    expect(next.toString()).toBe(doc.toString().replace('volume 49', 'volume dawn'));
++  });
++
++  it('starts at the inherited master envelope value, including a reference', () => {
++    const doc = document('variable slow = 480 [0, 1000]\nmaster\n  attack slow\noscillator bed');
++    const attack = { type: 'oscillator', name: 'bed', attribute: 'attack' };
++    expect(controlInfo(doc, attack).value).toBe(480);
++    const next = apply(doc, mapControl(doc, attack, { number: 16 }));
++    expect(next.toString()).toContain('variable bed_attack = 480 [0, 2000]');
++    expect(next.toString()).toContain('oscillator bed\n  attack bed_attack');
++    const local = document('master\n  attack 400\ninstrument sky\n  attack 380\n  oscillator bed');
++    expect(controlInfo(local, attack).value).toBe(380);
++  });
++
++  it('keeps the sound while joining a second destination with other units', () => {
++    const doc = document('variable air = 25 [0, 100]\nlowpass tone\n  frequency 2520');
++    const target = { type: 'lowpass', name: 'tone', attribute: 'frequency' };
++    const info = controlInfo(doc, target);
++    expect(info).toMatchObject({ min: 20, max: 20000, value: 2520 });
++    expect(linkRange(info, info.variables[0])).toEqual({ from: 20, to: 10020 });
++    const next = apply(doc, mapControl(doc, target, { name: 'air' }));
++    expect(controlInfo(next, target)).toMatchObject({ linked: true, name: 'air', from: 20, to: 10020, value: 2520 });
++    const high = document(next.toString().replace('air = 25', 'air = 100'));
++    expect(controlInfo(high, target).value).toBe(10020);
++    expect(apply(high, unlinkControl(high, target)).toString()).toContain('frequency 10020');
++  });
++
++  it('maps a reversed range, reopens it, updates one side and freezes the latest value', () => {
++    const bell = level('bell');
++    const next = apply(patch, mapControl(patch, bell, { name: 'dawn', from: 70, to: 20 }));
++    expect(next.toString()).toContain('volume 70 - (dawn - 25) * 50 / 51');
++    expect(controlInfo(next, bell)).toMatchObject({ from: 70, to: 20, value: 46.470588 });
++    const linked = apply(next, mapControl(next, bell, { from: 40 }));
++    const high = document(linked.toString().replace('dawn = 49', 'dawn = 76'));
++    const unlinked = apply(high, unlinkControl(high, bell));
++    expect(unlinked.toString()).toContain('volume 20');
++    expect(controlInfo(unlinked, level('mist')).value).toBe(76);
++  });
++
++  it('can reverse even the first target without changing its value', () => {
++    const doc = document('master\n  volume 40');
++    const next = apply(doc, mapControl(doc, volume, { name: 'fade', from: 90, to: 10 }));
++    expect(controlInfo(next, volume)).toMatchObject({ name: 'fade', value: 40, from: 90, to: 10 });
++    expect(controlInfo(next, variable('fade'))).toMatchObject({ value: 60, min: 10, max: 90 });
++  });
++
++  it('works across negative and fractional source ranges and on scoped key settings', () => {
++    const doc = document('variable pitch = 0 [-0.5, 0.5]\nkey a\n  pitch 0 # wheel');
++    const target = { type: 'key_a', attribute: 'pitch' };
++    const next = apply(doc, mapControl(doc, target, { name: 'pitch', from: -300, to: 300 }));
++    expect(controlInfo(next, { type: 'key', name: 'a', attribute: 'pitch' }))
++      .toMatchObject({ value: 0, from: -300, to: 300 });
++    expect(apply(next, unlinkControl(next, target)).toString()).toBe(doc.toString());
++  });
++
++  it('inserts a missing control under the correct oscillator', () => {
++    const doc = document('instrument sky\n  oscillator skybell\n    pitch 20\ninstrument other\n  oscillator otherbell');
++    const target = level('skybell');
++    const next = apply(doc, mapControl(doc, target, { name: 'air', number: 2 }));
++    expect(next.toString()).toContain('    pitch 20\n    volume air\ninstrument other');
++    expect(controlInfo(next, target).value).toBe(controlInfo(doc, target).value);
++  });
++
++  it('refuses to overwrite a calculation or link a shadowed variable', () => {
++    const doc = document(`variable amount = 30 [0, 100]
++variable x = 1 [0, 2]
++master
++  volume amount * x
++instrument sky
++  variable amount = 50
++  oscillator skybell
++    volume 10`);
++    expect(mapControl(doc, volume, { name: 'x' }).error).toBeTruthy();
++    expect(unlinkControl(doc, volume).error).toBeTruthy();
++    for (const value of ['100 + 30', '1 / 4', 'amount + 1']) {
++      const calculated = document(doc.toString().replace('amount * x', value));
++      expect(mapControl(calculated, volume, { number: 3 }).error).toBeTruthy();
++    }
++    const sky = level('skybell');
++    expect(controlInfo(doc, sky).variables.map(v => v.name)).toEqual(['x']);
++    expect(mapControl(doc, sky, { name: 'amount' }).error).toBeTruthy();
++  });
++
++  it('does not jump from the edge without explicit ranges or write invalid endpoints', () => {
++    const doc = document('variable air = 50 [0, 100]\nmaster\n  volume 0');
++    for (const options of [{}, { from: -1, to: 20 }, { from: 45, to: 45 }, { from: NaN, to: 10 }]) {
++      expect(mapControl(doc, volume, { name: 'air', ...options }).error).toBeTruthy();
++    }
++    const next = apply(doc, mapControl(doc, volume, { name: 'air', from: 0, to: 50 }));
++    expect(controlInfo(next, volume).value).toBe(25);
++  });
++});
+diff --git a/test/midi-controls.test.js b/test/midi-controls.test.js
+index b04b541..cf88cc8 100644
+--- a/test/midi-controls.test.js
++++ b/test/midi-controls.test.js
+@@ -264,4 +264,18 @@ describe('Soft pickup', () => {
+   });
+ 
++  it('clears stale pickup feedback immediately after an edit without dropping new input', () => {
++    const m = rig();
++    m.move(74, 0);
++    m.flush();
++    m.reconcile(m.snapshot().store);
++    expect(m.onPickup).toHaveBeenCalledTimes(1);
++    m.write(text.replace('b = 20', 'b = 50'));
++    m.move(74, 120);
++    m.reconcile(m.snapshot().store);
++    expect(m.onPickup).toHaveBeenLastCalledWith(null);
++    expect(m.flush()).toContain('b = 50');
++    expect(m.onPickup).toHaveBeenLastCalledWith(expect.objectContaining({ direction: 'down', value: 50 }));
++  });
++
+   it('relearning a controller removes its previous latch and pending writes', () => {
+     const knobs = rig();
+diff --git a/test/midi-learn.test.js b/test/midi-learn.test.js
+new file mode 100644
+index 0000000..2387fe3
+--- /dev/null
++++ b/test/midi-learn.test.js
+@@ -0,0 +1,43 @@
++import { it, expect } from 'vitest';
++import { createMidiLearn } from '../src/ui/midi-learn.js';
++
++it('listens explicitly and leaves sustain and channel mode alone', () => {
++  const learn = createMidiLearn();
++  expect(learn.capture(74, 50, 'a', 1)).toBe(false);
++  learn.arm();
++  for (const number of [64, 120, 121, 123, 127]) {
++    expect(learn.capture(number, 127, 'a', 1)).toBe(false);
++  }
++  expect(learn.listening).toBe(true);
++  expect(learn.capture(0, 0, 'a', 1)).toBe(true);
++  expect(learn.listening).toBe(false);
++  expect(learn.gesture).toEqual({ number: 0, raw: 0, port: 'a', channel: 1 });
++});
++
++it('reserves only the chosen CC and remembers the last movement on its original input', () => {
++  const learn = createMidiLearn();
++  learn.arm();
++  learn.capture(74, 5, 'a', 1);
++  expect(learn.capture(74, 21, 'a', 1)).toBe(true);
++  expect(learn.capture(74, 32, 'b', 1)).toBe(true);
++  expect(learn.capture(74, 48, 'a', 2)).toBe(true);
++  expect(learn.capture(33, 79, 'a', 1)).toBe(false);
++  expect(learn.gesture).toEqual({ number: 74, raw: 21, port: 'a', channel: 1 });
++});
++
++it('forgets the hardware position on manual entry, clear and re-arm', () => {
++  const learn = createMidiLearn();
++  learn.arm();
++  learn.capture(20, 91, 'a', 0);
++  learn.type(21);
++  expect(learn.gesture).toBeNull();
++  expect(learn.capture(20, 80, 'a', 0)).toBe(false);
++  expect(learn.capture(21, 80, 'a', 0)).toBe(true);
++  expect(learn.gesture).toBeNull();
++  learn.type(null);
++  expect(learn.capture(21, 30, 'a', 0)).toBe(false);
++  learn.arm();
++  learn.capture(21, 7, 'a', 0);
++  learn.arm();
++  expect(learn.gesture).toBeNull();
++});
+diff --git a/test/setting-destinations.test.js b/test/setting-destinations.test.js
+new file mode 100644
+index 0000000..ad76e74
+--- /dev/null
++++ b/test/setting-destinations.test.js
+@@ -0,0 +1,59 @@
++import { describe, expect, it } from 'vitest';
++import { InstanceStore } from '../src/dsl/instance-store.js';
++import { Parser } from '../src/dsl/parser.js';
++import * as schemas from '../src/dsl/schemas.js';
++import { sectionColors } from '../src/ui/section-colors.js';
++import { settingDestinations } from '../src/ui/setting-destinations.js';
++import { writeBackLine, writeBackQuery } from '../src/ui/write-back.js';
++
++function parse(text) {
++  const store = new InstanceStore();
++  const { errors, sourceMap } = new Parser(schemas, store).parse(text);
++  expect(errors).toEqual([]);
++  return { links: settingDestinations(store), colors: sectionColors(store, sourceMap), lines: sourceMap.lines };
++}
++
++describe('setting destinations', () => {
++  it('locates numeric settings and their ink, without counting MIDI inputs', () => {
++    const { links, colors, lines } = parse(`variable dawn = 0 [0, 100]
++variable air = 25 [0, 100]
++reverb room
++  mix dawn
++master
++  volume dawn
++key f
++  volume dawn
++  oscillator bell
++    volume dawn + air + dawn
++instrument red_sky
++  attack dawn
++  oscillator pad
++cc 74
++  controls dawn`);
++    const triggers = Object.keys(schemas.TRIGGER_SCHEMAS);
++    const destinations = links.get('dawn');
++    expect(destinations.map(({ instrument, attribute, type, name, colorKey }) => {
++      expect(colors.has(colorKey)).toBe(true);
++      return [instrument, attribute, colorKey, writeBackLine(lines, writeBackQuery(type, name, attribute, triggers))];
++    })).toEqual([
++      ['room', 'mix', 'component:room', 4],
++      ['master', 'volume', 'trigger:master', 6],
++      ['key f', 'volume', 'trigger:key_f', 8],
++      ['bell', 'volume', 'component:bell', 10],
++      ['red_sky', 'attack', 'trigger:instrument_red_sky', 12],
++    ]);
++    expect(links.get('air')).toEqual([destinations[3]]);
++  });
++
++  it('excludes overridden references on a trigger and its components, preserving other terms', () => {
++    const { links } = parse(`variable dawn = 25
++variable air = 15
++key f
++  variable dawn = 0
++  volume dawn
++  oscillator bell
++    volume dawn + air`);
++    expect(links.has('dawn')).toBe(false);
++    expect(links.get('air')).toMatchObject([{ instrument: 'bell', attribute: 'volume' }]);
++  });
++});

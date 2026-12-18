@@ -1,0 +1,1056 @@
+diff --git a/docs/guide.md b/docs/guide.md
+new file mode 100644
+index 0000000..d6d0e22
+--- /dev/null
++++ b/docs/guide.md
+@@ -0,0 +1,360 @@
++# Writing music in Clarity
++
++## Your first loop
++
++Play a little tune, leave a gap, then let the last note ring. You can write the whole bar before you know how to play it.
++
++```clarity
++loop window
++  step 1/8
++  note c4
++  rest
++  note e4
++  note g4
++  note d4 for 4
++
++master
++  tempo 96
++
++oscillator felt
++  wave triangle
++  volume 22
++```
++
++In **Help → Music Guide**, choose **open in editor** to try a complete score. Clarity keeps your work before switching. Choose **copy score** to take just the text.
++
++Press **play**. Count **one and two and three and four and**. C lands on one. Leave the next “and” empty. E and G share beat two. D lasts all the way through beats three and four.
++
++### Read down, then in
++
++Start a section at the left edge. Indent its contents by two spaces. Lines at the same depth belong together. Here, `loop window` holds the music, `master` sets the pace and `oscillator felt` makes the sound. You can change one without rewriting the others.
++
++`window` and `felt` are names you choose. The short words before them tell Clarity what each name means. Type `#` after a space to leave a comment. Blank lines give your eye a break. Use `rest` to leave a step without a new attack.
++
++### Write with the keys
++
++Choose **+ loop** to begin in a document that already has a sound. **Try** lets you play along. **Write** stops playback and adds one step per press, however long you hold the key. Tap **rest** for a gap or **extend** to lengthen the selected note. Tap a note in the strip to find its line and, while stopped, hear it. **Undo** takes back a strip edit.
++
++With the piano focused, **Space** starts or stops playback. **Esc** takes you back to the editor.
++
++> Change `rest` to `note c4`. Then replace both opening notes with one `note c4 for 2`. The bar lasts just as long. Listen for two attacks becoming one.
++
++## Time and pitch
++
++A **beat** is the pulse you tap with your foot. A **step** is how finely you divide the music. A **bar** holds four beats. At 100 beats per minute a beat lasts 0.6 seconds.
++
++```clarity
++loop skip
++  step 1/8
++  note d4 for 3
++  note f#4
++  note a4 for 2
++  rest for 2
++
++oscillator reed
++  wave triangle
++  volume 24
++```
++
++### Count the steps
++
++`for` counts steps here. Keeping the length next to the note means you can move a line and its rhythm travels with it. The four lines take 3 + 1 + 2 + 2 steps. That makes one bar of eighth notes. A note, chord or rest with no length takes one step. A length must be a positive whole number.
++
++**One bar** takes one step at `1/1`, two at `1/2`, four at `1/4`, eight at `1/8`, sixteen at `1/16` or thirty-two at `1/32`. The default is `1/8`. A loop repeats as soon as its last step ends. A five-step pattern needs no padding.
++
++**Tempo** sets the speed of the entire piece. Write `tempo 100` under `master` or change **bpm** in the strip. The range is 40 to 240. The default is 100. If a variable or calculation sets tempo, edit its source. The bpm field shows the result.
++
++### Place a note
++
++`c4` is middle C. A pitch needs its octave. `f#4` and `gb4` are the same key. The range runs from `c-1` to `g9`. A high chord needs room above its root too.
++
++Indentation gives `note` its job. Inside a loop, `note d4` schedules a sound. At the left edge, `note d4` opens a section for how that key behaves when played live.
++
++> Change only `step 1/8` to `step 1/16`. The figure now plays twice per bar. Change it back and shorten the last rest to one step. Now the figure starts an eighth note earlier on every pass against a steady four-beat count.
++
++## Chords and holds
++
++To change the harmony under a held note, put the chord changes underneath one root. To hear a fresh attack, write the root again.
++
++```clarity
++loop resolve
++  step 1/8
++  note g3
++    chord sus4 for 2
++    chord dominant7 for 2
++  note c4 chord major7 for 4
++
++master
++  tempo 80
++  release 160
++
++oscillator glass
++  wave triangle
++  volume 18
++```
++
++### What stays down
++
++Count two steps of G suspended, two of G seventh and four of C major seventh. The bare `note g3` adds no extra step. Its children supply the whole length. G and D carry through the first change. C falls to B and F joins. C major seventh gets a fresh attack.
++
++Write `note g3 chord sus4 for 2` and `note g3 chord dominant7 for 2` as separate lines to strike G and D twice. A hold only connects identical pitches in consecutive chords under the same root.
++
++### Choose the harmony
++
++Use a chord name in a sequence. Start with `major`, `minor`, `sus2` or `sus4`. Try `major7`, `minor7`, `dominant7`, `add9` or `minor9` for more colour. The other names are `diminished`, `augmented`, `minor7b5`, `diminished7`, `major6`, `minor6` and `major9`. The interval list in a live key definition such as `chord 0 4 7` belongs to the keyboard. A plain sequence note plays one pitch, even if the live keyboard plays chords.
++
++Under `master`, `voicing` changes the spacing of the chord. Try `voicing open`, `drop2` or `spread` in place of `close`. `leading on` favours nearby pitches from one chord to the next. Common pitches still need a shared root line to stay held. Live strumming, arpeggios and automatic bass leave the written rhythm alone.
++
++> Open **Dusk** and watch the last G. The long stroke follows the root. The shorter strokes show where the harmony changes. In Write, hold a key assigned a named chord before pressing its root to enter the whole chord in one step.
++
++## Tracks
++
++Give each part its own length. A high note can last two bars while the bass plays twice and a little three-step figure slips across the beat.
++
++```clarity
++loop crossing
++  step 1/8
++  track sky
++    volume 32
++    note g4 for 16
++  track bass
++    note c3 for 4
++    note f2 for 4
++  track tick
++    step 1/16
++    volume 56
++    note d4
++    rest for 2
++
++oscillator wood
++  wave triangle
++  volume 25
++```
++
++### Three lengths, one pulse
++
++All three tracks start together. `sky` holds G for sixteen eighth notes. `bass` lasts eight eighth notes, so it comes back halfway through the G. `tick` takes three sixteenths. The three parts first return to their starting points together after six bars.
++
++Put a shared `step` before the first track. A step inside a track replaces it there. This lets a fast detail move around a slow part without forcing you to count the slow notes in sixteenths.
++
++### Add or change a part
++
++Choose **+ track**. Any notes you already wrote directly inside the loop move into a track called `main`. Once you have tracks, put every note and rest inside one. The document holds one loop with up to eight tracks. A single sequence can run for up to 256 steps, including rests and holds.
++
++Select a part by its name in the strip or by placing the cursor in its lines. The large ruler and keyboard follow that part. **Track volume** is a whole number from 0 to 100, starting at 100. It controls how hard the notes are played. A softer touch can change the tone. Use `volume` under `master` to lower the finished mix.
++
++> Change `rest for 2` to `rest for 3`. The tick now lands on each beat. Tap its speaker to take it out and bring it back. The text stays the same.
++
++## Instruments
++
++A track tells you what to play. An instrument tells you how it sounds. Name the sound once and you can play it from several parts.
++
++```clarity
++loop landing
++  track bass
++    instrument pluck
++    note c3 for 2
++    rest
++    note g2
++  track high
++    note g4 for 8
++
++instrument pluck
++  attack 4
++  decay 180
++  sustain 24
++  release 90
++  oscillator string
++    wave triangle
++    volume 34
++
++oscillator air
++  wave sine
++  volume 12
++```
++
++### Follow the name
++
++At the left edge `instrument pluck` defines the sound. Inside `track bass` the same words choose it. The high part uses the global patch, the oscillator named `air` outside any instrument. If a document only contains named sounds, assign one to each track you want to hear.
++
++The numbers under `pluck` shape each note. Attack, decay and release use milliseconds. Sustain is a percentage. An oscillator can set its own stages. Missing stages inherit from the instrument and then the master. Keep component names unique across the score. The master effect is shared across the mix.
++
++### Share or make a copy
++
++Select **high** and choose **pluck** under **sound**. The choice goes straight into the score. Both parts now refer to the same sound. Choose **edit** to find its definition. Change the wave of `string` to hear both parts change.
++
++Pick a name with a **+** to create an independent sound. Clarity adds a new instrument and assigns it to the selected track in one edit. Undo once to remove both changes.
++
++With the loop stopped, choosing a sound previews the first note of an unmuted track. During playback, the track takes up its new sound the next time it repeats. Play a key to hear the new instrument straight away.
++
++> In **First Light**, stop playback, select **horizon** and choose **+ glass**. Listen to the G, then press **play** to hear how its attack sits against the keys.
++
++## Songs
++
++A song is a list of entrances and exits. Read each row from left to right. How long does this passage last? Which players should we hear?
++
++```clarity
++song
++  1 bar sky
++  2 bars sky pulse
++  2 beats pulse
++  2 beats sky pulse
++
++loop tide
++  track sky
++    step 1/1
++    note g4 for 4
++  track pulse
++    step 1/4
++    note c3
++    note e3
++    rest
++
++oscillator felt
++  wave triangle
++  volume 22
++```
++
++### Follow the four bars
++
++**Bar 1** has only the high G. **Bars 2 and 3** add the pulse. G continues through that row boundary. In **bar 4**, G leaves for two beats, then returns for the remaining two. Leaving a track out releases its notes at that boundary. You can still hear a release or reverb tail.
++
++Listen to the first bass note. It is E. A plain track keeps counting while it is out of the mix. Four beats have passed in its three-beat pattern of C, E, silence, so the fifth beat lands on E. When a track comes back during a longer note, it plays just the remainder.
++
++### Arrange by ear
++
++Choose **+ song** after making named tracks. Write `song` alone at the left edge, above or below the loop. Only the loop needs a name. Use whole numbers of bars or beats in each row. One beat always means a quarter note, even when two tracks use different step sizes.
++
++List each part you want once per row. A row needs at least one track. For a complete break, give a track a rest and list it alone. A document can hold one song of up to 4,096 bars. The last row ends the performance and lets the tails ring. Remove the song to loop freely.
++
++Tap the small map to find a row in the editor. It leaves the playhead alone. The width of each section shows its duration. The lanes run in track order.
++
++> Move the bottom row above `2 beats pulse`. The song still lasts four bars. Now the G leaves at the end instead of returning for the last two beats. Stop and play again to hear the new arrangement.
++
++## Named phrases
++
++A verse and chorus can share a sound and play different notes. Give the notes names inside their track. A section label can then call the right music from several players at once.
++
++```clarity
++song
++  2 bars verse: keys air
++  2 bars chorus: keys air
++  1 bar chorus: keys.lift air
++
++loop light
++  track keys
++    step 1/4
++    phrase verse
++      note a3 chord minor for 3
++      rest
++    phrase chorus
++      note c4 chord major for 2
++      note g3 chord major for 2
++    phrase lift
++      note e4
++      note g4
++      note c5 for 2
++  track air
++    step 1/1
++    note e5 for 5
++    volume 26
++
++oscillator soft
++  wave triangle
++  volume 18
++```
++
++### Read the last row
++
++`1 bar` sets its length. `chorus:` names the section. `keys.lift` chooses a special ending for one player. `air` keeps the high E going. The five-bar note has one attack, even as the harmony changes underneath.
++
++**A dot wins.** `keys.lift` explicitly asks the keys for `phrase lift`. **A label comes next.** In `2 bars verse: keys air` the keys look for `phrase verse`. Without either instruction, the first phrase on the track plays. A plain track like `air` ignores section labels.
++
++A missing phrase produces a line error. If the track has only a verse and you want it in the chorus, write `keys.verse` on that chorus row. The word before the dot is the track. The word after it belongs to that track.
++
++### Where a phrase starts
++
++A named phrase starts at its first step when it enters. It repeats to fill the time and starts fresh after a gap. Keeping the same phrase on adjoining rows lets it continue, even across a label change. Use a plain track for a pulse that should keep counting in silence. Use a phrase for a riff that should start on cue.
++
++**+ phrase** puts existing notes into `verse` and prepares a chorus. On an empty track it starts a verse. Keep all notes on that track inside phrases. Each can have up to 256 steps. The track supplies one step size, volume and instrument for all its phrases. Without a song, pick the phrases you want to loop while stopped.
++
++> In the previous song, put `phrase entry` under `track pulse` alongside its step setting. Indent the two notes and rest one level deeper under the phrase. The first bass note in bar two is now C. The pulse starts when you invite it in.
++
++## Arranging a song
++
++Open **starters → First Light · Full Song**. Start with the ten lines under `song`. They describe 48 bars. At 100 bpm, that is 1 minute 55.2 seconds before the final sound fades.
++
++### Listen for the entrances
++
++**Bars 1–4 · Intro.** The keys play `keys.verse` under an intro label. The bass uses `bass.pickup` for the last two bars. The song can introduce a familiar figure early without duplicating its notes.
++
++**Bars 5–12 · Verse.** The melody joins. Horizon has held G since the opening beat. Watch it continue into the chorus. It holds for sixteen bars in all, or 38.4 seconds.
++
++**Bars 13–20 · Chorus.** Glints joins on beat two with a G an octave below the melody’s G. Listen to the change in brightness when you mute just that track. Turn it back on before the next verse.
++
++**Bars 21–28 · Second verse.** Two four-bar rows share the label `verse:`. `melody.reply` and `glints.echo` change the first half. `melody.turn` changes the second. Keys continue across the join. The bass returns in bar 25 as Glints drops out.
++
++**Bars 29–36 · Bridge.** The bass waits four bars, then returns. The two bridge rows tell you exactly where it enters. Moving a track name between rows changes the arrangement without deleting any notes.
++
++**Bars 37–48 · Last chorus and coda.** `melody.lift` raises the lead over familiar backing. All five tracks appear in the coda. Listen for the space Glints leaves in its first two bars and the high G it plays over Horizon’s E in the last bar.
++
++### Make a second ending
++
++In the last chorus row change `melody.lift` to `melody`. Play again. The chorus label now calls the earlier melody. Undo once to restore the lift. Move the last chorus row to the top to try it as an opening. Listen to Horizon. The G at bar 37 normally lasts four bars. As an opening, the chorus now sits over a much longer G.
++
++Select complete lines and use **Alt/Option + Up or Down** to move them. Add **Shift** to duplicate them. On touch, cut and paste the row in the text. Keep its indentation. Moving a row changes time. Moving a track definition changes the order of the lanes.
++
++> Move the two bridge rows to the top. Press **play** and count four bars until the bass arrives. Now add `bass` to the first row as well. Stop and play again to hear how the entrance changes.
++
++## Terrain and Trace
++
++Tap the visualizer to switch views. **Terrain** shows how the spectrum changes over roughly 1.6 seconds. **Trace** shows a steadier waveform and 64 frequency bands with peak marks.
++
++```clarity
++display
++  front pink
++  slices blue yellow green
++
++loop colour
++  step 1/8
++  note a2 for 3
++  rest
++  note a4 for 3
++  rest
++
++oscillator line
++  wave triangle
++  volume 20
++```
++
++### Read the picture
++
++Each ridge in Terrain is a moment in the sound. Low frequencies sit on the left and high frequencies on the right. Watch A move two octaves up. Its lowest strong frequency moves to four times the frequency of the low A. In Trace, try changing `wave triangle` to `wave square` and watch the higher bands.
++
++### Give time a colour
++
++`front` fills the newest slice. `slices` gives each new ridge a colour that travels back with it. Write `slices plain` for one ink or `slices colors` to cycle the whole palette. You can also list colours in order using `yellow`, `blue`, `green`, `red`, `pink` and `orange`.
++
++The document carries the colour instructions. Tapping to choose a view is a local preference. The picture follows the finished mix, so try muting a track to see which peaks came from it.
++
++> Add `master` at the left edge and indent `release 900` beneath it. Watch the old ridge recede while the sound lingers. The rows measure time, so they keep moving even when the song slows down.
++
++## Finding mistakes
++
++Start with the first underlined line. One name in the wrong place can make several later lines look wrong. If the old music is still playing, stop it while you read.
++
++### The line looks right
++
++**Check the left edge.** A `loop` holds either a single sequence or a set of tracks. Indent `track` under `loop`, `phrase` under `track`, then the notes under that phrase. Put `step`, `instrument` and `volume` alongside the phrase names. Bring `master`, instrument definitions and `song` back to the left edge.
++
++**Check the name.** Match spelling and case. For names that work throughout a document, start with a letter and use letters, numbers and underscores. Loop, track, phrase and section names can also contain hyphens. Keep each track name unique. Several players can each have a `phrase verse` because each looks up its own music.
++
++**Check the unit.** `for 2` gives a note two steps. `2 beats` gives a song row two quarter notes. `release 200` lets the sound fade for 200 milliseconds. Changing tempo stretches the first two durations together while the release stays the same.
++
++### A part is missing
++
++Check its speaker, volume and instrument. Then read the current song row. A track needs to appear in the row to play. If a label says `bridge:`, every listed track with named phrases needs a bridge or an explicit choice like `keys.verse`. A phrase containing only rests really is silent.
++
++If the keys work but your new song row has no effect, stop and press **play**. For all the available settings and shortcuts, open **Syntax Cheatsheet** from the command palette.
++
++> Read `2 bars chorus: keys melody.lift` aloud. For eight beats the keys play their chorus, and the melody plays its lift. To make the lift arrive on the second bar, split the row in two and give only the second row the override.
+diff --git a/src/app.js b/src/app.js
+index fe541e2..ebc07ff 100755
+--- a/src/app.js
++++ b/src/app.js
+@@ -32,5 +32,5 @@ import { clarityDiagnostics } from './editor/diagnostics.js';
+ import { changeFontSize, changeLineHeight } from './editor/appearance.js';
+ import { toggleCheatsheet } from './ui/cheatsheet.js';
+-import { toggleHelp } from './ui/help.js';
++import { toggleHelp, openGuide, setGuideExampleHandler } from './ui/help.js';
+ import { initClaudePanel } from './ui/claude-panel.js';
+ import { readoutHTML } from './ui/readout.js';
+@@ -974,5 +974,6 @@ function saveInstrument(view, { askName = false } = {}) {
+ 
+ // Text that is never worth keeping: it can be opened again any time
+-const replaceableTexts = () => [SEED_DOCUMENT, ...PRESETS.map(p => p.doc)];
++const guideScores = new Set();
++const replaceableTexts = () => [SEED_DOCUMENT, ...PRESETS.map(p => p.doc), ...guideScores];
+ 
+ // A failed save must leave the editor and its undo history intact,
+@@ -1188,4 +1189,9 @@ function createAppEditor(initialDoc) {
+       run: () => sequencer.toggle(),
+     },
++    {
++      name: 'Music Guide',
++      description: 'Write loops, songs and instruments with playable examples',
++      run: () => openGuide(),
++    },
+     {
+       name: 'Help',
+@@ -1322,6 +1328,11 @@ document.addEventListener('DOMContentLoaded', () => {
+     syncUIFromText();
+ 
+-    // Claude panel (dev server only — hides itself in production builds)
+     document.getElementById('help-trigger')?.addEventListener('click', toggleHelp);
++    setGuideExampleHandler(text => {
++      guideScores.add(text);
++      switchTo(editorView, null, text, { opened: 'a guide example' });
++      // Keep the notice and its way back in view on phones.
++      document.querySelector('.container').scrollTop = 0;
++    });
+     wireTopBar();
+ 
+diff --git a/src/ui/guide/book.js b/src/ui/guide/book.js
+new file mode 100644
+index 0000000..fca2ae0
+--- /dev/null
++++ b/src/ui/guide/book.js
+@@ -0,0 +1,22 @@
++// Only the headings, short paragraphs and complete scores in docs/guide.md.
++// Each score remains a single string for display, copying and the editor.
++export function readGuide(source) {
++  const [heading, ...sections] = source.replace(/\r\n/g, '\n').trim().split(/^## /m);
++  const chapters = sections.map(section => {
++    const [title, ...body] = section.trim().split('\n');
++    const blocks = [];
++    for (const [index, part] of body.join('\n').split(/^```(?:clarity)?$/m).entries()) {
++      if (index % 2) {
++        blocks.push({ type: 'score', text: part.trim() });
++        continue;
++      }
++      for (const paragraph of part.trim().split(/\n\n+/).filter(Boolean)) {
++        if (paragraph.startsWith('### ')) blocks.push({ type: 'h3', text: paragraph.slice(4) });
++        else if (paragraph.startsWith('> ')) blocks.push({ type: 'exercise', text: paragraph.slice(2) });
++        else blocks.push({ type: 'p', text: paragraph });
++      }
++    }
++    return { title, blocks };
++  });
++  return { title: heading.trim().slice(2), chapters };
++}
+diff --git a/src/ui/guide/diagram.js b/src/ui/guide/diagram.js
+new file mode 100644
+index 0000000..af056ae
+--- /dev/null
++++ b/src/ui/guide/diagram.js
+@@ -0,0 +1,73 @@
++import { InstanceStore } from '../../dsl/instance-store.js';
++import { Parser } from '../../dsl/parser.js';
++import * as schemas from '../../dsl/schemas.js';
++import { sectionInk } from '../section-colors.js';
++
++// All horizontal positions use quarter-note beats. For loops, show one
++// pass of the longest part. Song rows instead show when each part is in.
++export function diagramFor(text) {
++  const { loop } = new Parser(schemas, new InstanceStore()).parse(text);
++  const tracks = loop.tracks ?? [loop];
++  const period = t => t.length * t.step * 4;
++  const beats = loop.song?.beats ?? Math.max(...tracks.map(period));
++  const lanes = tracks.map(track => {
++    const marks = [];
++    if (loop.song) {
++      for (const row of loop.song.sections) {
++        if (!row.tracks.includes(track.name)) continue;
++        const phrase = row.phrases?.[track.name];
++        const previous = marks.at(-1);
++        // A section boundary alone doesn't restart the track.
++        if (previous && previous.start + previous.beats === row.start && previous.phrase === phrase) {
++          previous.beats += row.beats;
++        } else {
++          marks.push({ start: row.start, beats: row.beats, phrase });
++        }
++      }
++    } else if (period(track) > 0) {
++      for (let at = 0; at < beats; at += period(track)) {
++        for (const event of track.events) {
++          const start = at + event.start * track.step * 4;
++          if (event.midi == null || start >= beats) continue;
++          marks.push({ start, beats: Math.min(beats - start, event.duration * track.step * 4), midi: event.midi });
++        }
++      }
++    }
++    return { name: track.name, marks };
++  });
++  return { beats, lanes, song: !!loop.song };
++}
++
++export function drawScore(text) {
++  const { beats, lanes, song } = diagramFor(text);
++  const figure = document.createElement('figure');
++  figure.className = 'guide-figure';
++  const caption = document.createElement('figcaption');
++  const length = beats > 32 ? (beats / 4) + ' bars' : beats + ' beats';
++  caption.textContent = (song ? 'track entrances' : 'notes and rests') + ' · ' + length;
++  figure.append(caption);
++  for (const [index, { name, marks }] of lanes.entries()) {
++    const label = document.createElement('span');
++    label.textContent = name;
++    const lane = document.createElement('div');
++    lane.setAttribute('aria-hidden', 'true');
++    lane.style.setProperty('--beat', (beats > 32 ? 400 : 100) / beats + '%');
++    lane.style.setProperty('--part', sectionInk(index));
++    const pitches = marks.map(m => m.midi ?? 0);
++    const top = Math.max(...pitches);
++    const span = top - Math.min(...pitches);
++    for (const mark of marks) {
++      const bar = document.createElement('i');
++      bar.style.left = mark.start * 100 / beats + '%';
++      bar.style.width = mark.beats * 100 / beats + '%';
++      if (span > 0) bar.style.top = 12 + 52 * (top - mark.midi) / span + '%';
++      if (mark.phrase && mark.beats / beats >= 0.18 && beats <= 32) {
++        bar.textContent = mark.phrase;
++        bar.className = 'guide-phrase';
++      }
++      lane.append(bar);
++    }
++    figure.append(label, lane);
++  }
++  return figure;
++}
+diff --git a/src/ui/guide/reader.css b/src/ui/guide/reader.css
+new file mode 100644
+index 0000000..0de4e37
+--- /dev/null
++++ b/src/ui/guide/reader.css
+@@ -0,0 +1,203 @@
++/* The chapter list and the page scroll independently. On small screens
++   the contents takes the place of the page, keeping the header in reach. */
++#help.guide-reader {
++  --mark: var(--spray-orange, var(--accent));
++  display: grid;
++  grid-template-columns: 224px minmax(0, 1fr);
++  grid-template-rows: auto minmax(0, 1fr);
++  width: min(928px, calc(100vw - 56px));
++  height: min(830px, calc(100dvh - 56px));
++  max-height: none;
++  color: var(--text);
++  background: var(--bg-surface);
++  font: 16px/1.5 var(--font-ui);
++  border: 1px solid var(--text);
++  outline: none;
++  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--text) 32%, transparent);
++}
++.guide-reader button {
++  font: inherit;
++  background: transparent;
++  border: 0;
++  color: inherit;
++  min-height: 44px;
++  padding: 0 10px;
++  cursor: pointer;
++  touch-action: manipulation;
++}
++.guide-reader article:focus-visible { outline: 1px solid var(--border-strong); outline-offset: -1px; }
++.guide-reader button:hover { text-decoration: underline; text-underline-offset: .22em; }
++.guide-reader button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
++.guide-reader header, .guide-reader footer, .guide-score > div {
++  display: flex;
++  align-items: center;
++  font-weight: 600;
++  font-size: 15px;
++}
++.guide-reader header {
++  grid-column: 1 / -1;
++  border-bottom: 1px solid var(--text);
++  padding: max(4px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 4px max(22px, env(safe-area-inset-left));
++}
++.guide-reader header strong {
++  margin-right: auto;
++  font: 620 25px/1 'Fredoka Variable', var(--font-ui);
++  letter-spacing: -.03em;
++}
++.guide-reader header strong::before {
++  content: '';
++  display: inline-block;
++  width: 11px;
++  height: 11px;
++  background: var(--mark);
++  border-radius: 50%;
++  margin-right: 10px;
++  vertical-align: 2px;
++}
++.guide-reader header [aria-controls] { display: none; }
++.guide-reader nav, .guide-reader article {
++  overflow-y: auto;
++  overscroll-behavior: contain;
++  scrollbar-width: thin;
++}
++.guide-reader nav {
++  border-right: 1px solid var(--border-strong);
++  padding: 14px 0;
++}
++.guide-reader nav button {
++  font-size: 15px;
++  display: flex;
++  align-items: center;
++  text-align: left;
++  padding: 0 12px 0 22px;
++  width: 100%;
++  line-height: 1.2;
++}
++.guide-reader nav button span, .guide-reader h2 span {
++  font-size: 13px;
++  font-variant-numeric: tabular-nums;
++  margin-right: 14px;
++  color: var(--text-muted);
++}
++.guide-reader nav [aria-current] {
++  font-weight: 700;
++  background: var(--bg-raised);
++}
++.guide-reader nav [aria-current] span { color: inherit; box-shadow: inset 0 -5px var(--mark); }
++.guide-reader article {
++  padding: 32px clamp(26px, 4vw, 54px) max(24px, env(safe-area-inset-bottom));
++  outline: none;
++  overflow-wrap: anywhere;
++}
++.guide-reader h2 {
++  font: 620 clamp(30px, 3.4vw, 42px)/1.02 'Fredoka Variable', var(--font-ui);
++  letter-spacing: -.035em;
++  margin-bottom: 14px;
++}
++.guide-reader h2 span {
++  display: inline-block;
++  color: var(--text);
++  font: 600 15px/1.1 var(--font-ui);
++  letter-spacing: 0;
++  box-shadow: inset 0 -6px var(--mark);
++  vertical-align: .22em;
++}
++.guide-reader h3 {
++  font-size: 20px;
++  line-height: 1.14;
++  margin: 28px 0 10px;
++  letter-spacing: -.025em;
++}
++.guide-reader h2 + p { font-size: 1.13em; line-height: 1.38; }
++.guide-reader p { margin: 0 0 14px; }
++.guide-reader code {
++  font: 600 .88em/1.4 'JetBrains Mono', ui-monospace, monospace;
++  color: var(--syntax-keyword);
++}
++.guide-reader aside {
++  margin: 28px 0 18px;
++  border-top: 1px solid var(--border-strong);
++  padding-top: 14px;
++}
++.guide-reader aside > strong:first-child {
++  display: inline-block;
++  line-height: 1.1;
++  margin-right: 10px;
++  box-shadow: inset 0 -6px var(--spray-yellow, var(--accent-soft));
++}
++.guide-reader footer {
++  border-top: 1px solid var(--text);
++  justify-content: space-between;
++  gap: 12px;
++}
++.guide-reader footer button { padding: 8px 0; text-align: left; }
++.guide-reader footer button:last-child { text-align: right; }
++.guide-reader h2 + p + section { margin-top: 20px; }
++.guide-score {
++  border-block: 1px solid var(--border-strong);
++  padding: 12px 0 6px;
++  margin-bottom: 22px;
++}
++.guide-score pre {
++  font: 500 14px/1.42 'JetBrains Mono', ui-monospace, monospace;
++  white-space: pre;
++  overflow-x: auto;
++  tab-size: 2;
++  padding: 14px 0;
++  user-select: text;
++  -webkit-user-select: text;
++}
++.guide-score > div { justify-content: space-between; gap: 10px; }
++.guide-score button:first-child { padding-left: 0; text-decoration: underline; text-underline-offset: .2em; }
++.guide-score button + button { background: var(--text); color: var(--bg-deep); padding: 0 16px; }
++.guide-score [role="status"]:not(:empty) { display: block; font-size: 14px; margin-block: 5px; }
++.guide-figure {
++  display: grid;
++  grid-template-columns: auto 1fr;
++  column-gap: 14px;
++  align-items: center;
++  font-size: 14px;
++  line-height: 1.1;
++  border-bottom: 1px solid var(--border);
++  padding-bottom: 12px;
++}
++.guide-figure figcaption { grid-column: 1 / -1; color: var(--text-muted); margin-bottom: 9px; }
++.guide-figure div {
++  position: relative;
++  height: 28px;
++  background: linear-gradient(to right, var(--border) 1px, transparent 1px) 0 / var(--beat) 100%;
++  border-right: 1px solid var(--border);
++}
++.guide-figure i {
++  position: absolute;
++  height: 7px;
++  top: 38%;
++  background: var(--part);
++  border-right: 2px solid var(--bg-surface);
++}
++.guide-figure i.guide-phrase {
++  top: 5%;
++  height: 90%;
++  font: 600 12px/1 var(--font-ui);
++  font-style: normal;
++  text-align: center;
++  align-content: center;
++  color: var(--text);
++  background: linear-gradient(to top, var(--part) 24%, transparent 24%);
++}
++.guide-score > button { padding: 0; text-decoration: underline; text-underline-offset: .2em; }
++@media (max-width: 735px), (max-height: 520px) {
++  #help.guide-reader { width: 100vw; height: 100dvh; border: 0; }
++}
++@media (max-width: 735px) {
++  #help.guide-reader { grid-template-columns: minmax(0, 1fr); }
++  .guide-reader header { padding-inline: max(18px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); }
++  .guide-reader header strong { font-size: 22px; }
++  .guide-reader header [aria-controls] { display: inline-block; }
++  .guide-reader nav { border-right: 0; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
++  .guide-reader nav button { min-height: 48px; font-size: 17px; }
++  .guide-reader[data-index] article, .guide-reader:not([data-index]) nav { display: none; }
++  .guide-reader article { padding: 22px max(19px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(19px, env(safe-area-inset-left)); }
++  .guide-reader h2 span { margin-right: 10px; }
++  .guide-score pre { font-size: clamp(12px, 3.4vw, 14px); }
++}
+diff --git a/src/ui/guide/reader.js b/src/ui/guide/reader.js
+new file mode 100644
+index 0000000..c10d2e9
+--- /dev/null
++++ b/src/ui/guide/reader.js
+@@ -0,0 +1,141 @@
++import { PRESETS } from '../../presets.js';
++import source from '../../../docs/guide.md?raw';
++import { readGuide } from './book.js';
++import { drawScore } from './diagram.js';
++import './reader.css';
++
++const book = readGuide(source);
++const number = index => String(index + 1).padStart(2, '0');
++let lastChapter = 0;
++let lastOffset = 0;
++
++function element(tag, text = '') {
++  const el = document.createElement(tag);
++  el.textContent = text;
++  return el;
++}
++
++function button(text, run) {
++  const el = element('button', text);
++  el.type = 'button';
++  el.addEventListener('click', run);
++  return el;
++}
++
++// Insert the handbook as text, including code and example scores.
++function prose({ type, text }) {
++  const node = element(type === 'exercise' ? 'aside' : type);
++  if (type === 'exercise') node.append(element('strong', 'Try it'));
++  for (const [index, chunk] of text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g).entries()) {
++    if (index % 2 === 0) node.append(chunk);
++    else if (chunk.startsWith('`')) node.append(element('code', chunk.slice(1, -1)));
++    else node.append(element('strong', chunk.slice(2, -2)));
++  }
++  return node;
++}
++
++function example(text, openScore) {
++  const box = element('section');
++  box.className = 'guide-score';
++  const pre = element('pre', text);
++  const actions = element('div');
++  const status = element('span');
++  status.setAttribute('role', 'status');
++  const copy = button('copy score', async () => {
++    try {
++      await navigator.clipboard.writeText(text);
++      status.textContent = 'copied';
++    } catch {
++      if (!box.isConnected) return;
++      const range = document.createRange();
++      range.selectNodeContents(pre);
++      const selection = window.getSelection();
++      selection.removeAllRanges();
++      selection.addRange(range);
++      status.textContent = 'Use Copy on the selected text.';
++    }
++  });
++  actions.append(copy);
++  if (openScore) actions.append(button('open in editor', () => openScore(text)));
++  box.append(drawScore(text), pre, actions, status);
++  return box;
++}
++
++// Keep the chapter in memory between visits so the player can return
++// to the instructions after trying a score. No URL or storage changes.
++export function mountGuide(root, { close, openScore } = {}) {
++  root.classList.add('guide-reader');
++  root.setAttribute('aria-label', book.title);
++  const header = element('header');
++  const contents = button('contents', () => {
++    const open = root.toggleAttribute('data-index');
++    contents.setAttribute('aria-expanded', String(open));
++    if (open) links[lastChapter].focus();
++    else article.focus();
++  });
++  contents.setAttribute('aria-expanded', 'false');
++  contents.setAttribute('aria-controls', 'guide-index');
++  header.append(element('strong', 'music guide'), contents);
++  if (close) header.append(button('close', close));
++
++  const nav = element('nav');
++  nav.id = 'guide-index';
++  nav.setAttribute('aria-label', 'Guide chapters');
++  const links = book.chapters.map(({ title }, i) => {
++    const link = button(title, () => show(i));
++    link.prepend(element('span', number(i) + ' '));
++    nav.append(link);
++    return link;
++  });
++  const article = element('article');
++  article.tabIndex = 0;
++  article.setAttribute('aria-labelledby', 'guide-title');
++
++  article.addEventListener('scroll', () => {
++    if (article.isConnected && article.offsetHeight) lastOffset = article.scrollTop;
++  });
++
++  function show(index, resume = false) {
++    root.removeAttribute('data-index');
++    contents.setAttribute('aria-expanded', 'false');
++    links[lastChapter].removeAttribute('aria-current');
++    links[index].setAttribute('aria-current', 'page');
++    lastChapter = index;
++    const { title, blocks } = book.chapters[index];
++    const heading = element('h2', title);
++    heading.id = 'guide-title';
++    heading.prepend(element('span', number(index) + ' '));
++    article.replaceChildren(heading);
++    for (const block of blocks) {
++      article.append(block.type === 'score' ? example(block.text, openScore) : prose(block));
++      // The walkthrough follows the complete, playable starter.
++      const preset = PRESETS.find(p => block.text.includes('**starters → ' + p.name + '**'));
++      if (preset) {
++        const box = element('section');
++        box.className = 'guide-score';
++        box.append(drawScore(preset.doc));
++        if (openScore) box.append(button('open ' + preset.name, () => openScore(preset.doc)));
++        article.append(box);
++      }
++    }
++    const footer = element('footer');
++    for (const i of [index - 1, index + 1]) {
++      if (!book.chapters[i]) continue;
++      const label = (i < index ? '← ' : '') + book.chapters[i].title + (i > index ? ' →' : '');
++      // Replacing the footer removes the click target before the dialog’s
++      // outside-click listener runs.
++      footer.append(button(label, event => {
++        event.stopPropagation();
++        show(i);
++      }));
++    }
++    article.append(footer);
++    if (!resume) lastOffset = 0;
++    article.scrollTop = lastOffset;
++    article.focus({ preventScroll: true });
++    if (nav.offsetHeight) links[index].scrollIntoView({ block: 'nearest' });
++  }
++
++  root.replaceChildren(header, nav, article);
++  show(lastChapter, true);
++}
+diff --git a/src/ui/help.js b/src/ui/help.js
+index cf6b670..fb22ab0 100644
+--- a/src/ui/help.js
++++ b/src/ui/help.js
+@@ -2,6 +2,5 @@
+  * About Clarity: what it is, how to make a sound, where the commands are.
+  * Opened from the wordmark, the top bar's "help" and the palette ("Help").
+- * Everything else is a link away: the syntax and shortcuts live in the
+- * schema-generated cheatsheet, the rest in the README.
++ * The music guide teaches by ear. The cheatsheet lists syntax and shortcuts.
+  */
+ import { toggleCheatsheet, closeCheatsheet } from './cheatsheet.js';
+@@ -28,4 +27,6 @@ export function content() {
+     change a line and you hear it. The panel beside it shows a control for each number, and moving one rewrites the text.</p>
+ 
++    <p><button class="help-link" type="button" data-action="guide"><strong>Music guide</strong> · playable loops, songs and instruments</button></p>
++
+     <h3>make a sound</h3>
+     <p>Click the keyboard strip along the bottom, then play your computer keys. The letter rows are notes,
+@@ -49,4 +50,9 @@ export function content() {
+ }
+ 
++let openExample;
++export function setGuideExampleHandler(handler) {
++  openExample = handler;
++}
++
+ let dialog = null;
+ let release = null;
+@@ -71,13 +77,5 @@ export function toggleHelp() {
+   }
+ 
+-  // One dialog at a time: help and the cheatsheet never stack
+-  // (focus goes back to where it was first, so it returns there after)
+-  closeCheatsheet();
+-
+-  dialog = document.createElement('div');
+-  dialog.id = 'help';
+-  dialog.className = 'overlay-dialog';
+-  dialog.setAttribute('role', 'dialog');
+-  dialog.setAttribute('aria-label', 'About Clarity');
++  openDialog('About Clarity');
+   dialog.innerHTML = `
+     <div class="cheat-header">clarity<button class="cheat-close" aria-label="Close help">✕</button></div>
+@@ -85,11 +83,48 @@ export function toggleHelp() {
+ 
+   dialog.querySelector('.cheat-close').addEventListener('click', closeHelp);
++  dialog.querySelector('[data-action="guide"]').addEventListener('click', openGuide);
+   dialog.querySelector('[data-action="syntax"]').addEventListener('click', () => {
+     closeHelp();
+     toggleCheatsheet();
+   });
++}
+ 
++// Keep one focus trap for all three readers. Loading the guide only on
++// demand keeps the score examples out of the initial instrument bundle.
++function openDialog(label) {
++  closeCheatsheet();
++  closeHelp();
++  dialog = document.createElement('div');
++  dialog.id = 'help';
++  dialog.className = 'overlay-dialog';
++  dialog.setAttribute('role', 'dialog');
++  dialog.setAttribute('aria-label', label);
+   document.body.appendChild(dialog);
+   document.addEventListener('keydown', onKey);
+   release = holdFocus(dialog, () => closeHelp({ restore: false }));
+ }
++
++export async function openGuide() {
++  openDialog('Music guide');
++  const reader = dialog;
++  reader.textContent = 'Opening music guide…';
++  try {
++    const { mountGuide } = await import('./guide/reader.js');
++    if (dialog !== reader) return;
++    mountGuide(reader, {
++      close: closeHelp,
++      openScore(text) {
++        closeHelp();
++        openExample(text);
++      },
++    });
++  } catch {
++    if (dialog !== reader) return;
++    reader.textContent = 'Could not open the music guide. Try again in a moment.';
++    reader.classList.remove('guide-reader');
++    const back = document.createElement('button');
++    back.textContent = 'back to help';
++    back.onclick = () => { closeHelp(); toggleHelp(); };
++    reader.append(back);
++  }
++}
+diff --git a/test/guide.test.js b/test/guide.test.js
+new file mode 100644
+index 0000000..7d51e57
+--- /dev/null
++++ b/test/guide.test.js
+@@ -0,0 +1,86 @@
++import { describe, expect, it } from 'vitest';
++import { PRESETS } from '../src/presets.js';
++import source from '../docs/guide.md?raw';
++import { InstanceStore } from '../src/dsl/instance-store.js';
++import { Parser } from '../src/dsl/parser.js';
++import * as schemas from '../src/dsl/schemas.js';
++import { readGuide } from '../src/ui/guide/book.js';
++import { diagramFor } from '../src/ui/guide/diagram.js';
++
++schemas.initializeChordValues();
++const parse = text => new Parser(schemas, new InstanceStore()).parse(text);
++const examples = readGuide(source).chapters.flatMap(({ title, blocks }) =>
++  blocks.filter(block => block.type === 'score').map(({ text }) => ({ title, text }))
++);
++const score = name => examples.find(({ text }) => text.split('\n').includes(`loop ${name}`)).text;
++
++describe('Music guide', () => {
++  it('keeps score indentation and separates the exercise from the copyable text', () => {
++    const guide = readGuide([
++      '# Music', '', '## Start', '', '### Listen', '', 'Play once.', '',
++      '```clarity', 'loop one', '  note c4', '```', '', '> Add a rest.',
++    ].join('\r\n'));
++    expect(guide.title).toBe('Music');
++    expect(guide.chapters[0]).toEqual({
++      title: 'Start',
++      blocks: [
++        { type: 'h3', text: 'Listen' },
++        { type: 'p', text: 'Play once.' },
++        { type: 'score', text: 'loop one\n  note c4' },
++        { type: 'exercise', text: 'Add a rest.' },
++      ],
++    });
++  });
++
++  it.each(examples)('$title opens on its own with a drawable score', ({ text }) => {
++    const { errors, warnings } = parse(text);
++    expect(errors).toEqual([]);
++    expect(warnings).toEqual([]);
++    expect(diagramFor(text).beats).toBeGreaterThan(0);
++  });
++
++  it('leaves the first offbeat empty and holds D through beats three and four', () => {
++    const { beats, lanes } = diagramFor(score('window'));
++    expect(beats).toBe(4);
++    expect(lanes[0].marks).toEqual([
++      { start: 0, beats: 0.5, midi: 60 },
++      { start: 1, beats: 0.5, midi: 64 },
++      { start: 1.5, beats: 0.5, midi: 67 },
++      { start: 2, beats: 2, midi: 62 },
++    ]);
++  });
++
++  it('repeats the shorter parts under a single two-bar G', () => {
++    const { lanes: [sky, bass, tick] } = diagramFor(score('crossing'));
++    expect(sky.marks).toEqual([{ start: 0, beats: 8, midi: 67 }]);
++    expect(bass.marks.map(m => m.start)).toEqual([0, 2, 4, 6]);
++    expect(tick.marks.at(-1)).toEqual({ start: 7.5, beats: 0.25, midi: 62 });
++  });
++
++  it('shows the two-beat gap before sky returns at the end of the song', () => {
++    const { beats, song, lanes } = diagramFor(score('tide'));
++    expect(song).toBe(true);
++    expect(beats).toBe(16);
++    expect(lanes[0].marks).toEqual([
++      { start: 0, beats: 12 }, { start: 14, beats: 2 },
++    ]);
++  });
++
++  it('keeps the listening guide aligned with First Light', () => {
++    const preset = PRESETS.find(p => p.name === 'First Light · Full Song');
++    const { song, tracks } = parse(preset.doc).loop;
++    expect(song.beats).toBe(192);
++    expect(song.sections.map(row => row.start / 4 + 1)).toEqual([1, 3, 5, 13, 21, 25, 29, 33, 37, 45]);
++    expect(song.sections[8].phrases.melody).toBe('lift');
++    expect(tracks.find(t => t.name === 'horizon').events[0]).toMatchObject({ pitch: 'g4', duration: 16 });
++  });
++
++  it('lets keys.lift override the final chorus without renaming the section', () => {
++    const { song } = parse(score('light')).loop;
++    expect(song.sections.map(row => row.phrases.keys)).toEqual(['verse', 'chorus', 'lift']);
++    const { lanes } = diagramFor(score('light'));
++    expect(lanes[1].marks).toEqual([{ start: 0, beats: 20 }]);
++    expect(lanes[0].marks.map(m => m.phrase)).toEqual(['verse', 'chorus', 'lift']);
++    expect(song.sections.at(-1)).toMatchObject({ label: 'chorus', start: 16, beats: 4 });
++  });
++});

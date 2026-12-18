@@ -1,0 +1,1267 @@
+diff --git a/public/h1-LICENSE.txt b/public/h1-LICENSE.txt
+new file mode 100644
+index 0000000..0c94e80
+--- /dev/null
++++ b/public/h1-LICENSE.txt
+@@ -0,0 +1,21 @@
++MIT License
++
++Copyright (c) 2026 Jake Handy
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
+diff --git a/src/engine/h1/index.js b/src/engine/h1/index.js
+new file mode 100644
+index 0000000..8e4f48c
+--- /dev/null
++++ b/src/engine/h1/index.js
+@@ -0,0 +1,163 @@
++/**
++ * A single Clarity voice owns a single h1 voice, including its release.
++ * The compiled code is shared, the DSP state is private to that note.
++ */
++const installations = new WeakMap();
++let compiled;
++let sequence = 0;
++
++async function loadModule() {
++  const response = await fetch(new URL('./voices.wasm', import.meta.url));
++  if (!response.ok) throw new Error('Could not load the h1 instruments.');
++  return WebAssembly.compile(await response.arrayBuffer());
++}
++
++export function supportsH1(ctx) {
++  return Boolean(ctx.audioWorklet && globalThis.AudioWorkletNode && globalThis.WebAssembly);
++}
++
++async function register(ctx) {
++  await ctx.audioWorklet.addModule(new URL('./processor.js?no-inline', import.meta.url));
++}
++
++async function install(ctx, entry) {
++  if (!supportsH1(ctx)) {
++    throw new Error('These instruments need AudioWorklet and WebAssembly over HTTPS or localhost.');
++  }
++  // Compilation is shared across contexts. Registration belongs to just
++  // one context. Keep the successful half if the other one fails.
++  compiled ??= loadModule().catch(error => {
++    compiled = undefined;
++    throw error;
++  });
++  entry.processor ??= register(ctx).catch(error => {
++    entry.processor = undefined;
++    throw error;
++  });
++  const [module] = await Promise.all([compiled, entry.processor]);
++  return module;
++}
++
++/** Start loading, join a pending request, or explicitly retry a failure. */
++export function prepareH1(ctx) {
++  let entry = installations.get(ctx);
++  if (!entry) {
++    entry = {};
++    installations.set(ctx, entry);
++  }
++  if (!entry.ready || entry.failed) {
++    entry.failed = false;
++    entry.ready = install(ctx, entry).then(module => {
++      entry.module = module;
++      return module;
++    }, error => {
++      entry.failed = true;
++      throw error;
++    });
++  }
++  return entry.ready;
++}
++
++export function isH1Ready(ctx) {
++  return !!installations.get(ctx)?.module;
++}
++
++/**
++ * All times are absolute AudioContext seconds. Re-booking a release/stop
++ * replaces its previous time, including edits to a future loop boundary.
++ * The single gate record also covers taps made while the module is loading.
++ */
++export function createH1(ctx, { model, values, midi, velocity = 1, when = ctx.currentTime, onError }) {
++  const frame = time => Math.round(time * ctx.sampleRate);
++  const gate = { values, release: Infinity, silence: Infinity, stop: Infinity };
++  const seed = sequence++;
++  let node, bridge, ended = false;
++  const update = () => node?.port.postMessage(gate);
++  const source = {
++    tail: 2.5,
++    onended: null,
++    refresh(values) {
++      if (values.every((value, i) => value === gate.values[i])) return;
++      gate.values = values;
++      update();
++    },
++    release(at, maxRelease = Infinity) {
++      // Live key-up arrives at the current clock. The sequencer books
++      // future gates up front and should never replay already missed steps.
++      gate.live = at <= ctx.currentTime;
++      gate.release = frame(at);
++      gate.silence = frame(at + Math.min(source.tail, maxRelease));
++      update();
++    },
++    stop(at) {
++      gate.stop = frame(at);
++      update();
++    },
++  };
++
++  function finish(error) {
++    if (ended) return;
++    ended = true;
++    node?.port.close();
++    node?.disconnect();
++    bridge?.stop();
++    bridge?.disconnect();
++    source.onended?.();
++    if (error) onError?.(error);
++  }
++
++  function start(module) {
++    // Never resurrect a canceled step or a stopped transport after loading.
++    const now = frame(ctx.currentTime);
++    if (gate.stop <= Math.max(now + frame(0.01), frame(when)) || gate.silence <= now) return finish();
++    // Let a short first tap still strike, without replaying a backlog of notes.
++    if (gate.release <= now) {
++      if (!gate.live || now - gate.release > frame(0.25) || gate.stop <= now + frame(0.02)) return finish();
++      gate.release = now + frame(0.02);
++    }
++    node = new AudioWorkletNode(ctx, 'clarity-h1', {
++      numberOfInputs: 0,
++      numberOfOutputs: 1,
++      outputChannelCount: [2],
++      processorOptions: { module, model, midi, velocity, seed, start: frame(when), ...gate },
++    });
++    node.port.onmessage = () => finish();
++    node.onprocessorerror = () => finish(new Error('The h1 audio processor stopped.'));
++    const detune = node.parameters.get('detune');
++    if (bridge) {
++      bridge.connect(detune);
++      node.connect(source.output);
++    } else {
++      source.output = node;
++      source.detune = detune;
++    }
++  }
++
++  // The engine wires a voice synchronously, even during startup.
++  function proxy() {
++    source.output = ctx.createGain();
++    bridge = ctx.createConstantSource();
++    source.detune = bridge.offset;
++    source.detune.value = 0;
++    bridge.start();
++  }
++
++  const entry = installations.get(ctx);
++  if (entry?.module) {
++    try {
++      start(entry.module);
++    } catch (error) {
++      // Worklet construction can fail independently of module registration.
++      // Preserve other tracks and let the engine install onended before cleanup.
++      proxy();
++      queueMicrotask(() => finish(error));
++    }
++  } else {
++    proxy();
++    // A running loop can schedule dozens of notes while offline. Reuse
++    // the failed attempt until a caller explicitly requests another.
++    const ready = entry?.ready ?? prepareH1(ctx);
++    ready.then(start).catch(finish);
++  }
++  return source;
++}
+diff --git a/src/engine/h1/processor.js b/src/engine/h1/processor.js
+new file mode 100644
+index 0000000..c872fbd
+--- /dev/null
++++ b/src/engine/h1/processor.js
+@@ -0,0 +1,52 @@
++// Standalone AudioWorklet module. One instance owns exactly one note.
++// The C output consists of two planar Float32 buffers in fixed WASM memory.
++const CAPACITY = 512;
++
++class H1Voice extends AudioWorkletProcessor {
++  static get parameterDescriptors() {
++    return [{ name: 'detune', automationRate: 'k-rate' }];
++  }
++
++  constructor({ processorOptions: options }) {
++    super();
++    const { module, model, midi, velocity, seed, start } = options;
++    const dsp = new WebAssembly.Instance(module).exports;
++    const offset = dsp.boot(sampleRate, model === 'aurora', midi, velocity, seed);
++    this.render = dsp.render;
++    this.samples = new Float32Array(dsp.memory.buffer, offset, CAPACITY * 2);
++    this.start = start;
++    this.strikeEnd = 0;
++    this.gate = options;
++    this.port.onmessage = ({ data }) => { this.gate = data; };
++  }
++
++  process(inputs, outputs, parameters) {
++    const left = outputs[0][0], right = outputs[0][1];
++    const { values, silence, stop } = this.gate;
++    const end = currentFrame + left.length;
++    const limit = Math.min(end, silence, stop);
++    let pos = Math.max(this.start, currentFrame);
++    // A tap can start and finish in the same audio quantum. Give a live
++    // strike 25 ms from its first rendered sample. Score gates stay exact.
++    if (!this.strikeEnd && pos < limit) this.strikeEnd = pos + Math.round(sampleRate * 0.025);
++    const release = this.gate.live ? Math.max(this.strikeEnd, this.gate.release) : this.gate.release;
++    // Keep h1's own release curve, tapering only the end of the bounded tail.
++    const fade = silence < Infinity ? Math.min(sampleRate * 0.3, (silence - release) / 2) : 0;
++    while (pos < limit) {
++      const held = pos < release;
++      const n = Math.min(CAPACITY, (held ? Math.min(limit, release) : limit) - pos);
++      this.render(n, held, parameters.detune[0], values[0], values[1], values[2], values[3]);
++      for (let i = 0; i < n; i++, pos++) {
++        const gain = !held && silence - pos < fade ? (silence - pos) / fade : 1;
++        left[pos - currentFrame] = this.samples[i] * gain;
++        right[pos - currentFrame] = this.samples[CAPACITY + i] * gain;
++      }
++    }
++    // Downstream delay/reverb can still be ringing after the dry note ends.
++    if (end < stop) return true;
++    this.port.postMessage('ended');
++    return false;
++  }
++}
++
++registerProcessor('clarity-h1', H1Voice);
+diff --git a/src/engine/h1/voices.wasm b/src/engine/h1/voices.wasm
+new file mode 100644
+index 0000000000000000000000000000000000000000..d5bda2be2e735505efae06ccd1c38eed2a22238b
+GIT binary patch
+literal 10031
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/test/h1-load.test.js b/test/h1-load.test.js
+new file mode 100644
+index 0000000..e0526c7
+--- /dev/null
++++ b/test/h1-load.test.js
+@@ -0,0 +1,67 @@
++import { readFileSync } from 'node:fs';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { fakeContext } from './helpers/fake-audio.js';
++
++const bytes = readFileSync(new URL('../src/engine/h1/voices.wasm', import.meta.url));
++
++function context() {
++  const ctx = fakeContext();
++  ctx.audioWorklet = { addModule: vi.fn().mockResolvedValue(undefined) };
++  return ctx;
++}
++
++describe('h1 loading after an interruption', () => {
++  let h1, fetchAsset;
++
++  beforeEach(async () => {
++    vi.resetModules();
++    h1 = await import('../src/engine/h1/index.js');
++    fetchAsset = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => bytes });
++    vi.stubGlobal('fetch', fetchAsset);
++    vi.stubGlobal('AudioWorkletNode', class {});
++  });
++
++  afterEach(() => vi.unstubAllGlobals());
++
++  it('waits for an explicit retry, even when more notes arrive', async () => {
++    const ctx = context();
++    fetchAsset.mockResolvedValueOnce({ ok: false });
++    await expect(h1.prepareH1(ctx)).rejects.toThrow(/load/);
++
++    const onError = vi.fn();
++    await Promise.all([60, 64, 67].map(midi => new Promise(resolve => {
++      const note = h1.createH1(ctx, { model: 'kalimba', values: [62, 25, 57, 7], midi, onError });
++      note.onended = resolve;
++    })));
++    expect(onError).toHaveBeenCalledTimes(3);
++    expect(fetchAsset).toHaveBeenCalledOnce();
++    expect(h1.isH1Ready(ctx)).toBe(false);
++
++    const retry = h1.prepareH1(ctx);
++    expect(h1.prepareH1(ctx)).toBe(retry);
++    await retry;
++    expect(h1.isH1Ready(ctx)).toBe(true);
++    expect(fetchAsset).toHaveBeenCalledTimes(2);
++    expect(ctx.audioWorklet.addModule).toHaveBeenCalledOnce();
++  });
++
++  it('retries worklet registration without downloading the same binary twice', async () => {
++    const ctx = context();
++    ctx.audioWorklet.addModule.mockRejectedValueOnce(new Error('worklet unavailable'));
++    await expect(h1.prepareH1(ctx)).rejects.toThrow('worklet unavailable');
++    await h1.prepareH1(ctx);
++    expect(ctx.audioWorklet.addModule).toHaveBeenCalledTimes(2);
++    expect(fetchAsset).toHaveBeenCalledOnce();
++  });
++
++  it('discards a corrupt binary and shares its replacement across contexts', async () => {
++    fetchAsset.mockResolvedValueOnce({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) });
++    const a = context();
++    const b = context();
++    await expect(h1.prepareH1(a)).rejects.toThrow();
++    const [first, second] = await Promise.all([h1.prepareH1(a), h1.prepareH1(b)]);
++    expect(first).toBe(second);
++    expect(fetchAsset).toHaveBeenCalledTimes(2);
++    for (const ctx of [a, b]) expect(ctx.audioWorklet.addModule).toHaveBeenCalledOnce();
++  });
++});
+diff --git a/test/h1-render.test.js b/test/h1-render.test.js
+new file mode 100644
+index 0000000..55d1882
+--- /dev/null
++++ b/test/h1-render.test.js
+@@ -0,0 +1,180 @@
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import { readFileSync } from 'node:fs';
++import { runInNewContext } from 'node:vm';
++import { createH1, isH1Ready, prepareH1 } from '../src/engine/h1/index.js';
++import { fakeContext, fakeParam } from './helpers/fake-audio.js';
++
++const bytes = readFileSync(new URL('../src/engine/h1/voices.wasm', import.meta.url));
++const module = new WebAssembly.Module(bytes);
++const script = readFileSync(new URL('../src/engine/h1/processor.js', import.meta.url), 'utf8');
++const kalimba = [62, 25, 57, 7];
++const aurora = [56, 37, 30, 43];
++
++// Run the shipped worklet and real DSP against an explicit sample clock.
++function voice(model, sampleRate, options = {}) {
++  let Processor;
++  const postMessage = vi.fn();
++  const clock = {
++    sampleRate, currentFrame: 0,
++    AudioWorkletProcessor: class { port = { postMessage }; },
++    registerProcessor: (_, klass) => { Processor = klass; },
++  };
++  runInNewContext(script, clock);
++  const gate = {
++    values: model === 'kalimba' ? kalimba : aurora,
++    release: Infinity, silence: Infinity, stop: Infinity, ...options,
++  };
++  const node = new Processor({ processorOptions: {
++    module, model, seed: 0, start: 0, midi: 60, velocity: 1, ...gate,
++  } });
++  return {
++    postMessage,
++    update(change) { node.port.onmessage({ data: Object.assign(gate, change) }); },
++    render(n, cents = 0) {
++      const left = new Float32Array(n), right = new Float32Array(n);
++      this.running = node.process([], [[left, right]], { detune: [cents] });
++      clock.currentFrame += n;
++      return left;
++    },
++  };
++}
++
++function peak(buffer) {
++  return buffer.reduce((highest, sample) => Math.max(highest, Math.abs(sample)), 0);
++}
++
++describe('h1 dry voices', () => {
++  // Reference samples from h1 144e131's left USB stem, MIDI C4 at 127.
++  // Skip the 32-frame limiter lookahead and remaining 14 startup frames.
++  // h1 scales its signed 16-bit stem by 29491. Clarity mixes float output.
++  it.each([
++    ['kalimba', 44100, [4446, -5427, -6123, -334, 4017, 3028, 1888, -4296, -1524, 2133]],
++    ['kalimba', 48000, [4933, -6803, -1733, 3047, -1184, 5547, 5507, 4935, 2095, -377]],
++    ['aurora', 44100, [-62, -41, 760, -891, -3665, -6924, -4601, -3197, 1148, 1519]],
++    ['aurora', 48000, [-53, -78, 382, 326, -1272, -9982, -3237, 2, 3986, -5810]],
++  ])('matches the original %s renderer at %i Hz', (model, hz, expected) => {
++    const audio = voice(model, hz).render(32768);
++    [67, 119, 479, 753, 1923, 4449, 8834, 15640, 30123, 32767].forEach((frame, i) => {
++      expect(Math.abs(Math.round(audio[frame] * 29491) - expected[i])).toBeLessThanOrEqual(1);
++    });
++  });
++
++  it.each(['kalimba', 'aurora'])('changes %s while held, preserving the other copy', model => {
++    const a = voice(model, 48000);
++    const b = voice(model, 48000);
++    expect(a.render(512)).toEqual(b.render(512));
++    a.update({ values: [0, ...(model === 'kalimba' ? kalimba : aurora).slice(1)] });
++    const swept = a.render(8192);
++    const original = b.render(8192);
++    expect(peak(swept.map((v, i) => v - original[i]))).toBeGreaterThan(0.01);
++    a.update({ stop: 8801 });
++    expect(peak(a.render(128).subarray(97))).toBe(0);
++    expect(a.running).toBe(false);
++    expect(a.postMessage).toHaveBeenCalledWith('ended');
++    expect(peak(b.render(128))).toBeGreaterThan(0.01);
++  });
++
++  it.each(['kalimba', 'aurora'])('sounds a same-frame tap on %s without extending a timed score gate', model => {
++    const live = voice(model, 48000, { release: 0, live: true });
++    expect(peak(live.render(2048))).toBeGreaterThan(0.001);
++    const booked = voice(model, 48000, { release: 0 });
++    expect(peak(booked.render(2048))).toBe(0);
++  });
++
++  it('starts on the requested frame, replacing a scheduled gate and ending after the tail', () => {
++    const a = voice('kalimba', 48000, { start: 39, release: 64, silence: 96, stop: 128 });
++    a.update({ release: 700, silence: 1010, stop: 1070 });
++    const block = a.render(1024);
++    expect(peak(block.subarray(0, 39))).toBe(0);
++    expect(peak(block.subarray(700, 900))).toBeGreaterThan(0.01);
++    expect(peak(block.subarray(1010))).toBe(0);
++    expect(a.running).toBe(true);
++    expect(peak(a.render(128))).toBe(0);
++    expect(a.running).toBe(false);
++  });
++
++  it('sustains the 16-bar Horizon note at 100 BPM without losing the pad', () => {
++    const a = voice('aurora', 48000, { midi: 67 });
++    for (let i = 0; i < 1800; i++) a.render(1024);
++    expect(peak(a.render(128))).toBeGreaterThan(0.01);
++  });
++});
++
++describe('loading and scheduling', () => {
++  afterEach(() => vi.unstubAllGlobals());
++
++  it('shares one installation, preserves a first tap and drops canceled notes', async () => {
++    const ctx = fakeContext();
++    const addModule = vi.fn();
++    ctx.audioWorklet = { addModule };
++    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => bytes })));
++    const nodes = [];
++    vi.stubGlobal('AudioWorkletNode', class {
++      constructor(_, name, options) {
++        this.initial = options.processorOptions;
++        this.parameters = new Map([['detune', fakeParam()]]);
++        this.port = { postMessage: vi.fn(), close: vi.fn() };
++        this.connect = this.disconnect = vi.fn();
++        nodes.push(this);
++      }
++    });
++
++    const values = { model: 'kalimba', values: kalimba, midi: 60 };
++    const first = createH1(ctx, values);
++    const expired = createH1(ctx, values);
++    expired.release(0.07);
++    expired.stop(2.57);
++    ctx.currentTime = 0.01;
++    first.release(ctx.currentTime);
++    first.stop(2.51);
++    const canceled = createH1(ctx, { ...values, when: 1 });
++    canceled.stop(1);
++    expect(isH1Ready(ctx)).toBe(false);
++    ctx.currentTime = 0.13;
++    await prepareH1(ctx);
++    expect(isH1Ready(ctx)).toBe(true);
++    expect(addModule).toHaveBeenCalledTimes(1);
++    expect(nodes).toHaveLength(1);
++    expect(nodes[0].initial.live).toBe(true);
++    expect(nodes[0].initial.release).toBeGreaterThan(ctx.currentTime * ctx.sampleRate);
++
++    const next = createH1(ctx, values);
++    expect(next.output).toBe(nodes[1]);
++    next.release(1);
++    next.stop(3.55);
++    next.release(0.5, 0.2);
++    next.stop(0.75);
++    expect(next.output.port.postMessage).toHaveBeenLastCalledWith({
++      live: false, release: 24000, silence: 33600, stop: 36000, values: kalimba,
++    });
++    next.onended = vi.fn();
++    next.output.port.onmessage({ data: 'ended' });
++    expect(next.onended).toHaveBeenCalledOnce();
++    expect(next.output.port.close).toHaveBeenCalledOnce();
++  });
++
++  it('isolates node construction failures from the rest of the engine', async () => {
++    const ctx = fakeContext();
++    ctx.audioWorklet = { addModule: vi.fn() };
++    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => bytes })));
++    vi.stubGlobal('AudioWorkletNode', class {
++      constructor() { throw new Error('Could not construct node'); }
++    });
++    await prepareH1(ctx);
++    const onError = vi.fn();
++    const source = createH1(ctx, { model: 'aurora', values: aurora, midi: 67, onError });
++    source.output.connect(ctx.destination);
++    source.onended = vi.fn();
++    await Promise.resolve();
++    expect(onError).toHaveBeenCalledOnce();
++    expect(source.onended).toHaveBeenCalledOnce();
++  });
++
++  it('reports missing AudioWorklet without fetching assets', async () => {
++    const ctx = fakeContext();
++    const fetch = vi.fn();
++    vi.stubGlobal('fetch', fetch);
++    await expect(prepareH1(ctx)).rejects.toThrow(/AudioWorklet/);
++    expect(fetch).not.toHaveBeenCalled();
++  });
++});
+diff --git a/vendor/h1/README.md b/vendor/h1/README.md
+new file mode 100644
+index 0000000..decc507
+--- /dev/null
++++ b/vendor/h1/README.md
+@@ -0,0 +1,21 @@
++# h1 voices for Clarity
++
++Kalimba and Aurora use Jake Handy’s [h1 at 144e131](https://github.com/jakehandy/h1/tree/144e131c909aeb47dbd3bfa72fbbc2de2a3383e9/core).
++Its [MIT notice](../../public/h1-LICENSE.txt) ships in every Clarity build.
++
++- `dsp.h` and `mathx.h` are the original headers.
++- `inst_koi.h` and `inst_tide.h` are the sound sections of `inst_koi.c` and `inst_tide.c`. The host supplies their includes. The graphics and instrument registry are omitted.
++- `voice.c` adapts the voice, envelope, keyboard pan, velocity, gain and knob smoothing from `synth.c` for one note per WebAssembly instance. Kalimba uses KOI algorithm 2 and Aurora uses TIDE algorithm 3. The host accepts only those two sounds.
++
++Each note owns one 64 KiB memory. Repeated pitches have independent gates, random variation and filter histories. Clarity provides note timing, pitch bend and the master chain. The worklet outputs stereo floats before h1’s shared effects and limiter. It tapers the end of the natural release to bound its duration at 2.5 seconds. Explicit instrument envelopes are handled in Clarity.
++
++## Rebuild
++
++The browser loads the checked-in `src/engine/h1/voices.wasm` only for a score that uses these sounds. Rebuilding is optional and uses a wasm32-capable Clang and wasm-ld. The script can also find the linker bundled with Rust. Run from the Clarity root.
++
++```sh
++sh vendor/h1/build.sh
++npm test -- test/h1-render.test.js
++```
++
++The tests exercise the shipped worklet offline. For reference measurements, h1 ran at the stated sample rate with default envelope settings and Clarity’s four controls set via MIDI CC 20–23. We rendered 9,010 startup frames, played middle C at velocity 127 and took the left channel from the first stereo stem. The test aligns the first complete block after h1’s lookahead and allows one signed 16-bit unit of rounding.
+diff --git a/vendor/h1/build.sh b/vendor/h1/build.sh
+new file mode 100644
+index 0000000..ba8b8c1
+--- /dev/null
++++ b/vendor/h1/build.sh
+@@ -0,0 +1,18 @@
++#!/bin/sh
++# Rebuild the checked-in DSP without an Emscripten runtime or a network fetch.
++set -eu
++cd "$(dirname "$0")"
++
++linker=${WASM_LD:-wasm-ld}
++if ! command -v "$linker" >/dev/null; then
++    host=$(rustc -vV | sed -n 's/^host: //p')
++    linker="$(rustc --print sysroot)/lib/rustlib/$host/bin/gcc-ld/wasm-ld"
++fi
++
++object=$(mktemp)
++trap 'rm -f "$object"' EXIT
++"${CLANG:-clang}" --target=wasm32 -std=c99 -O3 -ffreestanding -nostdlib -ffp-contract=off -c voice.c -o "$object"
++"$linker" --no-entry --strip-all --export-memory --export=boot --export=render \
++  --initial-memory=65536 --max-memory=65536 -z stack-size=8192 \
++  "$object" -o ../../src/engine/h1/voices.wasm
++chmod 644 ../../src/engine/h1/voices.wasm
+diff --git a/vendor/h1/dsp.h b/vendor/h1/dsp.h
+new file mode 100644
+index 0000000..412d6fd
+--- /dev/null
++++ b/vendor/h1/dsp.h
+@@ -0,0 +1,78 @@
++/* h1 - DSP bricks the instruments share. Header-only, single precision. */
++#pragma once
++#include "mathx.h"
++
++#define SIN_N 2048
++extern f32 sin_tab[SIN_N + 1];
++void dsp_init(void);
++
++/* sin(2*pi*t) from the table, t in turns, any value */
++static inline f32 tsin(f32 t)
++{
++    f32 x;
++    int32_t i;
++    t -= (f32)ifloor(t);
++    x = t * (f32)SIN_N;
++    i = (int32_t)x;
++    x -= (f32)i;
++    i &= SIN_N - 1;                              /* (a t just under a whole number rounds up to SIN_N; and whatever
++                                                  * a number that is not one turns into, it stays in the table) */
++    return sin_tab[i] + (sin_tab[i + 1] - sin_tab[i]) * x;
++}
++
++/* MIDI note to Hz (fractional notes fine) */
++static inline f32 mtof(f32 n) { return 440.0f * exp2fx((n - 69.0f) * (1.0f / 12.0f)); }
++
++/* the polynomial band-limited step: subtract at a saw's wrap, add/subtract at a pulse's edges */
++static inline f32 blep(f32 t, f32 dt)
++{
++    if (t < dt) {
++        t /= dt;
++        return t + t - t * t - 1.0f;
++    }
++    if (t > 1.0f - dt) {
++        t = (t - 1.0f) / dt;
++        return t * t + t + t + 1.0f;
++    }
++    return 0.0f;
++}
++static inline f32 saw_bl(f32 ph, f32 dt) { return 2.0f * ph - 1.0f - blep(ph, dt); }
++static inline f32 pulse_bl(f32 ph, f32 dt, f32 duty)
++{
++    f32 p2 = ph + 1.0f - duty;
++    if (p2 >= 1.0f) p2 -= 1.0f;
++    return (ph < duty ? 1.0f : -1.0f) + blep(ph, dt) - blep(p2, dt) - (2.0f * duty - 1.0f);
++}
++
++/* a state-variable filter (trapezoidal): stable at any cutoff, clean under modulation */
++typedef struct Svf { f32 g, k, a1, a2, a3; } Svf;
++static inline void svf_set(Svf *f, f32 fc, f32 q, f32 isr)
++{
++    f32 x = fc * isr;
++    if (x > 0.42f) x = 0.42f;
++    if (x < 0.0002f) x = 0.0002f;
++    f->g = tanfx(H1_PI * x);
++    f->k = 1.0f / q;
++    f->a1 = 1.0f / (1.0f + f->g * (f->g + f->k));
++    f->a2 = f->g * f->a1;
++    f->a3 = f->g * f->a2;
++}
++/* one sample; s = two state floats. lp is returned, *bp and *hp optional by the macro below */
++#define SVF_TICK(f, s, x, lp, bp) do { \
++        f32 v3_ = (x) - (s)[1]; \
++        f32 v1_ = (f).a1 * (s)[0] + (f).a2 * v3_; \
++        f32 v2_ = (s)[1] + (f).a2 * (s)[0] + (f).a3 * v3_; \
++        (s)[0] = 2.0f * v1_ - (s)[0]; \
++        (s)[1] = 2.0f * v2_ - (s)[1]; \
++        (lp) = v2_; (bp) = v1_; \
++    } while (0)
++
++/* white noise from a 32-bit state */
++static inline f32 noise_s(uint32_t *s) { return (f32)(int32_t)rng_next(s) * (1.0f / 2147483648.0f); }
++
++/* a one-pole coefficient for a time constant in seconds, used once per control block */
++static inline f32 onepole_k(f32 seconds, f32 rate)
++{
++    if (seconds <= 0.0f) return 1.0f;
++    return 1.0f - exp2fx(-1.442695f / (seconds * rate));
++}
+diff --git a/vendor/h1/inst_koi.h b/vendor/h1/inst_koi.h
+new file mode 100644
+index 0000000..43b9197
+--- /dev/null
++++ b/vendor/h1/inst_koi.h
+@@ -0,0 +1,150 @@
++/* h1 - KOI: struck metal and wood over still water. A handpan, a tongue drum, a kalimba, a marimba,
++ * drops, a gamelan bar, a singing bowl, rain. Every one is a handful of partials that ring and die.
++ * The picture is a pond from above: stones, lily pads, a lotus, and koi under them. Every note you
++ * strike lands in the water at its own place, and the fish come to it as if it were food.
++ *
++ *   K1 MALLET  soft felt to hard wood                    the lotus opens, the splash throws more drops
++ *   K2 RIPPLE  two bars a hair apart: beating            the water moves, rings spread from every pad
++ *   K3 LINGER  how long it rings                         the rings last, the fish trail a longer wake
++ *   K4 SINK    lowered into the water: it bends, dulls   the fish go deep, bubbles come up
++ */
++
++/* ---- sound ------------------------------------------------------------------------------ */
++typedef struct KAlgo {
++    f32 r[4];                    /* where the partials sit */
++    f32 a[4];                    /* how loud */
++    f32 d[4];                    /* seconds each takes to die, at middle C with LINGER half way */
++    f32 strike;                  /* the knock of the mallet itself */
++    f32 beat;                    /* Hz of beating it has even with RIPPLE at nothing */
++} KAlgo;
++static const KAlgo KA[NALGO] = {
++    /* PAN     */ {{1.0f, 2.0f, 3.0f, 5.04f}, {1.0f, 0.5f, 0.32f, 0.07f}, {1.5f, 1.0f, 0.7f, 0.12f}, 0.5f, 0.0f},
++    /* TONGUE  */ {{1.0f, 2.0f, 3.01f, 6.3f}, {1.0f, 0.22f, 0.1f, 0.05f}, {3.2f, 1.8f, 0.9f, 0.25f}, 0.25f, 0.4f},
++    /* KALIMBA */ {{1.0f, 2.0f, 5.8f, 12.3f}, {1.0f, 0.12f, 0.3f, 0.1f}, {1.1f, 0.5f, 0.09f, 0.03f}, 0.6f, 0.0f},
++    /* MARIMBA */ {{1.0f, 3.98f, 9.9f, 2.0f}, {1.0f, 0.32f, 0.1f, 0.04f}, {0.55f, 0.13f, 0.045f, 0.3f}, 0.7f, 0.0f},
++    /* DROPS   */ {{1.0f, 2.0f, 3.2f, 4.7f}, {1.0f, 0.15f, 0.06f, 0.0f}, {0.3f, 0.12f, 0.06f, 0.05f}, 0.08f, 0.0f},
++    /* GAMELAN */ {{1.0f, 2.76f, 5.4f, 8.93f}, {1.0f, 0.5f, 0.28f, 0.14f}, {2.4f, 1.5f, 0.7f, 0.3f}, 0.6f, 2.2f},
++    /* BOWL    */ {{1.0f, 2.71f, 5.15f, 8.4f}, {1.0f, 0.55f, 0.26f, 0.1f}, {7.0f, 5.0f, 2.6f, 1.2f}, 0.15f, 0.7f},
++    /* RAIN    */ {{1.0f, 3.0f, 6.2f, 10.1f}, {1.0f, 0.3f, 0.14f, 0.05f}, {0.35f, 0.16f, 0.07f, 0.03f}, 0.4f, 0.0f},
++};
++
++static struct {
++    int algo;
++    f32 mallet, ripple, linger, sink, lmul;
++} K;
++static f32 sink_l[2], sink_r[2];
++
++static void koi_block(const Blk *b)
++{
++    K.algo = b->algo;
++    K.mallet = b->k[0];
++    K.ripple = b->k[1];
++    K.linger = b->k[2];
++    K.sink = b->k[3];
++    K.lmul = exp2fx((K.linger - 0.5f) * 4.0f);
++}
++
++static void koi_note(Voice *v, const Blk *b)
++{
++    int i;
++    (void)b;
++    if (!v->u[0]) v->u[0] = 0x0C01F157u + v->idx * 7919u;
++    if (v->env < 0.001f)
++        for (i = 0; i < 6; i++)
++            v->ph[i] = 0.0f;
++    for (i = 0; i < 4; i++)
++        v->s[i] = 1.0f;                          /* every partial struck at once */
++    v->s[4] = 1.0f;                              /* the knock */
++    v->s[5] = 1.0f;                              /* DROPS: how far below the note it still is */
++    v->s[6] = 0.1f + 0.3f * rng_f(&v->u[0]);     /* RAIN: until the next drop */
++    v->s[7] = 0.0f;
++    v->s[8] = 1.0f;
++    v->s[9] = 0.0f;                              /* the soft mallet's way in */
++}
++
++static void koi_render(Voice *v, const Blk *b, f32 *out, int n)
++{
++    const KAlgo *a = &KA[K.algo];
++    f32 dt = (f32)n * b->isr, pitch = v->pitch + b->bend, m = K.mallet, ks, f, d0, d[4], g[4], d4, rd, inv, hit, hk, nlp = v->s[10], nk, att = v->s[9], da, atk, amp;
++    f32 p0 = v->ph[0], p1 = v->ph[1], p2 = v->ph[2], p3 = v->ph[3], p4 = v->ph[4], strike;
++    int algo = K.algo, i, k;
++    f32 trim = algo == 4 ? 0.8f : (algo == 7 || algo == 3 ? 0.68f : 0.55f);
++
++    if (algo == 7) {                             /* RAIN: while you hold it, it keeps landing, here and octaves up */
++        if (v->gate) {
++            v->s[6] -= dt;
++            if (v->s[6] <= 0.0f) {
++                static const f32 UP[6] = {0.0f, 12.0f, 12.0f, 24.0f, 19.0f, 0.0f};
++                v->s[7] = UP[(rng_next(&v->u[0]) >> 8) % 6u];
++                v->s[8] = 0.3f + 0.7f * rng_f(&v->u[0]);
++                for (k = 0; k < 4; k++) v->s[k] = 1.0f;
++                v->s[4] = 1.0f;
++                v->s[6] = 0.05f + rng_f(&v->u[0]) * (0.55f - 0.42f * K.ripple);
++            }
++        }
++    } else {
++        v->s[7] = 0.0f;
++        v->s[8] = 1.0f;
++    }
++    amp = v->s[8];
++    hit = v->s[4];
++    pitch += v->s[7];
++    pitch -= K.sink * K.sink * 5.0f * (1.0f - exp2fx(-v->age * 4.0f));          /* SINK: the note bends as it goes under */
++    if (algo == 4) {                             /* DROPS: it comes up to the note from below, fast */
++        pitch -= 15.0f * v->s[5];
++        v->s[5] *= exp2fx(-dt * 1.4427f / 0.028f);
++    }
++    ks = clampf(exp2fx((60.0f - pitch) * (1.0f / 30.0f)), 0.35f, 2.2f);       /* low bars ring longer */
++    f = mtof(pitch);
++    d0 = minf(f * b->isr, 0.45f);
++    g[0] = a->a[0];
++    g[1] = a->a[1] * (0.35f + 1.3f * m);
++    g[2] = a->a[2] * (0.12f + 1.8f * m);
++    g[3] = a->a[3] * (0.05f + 2.2f * m);
++    for (k = 0; k < 4; k++) {
++        d[k] = d0 * a->r[k];
++        if (d[k] > 0.42f) { d[k] = 0.0f; g[k] = 0.0f; }                          /* too high to be a pitch any more */
++        g[k] *= v->s[k];
++    }
++    /* RIPPLE: a second bar a few cycles a second away from the first */
++    d4 = d0 + (a->beat + K.ripple * (0.5f + 6.0f * K.ripple)) * b->isr;
++    rd = minf(0.85f, a->beat > 0.0f ? 0.3f + K.ripple : K.ripple * 1.5f);
++    inv = 1.0f / (1.0f + rd * 0.6f);
++    strike = a->strike * (0.12f + 1.5f * m * m);
++    nk = 0.06f + 0.7f * m;
++    hk = 1.0f - b->isr / (0.003f + 0.012f * (1.0f - m));
++    atk = 0.007f * (1.0f - m) * (1.0f - m) + (algo == 4 ? 0.004f : 0.0f) + (algo == 6 ? 0.012f : 0.0f);
++    da = atk > 0.0f ? b->isr / atk : 1.0f;
++
++    for (i = 0; i < n; i++) {
++        f32 x;
++        nlp += (noise_s(&v->u[0]) - nlp) * nk;
++        x = g[0] * (tsin(p0) + rd * tsin(p4)) * inv + g[1] * tsin(p1) + g[2] * tsin(p2) + g[3] * tsin(p3) + nlp * hit * strike;
++        out[i] = x * trim * att * amp;
++        p0 += d0; if (p0 >= 1.0f) p0 -= 1.0f;
++        p1 += d[1]; if (p1 >= 1.0f) p1 -= 1.0f;
++        p2 += d[2]; if (p2 >= 1.0f) p2 -= 1.0f;
++        p3 += d[3]; if (p3 >= 1.0f) p3 -= 1.0f;
++        p4 += d4; if (p4 >= 1.0f) p4 -= 1.0f;
++        hit *= hk;
++        att += da; if (att > 1.0f) att = 1.0f;
++    }
++    v->ph[0] = p0; v->ph[1] = p1; v->ph[2] = p2; v->ph[3] = p3; v->ph[4] = p4;
++    for (k = 0; k < 4; k++)
++        v->s[k] *= exp2fx(-dt * 1.4427f / (a->d[k] * K.lmul * ks));
++    v->s[4] = hit;
++    v->s[9] = att;
++    v->s[10] = nlp;
++}
++
++static void koi_post(const Blk *b, f32 *l, f32 *r, int n)
++{
++    f32 cut = 16000.0f * exp2fx(-K.sink * 4.6f), k = onepole_k(1.0f / (H1_TAU * cut), b->sr);
++    int i;
++    for (i = 0; i < n; i++) {                    /* SINK: heard through the water */
++        sink_l[0] += (l[i] - sink_l[0]) * k; sink_l[1] += (sink_l[0] - sink_l[1]) * k;
++        sink_r[0] += (r[i] - sink_r[0]) * k; sink_r[1] += (sink_r[0] - sink_r[1]) * k;
++        l[i] = sink_l[1];
++        r[i] = sink_r[1];
++    }
++}
+diff --git a/vendor/h1/inst_tide.h b/vendor/h1/inst_tide.h
+new file mode 100644
+index 0000000..25bd171
+--- /dev/null
++++ b/vendor/h1/inst_tide.h
+@@ -0,0 +1,96 @@
++/* h1 - TIDE: the pad. Detuned saws through a slow filter, and a night sea under whatever the
++ * algorithm hangs in the sky. The keyboard lies across the water: every note lifts a swell at its
++ * own place and lights a star above it.
++ *
++ *   K1 GLOW    filter cutoff                           the moon climbs and fills
++ *   K2 HALO    resonance                               rings around it
++ *   K3 DRIFT   detune and wander                       the sea gets choppy
++ *   K4 SURGE   slow swells of filter and level         the whole sea heaves
++ */
++
++/* ---- sound ------------------------------------------------------------------------------ */
++static struct {
++    int algo;
++    f32 cut, q, det, drift, surge;
++} D;
++
++static void tide_block(const Blk *b)
++{
++    D.algo = b->algo;
++    D.cut = 70.0f * exp2fx(b->k[0] * 7.3f);
++    D.q = 0.65f + b->k[1] * b->k[1] * 9.0f;
++    D.det = 0.03f + 0.42f * b->k[2] * b->k[2];           /* semitones */
++    D.drift = b->k[2];
++    D.surge = b->k[3];
++}
++
++static void tide_note(Voice *v, const Blk *b)
++{
++    (void)b;
++    if (!v->u[0]) v->u[0] = 0x51ED270Bu + v->idx * 3571u;
++    if (v->env < 0.001f) {
++        v->s[0] = v->s[1] = 0.0f;
++        v->ph[4] = v->r1;
++        v->ph[5] = v->r2;
++    }
++}
++
++static void tide_render(Voice *v, const Blk *b, f32 *out, int n)
++{
++    Svf f;
++    f32 pitch = v->pitch + b->bend, det = D.det, cut, oct = 0.0f, l1, l2, amp, bpmix = 0.0f, nz = 0.0f, sub = 0.0f, hi = 0.0f, duty = 0.5f;
++    f32 da, db, dc, dd, pa = v->ph[0], pb = v->ph[1], pc = v->ph[2], pd = v->ph[3], q = D.q, shim = 0.0f;
++    int i, algo = D.algo;
++
++    /* each voice wanders a little by itself, and breathes on its own slow clock */
++    v->s[3] += (rng_s(&v->u[0]) - v->s[3]) * 0.004f;
++    v->s[2] += (v->s[3] - v->s[2]) * 0.01f;
++    pitch += v->s[2] * D.drift * 2.2f;
++    v->ph[4] = fractf(v->ph[4] + (0.07f + 0.5f * D.surge * D.surge) * (0.8f + 0.4f * v->r2) * (f32)n * b->isr);
++    v->ph[5] = fractf(v->ph[5] + 0.31f * (f32)n * b->isr);
++    l1 = tsin(v->ph[4]);
++    l2 = tsin(v->ph[5]);
++    oct = D.surge * 1.8f * l1 - 1.3f * exp2fx(-v->age * 1.6f);       /* the filter blooms open after the note starts */
++    amp = 1.0f - 0.4f * D.surge * (0.5f - 0.5f * tsin(v->ph[4] + 0.2f));
++
++    switch (algo) {
++    default: sub = 0.5f; break;                                       /* MOON */
++    case 1: hi = 0.3f; oct += 1.0f; break;                            /* SUN */
++    case 2: bpmix = 0.6f; duty = 0.5f + 0.38f * l2; break;            /* ECLIPSE */
++    case 3: shim = sat(v->age * 0.6f) * (0.5f + 0.5f * l2); oct += 0.5f * l2; break;   /* AURORA */
++    case 4: nz = 0.3f; det *= 2.5f; q += 1.5f; v->s[5] += (rng_s(&v->u[0]) - v->s[5]) * 0.02f; oct += v->s[5] * 2.0f; break;   /* STORM */
++    case 5: nz = 0.9f; bpmix = 0.7f; sub = 0.45f; oct += (pitch - 60.0f) * (1.0f / 14.0f); break;   /* FOG */
++    case 6: pitch += 12.0f * exp2fx(-v->age * 8.0f); oct += 1.3f * exp2fx(-v->age * 1.6f) + 3.2f * exp2fx(-v->age * 2.6f); break;   /* COMET */
++    case 7: pitch -= 12.0f; sub = 0.9f; oct -= 0.8f; break;           /* ABYSS */
++    }
++    if (algo == 5) amp *= 2.2f;
++    cut = D.cut * exp2fx(oct + (pitch - 60.0f) * (1.0f / 30.0f));
++    v->s[4] += (cut - v->s[4]) * 0.25f;
++    svf_set(&f, v->s[4], q, b->isr);
++
++    da = minf(mtof(pitch) * b->isr, 0.45f);
++    db = minf(da * exp2fx(det * (1.0f / 12.0f)), 0.45f);
++    dc = da * exp2fx(-det * 0.8f * (1.0f / 12.0f));
++    dd = sub > 0.0f ? da * 0.5f : (shim > 0.0f ? minf(da * 3.0f, 0.45f) : minf(da * 2.0f, 0.45f));
++
++    for (i = 0; i < n; i++) {
++        f32 x, lo, bp;
++        switch (algo) {
++        case 2: x = 0.5f * (pulse_bl(pa, da, duty) + pulse_bl(pb, db, 1.0f - duty * 0.9f)); break;
++        case 5: x = 0.12f * saw_bl(pa, da); break;
++        default: x = 0.36f * (saw_bl(pa, da) + saw_bl(pb, db) + saw_bl(pc, dc)); break;
++        }
++        if (sub > 0.0f) x += sub * tsin(pd);
++        else if (hi > 0.0f) x += hi * saw_bl(pd, dd);
++        if (nz > 0.0f) x += nz * noise_s(&v->u[0]);
++        SVF_TICK(f, &v->s[0], x, lo, bp);
++        x = lo + (bp - lo) * bpmix;
++        if (shim > 0.0f) x += 0.16f * shim * (tsin(pd) + 0.6f * tsin(pd * 2.0f));
++        out[i] = x * amp;
++        pa += da; if (pa >= 1.0f) pa -= 1.0f;
++        pb += db; if (pb >= 1.0f) pb -= 1.0f;
++        pc += dc; if (pc >= 1.0f) pc -= 1.0f;
++        pd += dd; if (pd >= 1.0f) pd -= 1.0f;
++    }
++    v->ph[0] = pa; v->ph[1] = pb; v->ph[2] = pc; v->ph[3] = pd;
++}
+diff --git a/vendor/h1/mathx.h b/vendor/h1/mathx.h
+new file mode 100644
+index 0000000..a63b3ca
+--- /dev/null
++++ b/vendor/h1/mathx.h
+@@ -0,0 +1,138 @@
++/* h1 - small math kit. Single precision only: the FM-1's FPU has no doubles and
++ * the firmware links no libm, so everything the core needs lives here. */
++#pragma once
++#include <stdint.h>
++
++typedef float f32;
++
++#define H1_PI 3.14159265f
++#define H1_TAU 6.28318531f
++
++static inline f32 clampf(f32 x, f32 lo, f32 hi) { return x < lo ? lo : (x > hi ? hi : x); }
++static inline f32 sat(f32 x) { return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x); }
++static inline f32 lerpf(f32 a, f32 b, f32 t) { return a + (b - a) * t; }
++static inline f32 absf(f32 x) { return x < 0.0f ? -x : x; }
++static inline f32 minf(f32 a, f32 b) { return a < b ? a : b; }
++static inline f32 maxf(f32 a, f32 b) { return a > b ? a : b; }
++static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
++static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
++static inline int32_t iclamp(int32_t x, int32_t lo, int32_t hi) { return x < lo ? lo : (x > hi ? hi : x); }
++
++static inline int32_t ifloor(f32 x)
++{
++    int32_t i = (int32_t)x;
++    return (f32)i > x ? i - 1 : i;
++}
++static inline f32 fractf(f32 x) { return x - (f32)ifloor(x); }
++
++/* 1/sqrt(x), x > 0: the bit trick and two Newton steps (rel. error ~5e-6) */
++static inline f32 rsqrtf(f32 x)
++{
++    union { f32 f; uint32_t u; } v;
++    f32 y;
++    v.f = x;
++    v.u = 0x5f3759dfu - (v.u >> 1);
++    y = v.f;
++    y = y * (1.5f - 0.5f * x * y * y);
++    y = y * (1.5f - 0.5f * x * y * y);
++    return y;
++}
++static inline f32 sqrtfx(f32 x) { return x <= 1e-12f ? 0.0f : x * rsqrtf(x); }
++
++/* smooth curves */
++static inline f32 smooth01(f32 t) { t = sat(t); return t * t * (3.0f - 2.0f * t); }
++static inline f32 ease_out(f32 t) { t = 1.0f - sat(t); return 1.0f - t * t * t; }
++
++/* sin(2*pi*t), t in turns, any value. A degree-9 odd polynomial on a quarter
++ * turn: |error| < 4e-6. Used to build the lookup table and by the graphics. */
++static inline f32 sin_turns(f32 t)
++{
++    f32 x, x2;
++    t -= (f32)ifloor(t);                       /* 0..1 */
++    if (t > 0.5f) t -= 1.0f;                   /* -0.5..0.5 */
++    if (t > 0.25f) t = 0.5f - t;               /* fold to -0.25..0.25 */
++    else if (t < -0.25f) t = -0.5f - t;
++    x = t * H1_TAU;
++    x2 = x * x;
++    return x * (1.0f + x2 * (-0.16666667f + x2 * (0.0083333310f + x2 * (-0.00019840874f + x2 * 2.7525562e-06f))));
++}
++static inline f32 cos_turns(f32 t) { return sin_turns(t + 0.25f); }
++
++/* 2^x: integer part by exponent bits, fraction by a degree-5 polynomial (rel. error < 2e-6).
++ * Any x: below 2^-126 it is 0, above 2^126 it stays there, and not-a-number is 0. (It used to
++ * trust x to be small: a decay written as exp2fx(-age * 30) wrapped the exponent bits four
++ * seconds into a held note and came back as an enormous number.) */
++static inline f32 exp2fx(f32 x)
++{
++    union { f32 f; int32_t i; } v;
++    int32_t n;
++    f32 f, p;
++    if (!(x > -126.0f)) return 0.0f;
++    if (x > 126.0f) x = 126.0f;
++    n = ifloor(x + 0.5f);
++    f = x - (f32)n;
++    p = 1.3333558e-3f;
++    p = p * f + 9.6181291e-3f;
++    p = p * f + 5.5504109e-2f;
++    p = p * f + 2.4022651e-1f;
++    p = p * f + 6.9314718e-1f;
++    p = p * f + 1.0f;
++    v.f = p;
++    v.i += n * 8388608;                          /* (n << 23, for a negative n too) */
++    return v.f;
++}
++
++/* tan(x) for 0 <= x < ~1.3 (filter prewarp): Pade [3/2] */
++static inline f32 tanfx(f32 x)
++{
++    f32 x2 = x * x;
++    return x * (15.0f - x2) / (15.0f - 6.0f * x2);
++}
++
++/* soft clip, monotone, |y| < 1 */
++static inline f32 softclip(f32 x)
++{
++    if (x > 3.0f) return 1.0f;
++    if (x < -3.0f) return -1.0f;
++    if (x != x) return 0.0f;                     /* not a number: silence, not whatever the cast makes of it */
++    return x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
++}
++
++/* xorshift32 */
++static inline uint32_t rng_next(uint32_t *s)
++{
++    uint32_t x = *s;
++    x ^= x << 13;
++    x ^= x >> 17;
++    x ^= x << 5;
++    return *s = x;
++}
++static inline f32 rng_f(uint32_t *s) { return (f32)(rng_next(s) >> 8) * (1.0f / 16777216.0f); }   /* 0..1 */
++static inline f32 rng_s(uint32_t *s) { return rng_f(s) * 2.0f - 1.0f; }                            /* -1..1 */
++
++/* a critically damped spring: x chases target, v is its velocity */
++static inline void spring(f32 *x, f32 *v, f32 target, f32 omega, f32 dt)
++{
++    f32 f = 1.0f + 2.0f * dt * omega;
++    f32 oo = omega * omega;
++    f32 hoo = dt * oo;
++    f32 hhoo = dt * hoo;
++    f32 detInv = 1.0f / (f + hhoo);
++    f32 detX = f * *x + dt * *v + hhoo * target;
++    f32 detV = *v + hoo * (target - *x);
++    *x = detX * detInv;
++    *v = detV * detInv;
++}
++/* an underdamped one, for a bit of bounce: zeta < 1 */
++static inline void spring_z(f32 *x, f32 *v, f32 target, f32 omega, f32 zeta, f32 dt)
++{
++    f32 f = 1.0f + 2.0f * dt * zeta * omega;
++    f32 oo = omega * omega;
++    f32 hoo = dt * oo;
++    f32 hhoo = dt * hoo;
++    f32 detInv = 1.0f / (f + hhoo);
++    f32 detX = f * *x + dt * *v + hhoo * target;
++    f32 detV = *v + hoo * (target - *x);
++    *x = detX * detInv;
++    *v = detV * detInv;
++}
+diff --git a/vendor/h1/voice.c b/vendor/h1/voice.c
+new file mode 100644
+index 0000000..c2fc9c9
+--- /dev/null
++++ b/vendor/h1/voice.c
+@@ -0,0 +1,121 @@
++/*
++ * Clarity's single-note host for Jake Handy's h1 (MIT, see ../../public/h1-LICENSE.txt).
++ * The two instrument renderers are excerpts of h1. This adapts synth.c's
++ * control blocks and dry mix. Every note owns a fresh, fixed-size WASM
++ * memory, including its own oscillators, filters and release.
++ */
++#include "dsp.h"
++
++#define NALGO 9
++#define CTRL 32
++#define CAPACITY 512
++
++typedef struct Voice {
++    int gate, idx;
++    f32 pitch, env, age, r1, r2, ph[6], s[14];
++    uint32_t u[3];
++} Voice;
++
++typedef struct Blk {
++    f32 k[4], sr, isr, bend;
++    int algo;
++} Blk;
++
++#include "inst_koi.h"
++#include "inst_tide.h"
++
++f32 sin_tab[SIN_N + 1];
++static Voice voice;
++static Blk block;
++static f32 stereo[2][CAPACITY];
++static f32 left, right, vk, lp, lp2;
++static f32 attack, decay, sustain, release;
++static int attacking;
++
++/* The instrument defaults from inst_koi and inst_tide. The knobs themselves
++ * come from Clarity. Boot is called exactly once on a new instance. */
++uintptr_t boot(f32 rate, int aurora, f32 midi, f32 velocity, uint32_t seed)
++{
++    for (int i = 0; i <= SIN_N; i++)
++        sin_tab[i] = sin_turns((f32)i / (f32)SIN_N);
++    block.sr = rate;
++    block.isr = 1.0f / rate;
++    block.algo = aurora ? 3 : 2;
++    voice.pitch = midi;
++    voice.gate = 1;
++    voice.idx = seed & 7;
++    seed = 0x02f6e2b1u + seed * 0x9e3779b9u;
++    voice.r1 = rng_f(&seed);
++    voice.r2 = rng_f(&seed);
++    if (aurora) tide_note(&voice, &block);
++    else koi_note(&voice, &block);
++
++    attacking = 1;
++    attack = 0.0015f * exp2fx((aurora ? 55 : 0) * 0.114f);
++    decay = 0.02f * exp2fx(60 * 0.08f);
++    sustain = aurora ? 0.8f : 1.0f;
++    release = 0.015f * exp2fx((aurora ? 62 : 78) * 0.084f);
++
++    /* h1 velocity gain and two-pole brightness, algo_gain and keyboard pan. */
++    f32 x = sat(velocity);
++    f32 fc = 12000.0f * exp2fx((x - 1.0f) * 5.0f);
++    vk = x == 1.0f ? 1.0f : 1.0f - exp2fx(-H1_TAU * fc * block.isr * 1.442695f);
++    f32 gain = 0.3f * (aurora ? 1.259f : 1.189f) * (x > 0 ? 0.1f + 0.9f * x * x : 0);
++    f32 pan = clampf((midi - 64.0f) / 40.0f, -0.45f, 0.45f);
++    left = gain * (1.0f - maxf(0, pan) * 0.8f);
++    right = gain * (1.0f + minf(0, pan) * 0.8f);
++    return (uintptr_t)stereo;
++}
++
++static void step(int n, const f32 *knobs, f32 *l, f32 *r)
++{
++    const f32 dt = (f32)n * block.isr;
++    const f32 smooth = voice.age ? 0.06f : 1.0f;
++    for (int i = 0; i < 4; i++)
++        block.k[i] += (sat(knobs[i] * 0.01f) - block.k[i]) * smooth;
++
++    f32 sample[CTRL];
++    if (block.algo == 3) {
++        tide_block(&block);
++        tide_render(&voice, &block, sample, n);
++    } else {
++        koi_block(&block);
++        koi_render(&voice, &block, sample, n);
++    }
++    voice.age += dt;
++
++    f32 env = voice.env;
++    if (!voice.gate) {
++        voice.env -= env * onepole_k(release, block.sr / n) + 0.00002f;
++        if (voice.env <= 0.0003f) voice.env = 0;
++    } else if (attacking) {
++        voice.env = minf(1, env + dt / attack);
++        attacking = voice.env < 1;
++    } else {
++        voice.env += (sustain - env) * onepole_k(decay, block.sr / n);
++    }
++
++    const f32 delta = (voice.env - env) / n;
++    for (int i = 0; i < n; i++, env += delta) {
++        f32 value = sample[i] * env;
++        if (vk < 1) {
++            lp += (value - lp) * vk;
++            lp2 += (lp - lp2) * vk;
++            value = lp2;
++        }
++        l[i] = value * left;
++        r[i] = value * right;
++    }
++    if (block.algo == 2) koi_post(&block, l, r, n);
++}
++
++int render(unsigned frames, int held, f32 cents, f32 a, f32 b, f32 c, f32 d)
++{
++    if (frames > CAPACITY) return 0;
++    const f32 knobs[] = {a, b, c, d};
++    voice.gate = held;
++    block.bend = cents * 0.01f;
++    for (unsigned i = 0; i < frames; i += CTRL)
++        step(imin(CTRL, frames - i), knobs, stereo[0] + i, stereo[1] + i);
++    return 1;
++}

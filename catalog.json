@@ -1,0 +1,364 @@
+{
+  "base": {
+    "repository": "npyati/clarity",
+    "commit": "fad9ae3e7887aad841329566845fd097b847a0ea"
+  },
+  "repository": "dasbeardo/clarity",
+  "branches": {
+    "catalog": "cbx/clarity-picks",
+    "repairs": {
+      "branch": "cbx/clarity-repairs",
+      "commit": "769547fd3d87726b09b21386d445f59a59e410a0"
+    },
+    "live": {
+      "branch": "cbx/clarity-live",
+      "commit": "57997ddccd1105722f6fd9c1d3ed5bcfcdf57449"
+    }
+  },
+  "ordering": "Apply selected entries in array order, including transitive requires. All counts include the base suite.",
+  "overlaps": [
+    [
+      "midi-learn",
+      "h1-daybreak"
+    ],
+    [
+      "track-audition",
+      "h1-daybreak"
+    ],
+    [
+      "track-audition",
+      "engine-tests"
+    ]
+  ],
+  "entries": [
+    {
+      "id": "01",
+      "kind": "fix",
+      "name": "Next note after silence",
+      "description": "Keep the filter, reverb and drive alive through gaps between notes.",
+      "requires": [],
+      "patch": "fixes/01-rests.patch",
+      "commit": "7038604c8ce7a5575877fdfd59fdb0ba94f93c29",
+      "passingTests": 653,
+      "alternative": {
+        "whenPresent": "15",
+        "patch": "fixes/upgrades/01-rests.patch"
+      }
+    },
+    {
+      "id": "02",
+      "kind": "fix",
+      "name": "Held key during comparison",
+      "description": "Click the engine switch without cutting off a keyboard note.",
+      "requires": [],
+      "patch": "fixes/02-held-keys.patch",
+      "commit": "282267d92b188240a2383c1d1ca0d49908d0ba6c",
+      "passingTests": 650
+    },
+    {
+      "id": "03",
+      "kind": "fix",
+      "name": "Drive mix",
+      "description": "Align dry and oversampled audio to avoid cancellation at half mix.",
+      "requires": [],
+      "patch": "fixes/03-drive.patch",
+      "commit": "b5c060f6997dd7f246d8d9d634614a0ce3546297",
+      "passingTests": 652
+    },
+    {
+      "id": "04",
+      "kind": "fix",
+      "name": "High-rate reverb",
+      "description": "Keep the full delay modulation range at 192 kHz.",
+      "requires": [],
+      "patch": "fixes/04-reverb.patch",
+      "commit": "95cfc76439d7304c6ee45c3618edfe6e866eeae0",
+      "passingTests": 651
+    },
+    {
+      "id": "05",
+      "kind": "fix",
+      "name": "Engine fallback label",
+      "description": "Show classic when the audio worklet fails to load.",
+      "requires": [],
+      "patch": "fixes/05-fallback.patch",
+      "commit": "c38edcb01b4090ff3eef6c867aec5954d95e6a25",
+      "passingTests": 650
+    },
+    {
+      "id": "06",
+      "kind": "fix",
+      "name": "Calculated readouts",
+      "description": "Shorten calculated values while preserving the score and audio precision.",
+      "requires": [],
+      "patch": "fixes/06-expression-readout.patch",
+      "commit": "3d23877ec97a3e7dbe089b9414c7ae0db2e7a3d9",
+      "passingTests": 652
+    },
+    {
+      "id": "07",
+      "kind": "fix",
+      "name": "Focused sliders",
+      "description": "Let go of a thumb and see the next controller change immediately.",
+      "requires": [],
+      "patch": "fixes/07-focused-sliders.patch",
+      "commit": "aee007c535120d98c7685d407f63077d6a7ffa6f",
+      "passingTests": 653
+    },
+    {
+      "id": "08",
+      "kind": "fix",
+      "name": "CC writes after edits",
+      "description": "Resolve the latest target and let newer text edits win.",
+      "requires": [],
+      "patch": "fixes/08-midi-knobs.patch",
+      "commit": "f0c1d7367c26deae9cb6975f4086ec923d5a9bd2",
+      "passingTests": 654
+    },
+    {
+      "id": "09",
+      "kind": "fix",
+      "name": "MIDI channel isolation",
+      "description": "Separate keys, pedals, disconnects and resets by input and channel.",
+      "requires": [],
+      "patch": "fixes/09-midi-channels.patch",
+      "commit": "035489b7b2181b8b9e53e536d9ebc22aee4c74c0",
+      "passingTests": 663,
+      "alternative": {
+        "whenPresent": "legacy midi-inputs.patch",
+        "patch": "fixes/upgrades/09-midi-channels.patch"
+      }
+    },
+    {
+      "id": "10",
+      "kind": "fix",
+      "name": "Missed sustained notes",
+      "description": "Recover a long note after a late tick without replaying missed short hits.",
+      "requires": [],
+      "patch": "fixes/10-missed-sustains.patch",
+      "commit": "9ac700adf3b1afac4b6682f50318ec77c33df8d6",
+      "passingTests": 652
+    },
+    {
+      "id": "11",
+      "kind": "fix",
+      "name": "Arpeggio release",
+      "description": "Keep the remaining steps and land the last gate on time.",
+      "requires": [],
+      "patch": "fixes/11-arp-release.patch",
+      "commit": "e02a81604abb332f104ca7d4999099311086ff86",
+      "passingTests": 654
+    },
+    {
+      "id": "12",
+      "kind": "fix",
+      "name": "Draft safety and sharing",
+      "description": "Protect a draft if saving fails and keep sharing available without raw deflate.",
+      "requires": [],
+      "patch": "fixes/12-save-and-share.patch",
+      "commit": "1338a3b48182632f4f9cd2ace56a5357ffe9867e",
+      "passingTests": 652
+    },
+    {
+      "id": "13",
+      "kind": "fix",
+      "name": "Storage blocked",
+      "description": "Open the editor even when reading browser storage throws.",
+      "requires": [],
+      "patch": "fixes/13-blocked-storage.patch",
+      "commit": "c44cc02ffc52d9b42310b3fcdfa16eb3a0732113",
+      "passingTests": 651
+    },
+    {
+      "id": "14",
+      "kind": "fix",
+      "name": "Shortened gates",
+      "description": "Move source stop times with an earlier release and its undo.",
+      "requires": [],
+      "patch": "fixes/14-earlier-stop.patch",
+      "commit": "a058080c5d2abfe63a9f70e1529f50e68b5053fe",
+      "passingTests": 651
+    },
+    {
+      "id": "15",
+      "kind": "fix",
+      "name": "Stereo channel returns",
+      "description": "Discard old right-channel samples when a stereo part leaves a mono mix.",
+      "requires": [],
+      "patch": "fixes/15-stereo-return.patch",
+      "commit": "efbaf9b30e706b931e2922bdd63912f27b874ea9",
+      "passingTests": 654
+    },
+    {
+      "id": "16",
+      "kind": "fix",
+      "name": "Engine touch target",
+      "description": "Give the switch a 44 px touch target within the readout.",
+      "requires": [],
+      "patch": "fixes/16-touch-target.patch",
+      "commit": "769547fd3d87726b09b21386d445f59a59e410a0",
+      "passingTests": 650
+    },
+    {
+      "id": "engine-tests",
+      "kind": "feature",
+      "name": "Compare both engines offline",
+      "description": "Adds real worklet loading and a second Plain Lead strike after silence to the browser test page. Use with 01 and 11 for eight passing checks on each engine.",
+      "requires": [],
+      "patch": "features/engine-tests.patch",
+      "passingTests": 650
+    },
+    {
+      "id": "track-audition",
+      "kind": "feature",
+      "name": "Audition a track in time",
+      "description": "Adds the playback API for preview, compare, cancel and keep. The picker UI lives in Live.",
+      "requires": [],
+      "patch": "features/track-audition.patch",
+      "passingTests": 658
+    },
+    {
+      "id": "beat-mutes",
+      "kind": "feature",
+      "name": "Queue mutes on the beat",
+      "description": "Tap a speaker twice to withdraw the change. Bring a held note back for the remainder of its gate.",
+      "requires": [
+        "10",
+        "track-audition"
+      ],
+      "patch": "features/beat-mutes.patch",
+      "passingTests": 666
+    },
+    {
+      "id": "section-repeat",
+      "kind": "feature",
+      "name": "Repeat the current song section",
+      "description": "Repeat adjacent rows that share a label and leave on the boundary. The written bars stay intact.",
+      "requires": [
+        "14",
+        "beat-mutes"
+      ],
+      "patch": "features/section-repeat.patch",
+      "passingTests": 674
+    },
+    {
+      "id": "held-keys",
+      "kind": "feature",
+      "name": "Share a key between fingers and keyboard",
+      "description": "Release one owner while another holds C4. The final release ends it. Includes pointer cancellation and Mac shortcut handling.",
+      "requires": [],
+      "patch": "features/held-keys.patch",
+      "passingTests": 659
+    },
+    {
+      "id": "compact-layout",
+      "kind": "feature",
+      "name": "Stack the editor on phones",
+      "description": "Keeps the original keys, pages eight at a time and lifts number fields above the phone keyboard. The large piano is in Live.",
+      "requires": [],
+      "patch": "features/compact-layout.patch",
+      "passingTests": 652
+    },
+    {
+      "id": "pickup",
+      "kind": "feature",
+      "name": "Catch the written knob value",
+      "description": "Keep the current value until the physical knob reaches it. Track positions independently for each input, channel and CC.",
+      "requires": [
+        "08",
+        "09"
+      ],
+      "patch": "features/pickup.patch",
+      "passingTests": 679
+    },
+    {
+      "id": "midi-learn",
+      "kind": "feature",
+      "name": "Learn a knob and link settings",
+      "description": "Use existing oscillators. Capture an absolute CC, set or reverse each range, unlink or undo. The assignment stays in the text.",
+      "requires": [
+        "06",
+        "07",
+        "pickup"
+      ],
+      "patch": "features/midi-learn.patch",
+      "passingTests": 712
+    },
+    {
+      "id": "h1-renderer",
+      "kind": "feature",
+      "name": "Render Kalimba and Aurora",
+      "description": "Includes the worklet, checked-in WebAssembly, sources, rebuild steps, retry logic and Jake Handy’s MIT notice. No editor controls.",
+      "requires": [],
+      "patch": "features/h1-renderer.patch",
+      "passingTests": 666
+    },
+    {
+      "id": "h1-daybreak",
+      "kind": "feature",
+      "name": "Play and edit Daybreak",
+      "description": "Contains the renderer, voice syntax, controls, starter and load retry. Open Daybreak, press Play and move dawn.",
+      "requires": [],
+      "patch": "features/h1-daybreak.patch",
+      "passingTests": 702,
+      "includes": [
+        "h1-renderer"
+      ],
+      "alternative": {
+        "whenPresent": "h1-renderer",
+        "patch": "features/daybreak-after-h1.patch"
+      }
+    },
+    {
+      "id": "audition-study",
+      "kind": "feature",
+      "name": "Try three approaches to choosing sounds",
+      "description": "Adds a separate local design study at /design/audition/ with In place, Keys first and Hold. The regular editor stays unchanged.",
+      "requires": [
+        "h1-daybreak"
+      ],
+      "patch": "features/audition-study.patch",
+      "passingTests": 708
+    },
+    {
+      "id": "emergency-stop",
+      "kind": "feature",
+      "name": "Stop immediately and recover audio",
+      "description": "Clear keys, pedal, playback and effect tails with the crossed speaker or double Escape. Resume from an interruption.",
+      "requires": [],
+      "patch": "features/emergency-stop.patch",
+      "passingTests": 658
+    },
+    {
+      "id": "recording",
+      "kind": "feature",
+      "name": "Record the master output",
+      "description": "Adds the record button, elapsed time and save tray. Keeps the native file type and never requests the microphone.",
+      "requires": [],
+      "patch": "features/recording.patch",
+      "passingTests": 658
+    },
+    {
+      "id": "wake-lock",
+      "kind": "feature",
+      "name": "Keep the display awake",
+      "description": "Coordinate playback and recording. Release the screen when both end and show a warning if the browser declines.",
+      "requires": [
+        "recording"
+      ],
+      "patch": "features/wake-lock.patch",
+      "passingTests": 663
+    },
+    {
+      "id": "music-guide",
+      "kind": "feature",
+      "name": "Teach the existing sequencer",
+      "description": "Adds Help and command palette access, ten chapters, eight editable examples and a First Light listening map. Uses Nick’s existing sounds.",
+      "requires": [
+        "12"
+      ],
+      "patch": "features/music-guide.patch",
+      "passingTests": 666
+    }
+  ]
+}

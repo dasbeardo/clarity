@@ -1,0 +1,2 @@
+# Patches include context lines whose single leading space is significant.
+*.patch -text -whitespace

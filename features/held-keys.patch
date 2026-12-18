@@ -1,0 +1,292 @@
+diff --git a/src/app.js b/src/app.js
+index 0e03b80..bc81db6 100755
+--- a/src/app.js
++++ b/src/app.js
+@@ -34,6 +34,7 @@ import { toggleCheatsheet } from './ui/cheatsheet.js';
+ import { toggleHelp } from './ui/help.js';
+ import { initClaudePanel } from './ui/claude-panel.js';
+ import { readoutHTML } from './ui/readout.js';
++import { createHeldKeys } from './ui/held-keys.js';
+ import { initTheme, themeCommands, themeIsDark, currentTheme, onThemeApplied } from './ui/themes.js';
+ import { mountWordmarks } from './ui/wordmark.js';
+ import { sectionColors } from './ui/section-colors.js';
+@@ -419,6 +420,7 @@ function stopAllNotes() {
+   if (audioEngine) audioEngine.allOff();
+   noteHandles.clear();
+   heldNotes.clear();
++  releasePlayingKeys();
+   updateNoteDisplay();
+ }
+ 
+@@ -649,7 +651,7 @@ if (navigator.requestMIDIAccess) {
+ // VIRTUAL KEYBOARD (computer keyboard as instrument)
+ // ============================================================================
+ 
+-const activeKeys = new Set();
++const heldKeys = createHeldKeys(pressKey, releaseKey);
+ const activeModifierScopes = new Set(); // 'key_f' | 'pad_3': held keys/pads with definitions act as modifiers
+ 
+ // On-screen keys with a key section are highlighted; chord keys show
+@@ -721,11 +723,10 @@ document.addEventListener('click', (e) => {
+ 
+ // Shared by physical keys and pointer taps on the on-screen keys
+ function pressKey(key) {
+-  if (!audioEngine || activeKeys.has(key)) return false;
++  if (!audioEngine) return false;
+   const midiNote = keyToNote[key];
+   if (midiNote === undefined) return false;
+ 
+-  activeKeys.add(key);
+   const keyElement = document.querySelector(`.key-label[data-key="${key}"]`);
+   if (keyElement) keyElement.classList.add('active');
+ 
+@@ -745,7 +746,6 @@ function pressKey(key) {
+ 
+ function releaseKey(key) {
+   if (!audioEngine || keyToNote[key] === undefined) return;
+-  activeKeys.delete(key);
+ 
+   const keyElement = document.querySelector(`.key-label[data-key="${key}"]`);
+   if (keyElement) keyElement.classList.remove('active');
+@@ -771,6 +771,8 @@ function keyOfEvent(e) {
+ }
+ 
+ document.addEventListener('keydown', (e) => {
++  // macOS can swallow a held key's release during a Command shortcut.
++  if (e.key === 'Meta') heldKeys.clearPhysical();
+   if (e.target.id !== 'virtual-keyboard') return;
+   // Esc leaves the keyboard for the editor (blurring stops held notes)
+   if (e.key === 'Escape' && !e.repeat) {
+@@ -783,72 +785,55 @@ document.addEventListener('keydown', (e) => {
+   // Browser shortcuts (Cmd+R, Ctrl+S...) are not notes: a Mac sends no
+   // key-up while Cmd is held, so the note would stick
+   if (e.metaKey || e.ctrlKey || e.altKey) return;
+-  if (pressKey(keyOfEvent(e))) {
++  const key = keyOfEvent(e);
++  if (heldKeys.down(e.code || key, key)) {
+     e.preventDefault();
+     e.stopPropagation();
+   }
+ });
+ 
+ document.addEventListener('keyup', (e) => {
+-  const key = keyOfEvent(e);
+-  if (e.target.id !== 'virtual-keyboard' || keyToNote[key] === undefined) return;
++  if (!heldKeys.up(e.code || keyOfEvent(e))) return;
+   e.preventDefault();
+   e.stopPropagation();
+-  releaseKey(key);
+ });
+ 
+ // Click/touch playing: pointer down on a key plays it until release
+-const pointerKeys = new Map(); // pointerId -> key
+-
+ document.addEventListener('pointerdown', (e) => {
+   const keyElement = e.target.closest('.key-label');
+   if (!keyElement || !keyElement.dataset.key) return;
+   e.preventDefault();
+   const keyboard = document.getElementById('virtual-keyboard');
+   if (keyboard) keyboard.focus();
+-  const key = keyElement.dataset.key;
+-  pointerKeys.set(e.pointerId, key);
+-  pressKey(key);
++  heldKeys.down(e.pointerId, keyElement.dataset.key);
+ });
+ 
+-document.addEventListener('pointerup', (e) => {
+-  const key = pointerKeys.get(e.pointerId);
+-  if (key !== undefined) {
+-    pointerKeys.delete(e.pointerId);
+-    releaseKey(key);
+-  }
+-});
++// A second finger can move a slider while a key is held. WebKit
++// sometimes reports no relatedTarget on the blur during pointerdown.
++let touchingSlider = false;
++document.addEventListener('pointerdown', e => {
++  touchingSlider = e.target.matches('input[type=range]');
++}, true);
+ 
+-document.addEventListener('pointercancel', (e) => {
+-  const key = pointerKeys.get(e.pointerId);
+-  if (key !== undefined) {
+-    pointerKeys.delete(e.pointerId);
+-    releaseKey(key);
+-  }
+-});
++function liftPointer(e) {
++  touchingSlider = false;
++  heldKeys.up(e.pointerId);
++}
++document.addEventListener('pointerup', liftPointer);
++document.addEventListener('pointercancel', liftPointer);
+ 
+-// Leaving the playing keyboard releases the computer-keyboard notes only:
+-// MIDI notes and pedal-held notes play on while you reach for a slider
+-document.addEventListener('blur', (e) => {
+-  if (e.target.id === 'virtual-keyboard' && audioEngine) {
+-    for (const inputId of [...noteHandles.keys()]) {
+-      if (inputId.startsWith('kb-')) stopNote(inputId);
+-    }
+-    activeKeys.forEach(key => {
+-      const keyElement = document.querySelector(`.key-label[data-key="${key}"]`);
+-      if (keyElement) keyElement.classList.remove('active');
+-    });
+-    activeKeys.clear();
+-    let chordKeyLifted = false;
+-    for (const scope of [...activeModifierScopes]) {
+-      if (scope.startsWith('key_')) {
+-        activeModifierScopes.delete(scope);
+-        chordKeyLifted = chordKeyLifted || isChordScope(scope);
+-      }
+-    }
+-    if (chordKeyLifted) revoiceHeldNotes();
+-  }
++function releasePlayingKeys() {
++  touchingSlider = false;
++  heldKeys.clear();
++}
++document.addEventListener('blur', e => {
++  if (e.target.id !== 'virtual-keyboard' && !e.target.matches?.('input[type=range]')) return;
++  if (touchingSlider || e.relatedTarget?.matches?.('#virtual-keyboard, input[type=range]')) return;
++  releasePlayingKeys();
+ }, true);
++window.addEventListener('blur', releasePlayingKeys);
++window.addEventListener('pagehide', releasePlayingKeys);
++document.addEventListener('visibilitychange', () => { if (document.hidden) releasePlayingKeys(); });
+ 
+ // ============================================================================
+ // EDITOR INTEGRATION
+diff --git a/src/ui/held-keys.js b/src/ui/held-keys.js
+new file mode 100644
+index 0000000..02cf68d
+--- /dev/null
++++ b/src/ui/held-keys.js
+@@ -0,0 +1,40 @@
++// The computer keyboard and the on-screen piano can hold the same key.
++// Physical codes are strings, pointer IDs are numbers. The first owner
++// starts a note or modifier, the last releases it. MIDI has its own gates.
++export function createHeldKeys(press, release) {
++  const owners = new Map();
++
++  function held(key) {
++    for (const value of owners.values()) if (value === key) return true;
++    return false;
++  }
++
++  function up(id) {
++    if (!owners.has(id)) return false;
++    const key = owners.get(id);
++    owners.delete(id);
++    if (!held(key)) release(key);
++    return true;
++  }
++
++  return {
++    down(id, key) {
++      if (owners.has(id)) return true; // key repeat
++      if (!held(key) && !press(key)) return false;
++      owners.set(id, key);
++      return true;
++    },
++
++    up,
++
++    clearPhysical() {
++      for (const id of owners.keys()) if (typeof id === 'string') up(id);
++    },
++
++    clear() {
++      const keys = new Set(owners.values());
++      owners.clear();
++      for (const key of keys) release(key);
++    },
++  };
++}
+diff --git a/test/held-keys.test.js b/test/held-keys.test.js
+new file mode 100644
+index 0000000..bf61943
+--- /dev/null
++++ b/test/held-keys.test.js
+@@ -0,0 +1,81 @@
++import { describe, expect, it, vi } from 'vitest';
++import { createHeldKeys } from '../src/ui/held-keys.js';
++
++function piano() {
++  const press = vi.fn(() => true);
++  const release = vi.fn();
++  return { press, release, keys: createHeldKeys(press, release) };
++}
++
++describe('shared piano keys', () => {
++  it.each([
++    ['KeyD', 1, 'KeyD', 1],
++    ['KeyD', 1, 1, 'KeyD'],
++    [1, 'KeyD', 'KeyD', 1],
++    [1, 'KeyD', 1, 'KeyD'],
++    [1, 2, 1, 2],
++  ])('down %s, %s then up %s, %s plays once', (first, second, lift, last) => {
++    const { keys, press, release } = piano();
++    keys.down(first, 'd');
++    keys.down(second, 'd');
++    expect(press).toHaveBeenCalledExactlyOnceWith('d');
++    keys.up(lift);
++    expect(release).not.toHaveBeenCalled();
++    keys.up(last);
++    expect(release).toHaveBeenCalledExactlyOnceWith('d');
++  });
++
++  it('ignores key repeat, unmatched releases and a second release after pointercancel', () => {
++    const { keys, press, release } = piano();
++    keys.down('Digit1', '1');
++    keys.down('Digit1', '1');
++    keys.down(1, 'f');
++    expect(keys.up('KeyD')).toBe(false);
++    expect(keys.up(1)).toBe(true);
++    expect(keys.up(1)).toBe(false);
++    expect(press).toHaveBeenCalledTimes(2);
++    expect(release).toHaveBeenCalledExactlyOnceWith('f');
++    keys.up('Digit1');
++    expect(release).toHaveBeenLastCalledWith('1');
++  });
++
++  it('clears physical keys while preserving touches, including a shared note', () => {
++    const { keys, press, release } = piano();
++    keys.down('KeyD', 'd');
++    keys.down(1, 'd');
++    keys.down(2, 'a');
++    keys.down('KeyF', 'f');
++    keys.clearPhysical();
++    keys.clearPhysical();
++    expect(release).toHaveBeenCalledExactlyOnceWith('f');
++    expect(keys.up('KeyD')).toBe(false);
++    expect(keys.up('KeyF')).toBe(false);
++    keys.down('KeyF', 'f');
++    expect(press).toHaveBeenCalledTimes(4);
++    keys.up(1);
++    keys.up(2);
++    keys.up('KeyF');
++    expect(release.mock.calls).toEqual([['f'], ['d'], ['a'], ['f']]);
++  });
++
++  it('releases each key once on blur, then accepts the same inputs again', () => {
++    const { keys, press, release } = piano();
++    keys.down(1, 'd');
++    keys.down('KeyD', 'd');
++    keys.down('KeyF', 'f');
++    keys.clear();
++    keys.clear();
++    keys.up(1);
++    expect(release.mock.calls).toEqual([['d'], ['f']]);
++    keys.down('KeyD', 'd');
++    expect(press).toHaveBeenCalledTimes(3);
++  });
++
++  it('does not capture an unmapped key', () => {
++    const { keys, press, release } = piano();
++    press.mockReturnValue(false);
++    expect(keys.down('Enter', 'enter')).toBe(false);
++    expect(keys.up('Enter')).toBe(false);
++    expect(release).not.toHaveBeenCalled();
++  });
++});

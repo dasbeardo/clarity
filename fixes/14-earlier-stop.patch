@@ -1,0 +1,37 @@
+diff --git a/src/engine/voice.js b/src/engine/voice.js
+index 0857c13..2ec0858 100644
+--- a/src/engine/voice.js
++++ b/src/engine/voice.js
+@@ -350,7 +350,8 @@ export class Voice {
+     this._tail = tail;
+ 
+     this.endTime = endTime + tail + 0.05;
+-    this._scheduleStop(this.endTime);
++    // An earlier release also replaces the stop booked for the original gate.
++    this._scheduleStop(this.endTime, { force: true });
+     return this.endTime;
+   }
+ 
+diff --git a/test/engine.test.js b/test/engine.test.js
+index b163641..0b0d3c0 100644
+--- a/test/engine.test.js
++++ b/test/engine.test.js
+@@ -103,6 +103,18 @@ describe('Envelopes: master unless the oscillator sets its own', () => {
+     expect(voice.oscillators[1].tracker.valueAt(1.7)).toBeGreaterThan(0);
+   });
+ 
++  it('moves every source stop with an earlier release and restores it on undo', () => {
++    const { engine } = setup(doc);
++    const [voice] = voicesOf(engine, engine.noteOn(60));
++    const originalEnd = voice.release(38.4);
++    const undo = voice.bookEarlierRelease(2.4);
++    expect(voice.endTime).toBeLessThan(originalEnd);
++    for (const { osc } of voice.oscillators) expect(osc.stops.at(-1)).toBe(voice.endTime);
++    undo();
++    expect(voice.endTime).toBe(originalEnd);
++    for (const { osc } of voice.oscillators) expect(osc.stops.at(-1)).toBe(originalEnd);
++  });
++
+   it('new oscillators get no envelope template lines (they inherit)', () => {
+     for (const stage of ['attack', 'sustain', 'release']) {
+       expect(COMPONENT_SCHEMAS.oscillator.attributes[stage].default).toBeUndefined();

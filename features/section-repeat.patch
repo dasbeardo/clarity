@@ -1,0 +1,719 @@
+diff --git a/index.html b/index.html
+index f4e68a9..386ea73 100755
+--- a/index.html
++++ b/index.html
+@@ -113,7 +113,12 @@
+     </div>
+     <div id="loop-song" hidden>
+       <button id="loop-song-name" title="Go to the song in the editor">song</button>
+-      <span id="loop-song-label" hidden></span>
++      <button type="button" id="loop-song-label" aria-pressed="false" hidden>
++        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
++          <path d="M2 10V8q0-4 4-4h10m-3-3 3 3-3 3M18 10v2q0 4-4 4H4m3 3-3-3 3-3"/>
++        </svg>
++        <span></span>
++      </button>
+       <span id="loop-song-count"></span>
+       <button id="loop-song-map" aria-label="Find a song section in the score">
+         <svg aria-hidden="true" preserveAspectRatio="none"><path></path><path></path></svg>
+diff --git a/src/engine/loop-player.js b/src/engine/loop-player.js
+index 8604b08..0c17294 100644
+--- a/src/engine/loop-player.js
++++ b/src/engine/loop-player.js
+@@ -113,10 +113,10 @@ function withInstrument(plan, patch) {
+ // A named phrase starts on its entrance. A queued edit within that span
+ // picks up on the previous version's next wrap. Plain tracks have one clock
+ // from the beginning of the song and continue counting through gaps.
+-function cycleFor(plan, span) {
+-  if (!plan.phrases) return plan;
++function cycleFor(plan, span, origin = span?.origin) {
++  if (!plan.phrases) return origin > plan.origin ? { ...plan, origin } : plan;
+   const cycle = span && plan.phrases.get(span.phrase);
+-  if (cycle) return { ...cycle, origin: Math.max(plan.origin, span.start) };
++  if (cycle) return { ...cycle, origin: Math.max(plan.origin, span.phase ?? span.start) };
+ }
+ 
+ // Adjacent bars can differ by a few ulps when calculated from different
+@@ -157,6 +157,11 @@ export class LoopPlayer {
+   // cycle, even when several short cycles already fit inside lookahead.
+   _advance(now) {
+     this._advanceMute(now);
++    if (this._timeline && (!this._window || this._window.jumps[0]?.origin <= now + EPSILON)) {
++      this._window = this._timeline.window(this._sourceSpans, now, this.transport.lookahead, this._window);
++      this._spans = this._window.spans;
++      this._spanIndex = 0;
++    }
+     if (this._next && now + EPSILON >= this._next.origin) {
+       // A stalled tab can miss the entire lookahead window. Retire old
+       // sustains even if the first attacks of the new plan were skipped.
+@@ -169,13 +174,13 @@ export class LoopPlayer {
+ 
+   // A coordinated downbeat can interrupt a long note. Keep the existing
+   // oscillators alive if the tempo change is withdrawn during lookahead.
+-  _trimSustains() {
+-    const at = this._next.origin;
++  _trimSustains(change = this._next) {
++    const at = change.origin;
+     for (const id of this._voices) {
+       const voice = this.engine.voices.get(id);
+       if (voice && voice.startTime < at - EPSILON && voice.releaseAt > at + EPSILON) {
+         const undo = voice.bookEarlierRelease(at);
+-        if (undo) (this._next.undoReleases ??= []).push(undo);
++        if (undo) (change.undoReleases ??= []).push(undo);
+       }
+     }
+   }
+@@ -189,7 +194,7 @@ export class LoopPlayer {
+     if (!this.running) return null;
+     this._advance(now);
+     const span = this._current.phrases && this._nextSpan(now);
+-    const cycle = cycleFor(this._current, span);
++    const cycle = cycleFor(this._current, span, this._window?.origin);
+     if (!cycle) return null;
+     const { loop, tempo, origin, seconds } = cycle;
+     if (origin > now + EPSILON) return null;
+@@ -214,10 +219,24 @@ export class LoopPlayer {
+     this._advance(now);
+     const span = this._current.phrases && this._nextSpan(now);
+     if (span && span.start > now + EPSILON) return span.start;
+-    const cycle = cycleFor(this._current, span);
++    const cycle = cycleFor(this._current, span, this._window?.origin);
+     if (!cycle) return span?.end ?? now;
+     const wrap = cycle.origin + (cycleAt(cycle, now) + 1) * cycle.period;
+-    return Math.min(wrap, span?.end ?? Infinity);
++    return Math.min(wrap, span?.end ?? Infinity, this._window?.jumps[0]?.origin ?? Infinity);
++  }
++
++  // Keep this pass's sound in place. A hold or release changes only
++  // what follows the jump, including attacks already inside lookahead.
++  followSong(timeline, edge) {
++    this._sourceSpans ??= this._spans;
++    this._timeline = timeline;
++    for (const jump of this._window?.jumps ?? []) {
++      for (const undo of jump.undoReleases ?? []) undo();
++    }
++    this._window = null;
++    this._silence(this._voices, edge);
++    this.transport.cancel(this._wake);
++    this._fill(Math.max(this.clock.currentTime, Math.min(this._until ?? edge, edge)));
+   }
+ 
+   // Replace the pending cycle, or cancel it by queuing the current score again.
+@@ -264,6 +283,8 @@ export class LoopPlayer {
+     take._current = withInstrument(this._current, patch);
+     take._next = withInstrument(this._next, patch);
+     take._spans = this._spans;
++    take._timeline = this._timeline;
++    take._sourceSpans = this._sourceSpans;
+     take._spanIndex = this._spanIndex;
+     take._muted = this._muted;
+     take._audible = false;
+@@ -341,6 +362,7 @@ export class LoopPlayer {
+     this._needsRestore = false;
+     this._silence(this._voices);
+     if (this._next) this._next.undoReleases = null;
++    for (const jump of this._window?.jumps ?? []) jump.undoReleases = null;
+   }
+ 
+   setMuted(muted) {
+@@ -370,6 +392,7 @@ export class LoopPlayer {
+     if (this._wake) this.transport.cancel(this._wake);
+     this._wake = this._current = this._next = null;
+     this._spans = null;
++    this._window = this._timeline = this._sourceSpans = null;
+     this._needsRestore = false;
+     if (letRing) this._voices.clear();
+     else this._silence(this._voices);
+@@ -461,7 +484,7 @@ export class LoopPlayer {
+     let gap = null;
+     if (from == null && scheduled < earliest && scheduled >= this._current.origin) {
+       const minimumEnd = now + 60 / this._current.tempo;
+-      if (Math.min(boundary, exit) >= minimumEnd - EPSILON) gap = { start: scheduled, end: now, minimumEnd };
++      if (Math.min(boundary, exit, this._window?.jumps[0]?.origin ?? Infinity) >= minimumEnd - EPSILON) gap = { start: scheduled, end: now, minimumEnd };
+     }
+     from ??= Math.max(scheduled, earliest);
+     if (this._muted && from <= enter + EPSILON) {
+@@ -473,6 +496,7 @@ export class LoopPlayer {
+       if (from <= boundary + EPSILON) this._trimSustains();
+       this._render(this._next, Math.max(from, boundary), this._until, restore && from > boundary);
+     }
++    for (const jump of this._window?.jumps ?? []) this._trimSustains(jump);
+     if (this._until >= exit - EPSILON || (spans && this._until >= spans.at(-1).end - EPSILON)) {
+       this._wake = null;
+       return;
+@@ -494,7 +518,7 @@ export class LoopPlayer {
+       if (start >= until - EPSILON) break;
+       if (end <= from + EPSILON) continue;
+       const cycle = cycleFor(plan, span);
+-      if (cycle) this._renderNotes(cycle, Math.max(from, start), Math.min(until, end), restore || start >= from - EPSILON, end, gap);
++      if (cycle) this._renderNotes(cycle, Math.max(from, start), Math.min(until, end), restore || start >= from - EPSILON, span.exit ?? end, gap);
+     }
+   }
+ 
+@@ -514,7 +538,7 @@ export class LoopPlayer {
+           const release = Math.min(at + end * seconds, exit);
+           if (release <= from + EPSILON) continue;
+           // Skip late percussive hits. Restore a sustain only with at
+-          // least a beat left before its release or the next edit.
++          // least a beat left before its release, mute, edit or repeat.
+           if (missed && release < gap.minimumEnd - EPSILON) continue;
+           const start = missed ? gap.end : restore ? Math.max(when, from) : when;
+           this._sound(this._voices, attack.root, midi, start, release, velocity, patch);
+diff --git a/src/engine/song-clock.js b/src/engine/song-clock.js
+new file mode 100644
+index 0000000..aed022d
+--- /dev/null
++++ b/src/engine/song-clock.js
+@@ -0,0 +1,67 @@
++// A hold belongs to this performance. Keep the score and the start time
++// fixed and count extra whole beats, even across a long scheduler stall.
++function region(rows, row) {
++  let first = rows.indexOf(row), last = first;
++  if (row.label) {
++    while (rows[first - 1]?.label === row.label) first--;
++    while (rows[last + 1]?.label === row.label) last++;
++  }
++  const start = rows[first].start;
++  return { start, beats: rows[last].start + rows[last].beats - start };
++}
++
++export class SongClock {
++  constructor(origin, tempo) {
++    this.origin = origin;
++    this.seconds = 60 / tempo;
++    this.extra = 0;
++    this.hold = null;
++  }
++
++  time(beat) { return this.origin + beat * this.seconds; }
++
++  _offset(elapsed) {
++    if (!this.hold) return this.extra;
++    const { start, beats } = this.hold;
++    return this.extra + Math.floor((elapsed - this.extra - start) / beats) * beats;
++  }
++
++  position(now, song) {
++    const raw = (now - this.origin) / this.seconds;
++    const elapsed = Math.abs(raw - Math.round(raw)) < 1e-9 ? Math.round(raw) : raw;
++    const beat = elapsed - this._offset(elapsed);
++    const section = song.sections.findLast(row => row.start <= beat);
++    return { beat, elapsed, section, song, hold: this.hold };
++  }
++
++  toggle({ song, section, elapsed }) {
++    this.extra = this._offset(elapsed);
++    const range = this.hold ?? region(song.sections, section);
++    this.hold = this.hold ? null : range;
++    return this.time(this.extra + range.start + range.beats);
++  }
++
++  // Project just the current pass and enough future passes for lookahead.
++  // A span can begin before the selected region. Preserve its original
++  // phase and natural exit so releasing the hold can restore a long gate.
++  window(source, now, lookahead, previous) {
++    const offset = this._offset((now - this.origin + 1e-9) / this.seconds);
++    const { start, beats } = this.hold ?? { start: 0, beats: Infinity };
++    const count = this.hold ? 2 + Math.ceil(lookahead / (beats * this.seconds)) : 1;
++    const spans = [], jumps = [];
++    for (let pass = 0; pass < count; pass++) {
++      const extra = offset + (pass ? pass * beats : 0);
++      const shift = extra * this.seconds;
++      const from = this.time(start + extra), to = this.time(start + extra + beats);
++      if (this.hold) jumps.push(previous?.jumps.find(jump => jump.origin === to) ?? { origin: to });
++      for (const span of source) {
++        const phase = span.start + shift, exit = span.end + shift;
++        if (phase >= to - 1e-9) break;
++        if (exit <= from + 1e-9) continue;
++        spans.push({ phase, exit, start: Math.max(phase, from), end: Math.min(exit, to),
++          phrase: span.phrase, origin: this.time(extra) });
++      }
++    }
++    return { spans, jumps, origin: this.time(offset) };
++  }
++}
+diff --git a/src/engine/track-player.js b/src/engine/track-player.js
+index 919064d..f085f5a 100644
+--- a/src/engine/track-player.js
++++ b/src/engine/track-player.js
+@@ -1,4 +1,5 @@
+ import { LoopPlayer } from './loop-player.js';
++import { SongClock } from './song-clock.js';
+ 
+ // All tracks read one clock. Their lengths, subdivisions and edit boundaries
+ // are independent. Keep the original flat loop as a single playable part.
+@@ -62,8 +63,13 @@ export class TrackPlayer {
+     this._songPending = false;
+   }
+ 
++  get _songEnd() {
++    if (!this._song || this._timeline.hold) return Infinity;
++    return this._timeline.time(this._song.beats + this._timeline.extra);
++  }
++
+   get running() {
+-    if (this._song && this.clock.currentTime + 1e-9 >= this._origin + this._song.beats * 60 / this._tempo) {
++    if (this.clock.currentTime + 1e-9 >= this._songEnd) {
+       // The audio scheduler already booked every note-off, including the
+       // last one. Only retire the clocks, leaving the release tails alone.
+       this.stop({ letRing: true });
+@@ -75,11 +81,22 @@ export class TrackPlayer {
+ 
+   songPosition() {
+     if (!this.running || !this._song) return null;
+-    const song = this._song;
+-    const elapsed = (this.clock.currentTime - this._origin) * this._tempo / 60;
+-    const beat = Math.abs(elapsed - Math.round(elapsed)) < 1e-9 ? Math.round(elapsed) : elapsed;
+-    const section = song.sections.findLast(row => row.start <= beat);
+-    return { beat, section, song };
++    return this._timeline.position(this.clock.currentTime, this._song);
++  }
++
++  get holdingSection() { return !!this._timeline?.hold; }
++
++  toggleSectionHold() {
++    const position = this.songPosition();
++    if (!position) return;
++    const edge = this._timeline.toggle(position);
++    for (const [name, part] of this._parts) {
++      // Releasing the last section can withdraw the beat a mute targeted.
++      const muteAt = part.muteTime;
++      if (muteAt != null && muteAt + 1e-9 >= this._songEnd) this.setMuted(name, part.muted);
++      part.followSong(this._timeline, edge);
++    }
++    this._trial?.take.followSong(this._timeline, edge);
+   }
+ 
+   get pending() {
+@@ -101,6 +118,7 @@ export class TrackPlayer {
+     this._tempo = tempo;
+     this._origin = this.clock.currentTime;
+     this._song = score?.song ?? null;
++    if (this._song) this._timeline = new SongClock(this._origin, tempo);
+     for (const track of activeTracks(score)) {
+       const player = new LoopPlayer(this.engine);
+       player.setMuted(this.isMuted(track.name));
+@@ -211,6 +229,7 @@ export class TrackPlayer {
+     this._trial = null;
+     this._change = null;
+     this._song = null;
++    this._timeline = null;
+     this._songPending = false;
+     this._preview.stopAudition();
+   }
+@@ -272,7 +291,7 @@ export class TrackPlayer {
+     this._advance(now);
+     const at = nextGrid(this._origin, now, 60 / this._tempo);
+     // The end of a finite song isn't the downbeat of another pass.
+-    if (this._song && at + 1e-9 >= this._origin + this._song.beats * 60 / this._tempo) return;
++    if (at + 1e-9 >= this._songEnd) return;
+     part.toggleMuteAt(at);
+     if (this._trial?.name === name) this._trial.take.toggleMuteAt(at);
+   }
+diff --git a/src/ui/sequencer.css b/src/ui/sequencer.css
+index fcf34a7..5be69d8 100644
+--- a/src/ui/sequencer.css
++++ b/src/ui/sequencer.css
+@@ -146,16 +146,23 @@
+ #sequencer #loop-song-name { padding: 4px 0; font-weight: 700; }
+ #loop-song-name:hover { text-decoration: underline 2px var(--mark); text-underline-offset: 3px; }
+ #loop-song-count { min-width: 10ch; }
+-#loop-song-label {
+-  max-width: 14ch;
+-  min-width: 7ch;
++#sequencer #loop-song-label:where(:not([hidden])) {
++  display: flex;
++  align-items: center;
++  gap: 5px;
++  max-width: 16ch;
++  min-width: 8ch;
++  padding: 6px;
+   font-weight: 700;
+-  text-overflow: ellipsis;
+-  overflow: hidden;
+-  text-decoration: underline 2px var(--mark);
+-  text-underline-offset: 2px;
+-  padding-bottom: 2px;
++  touch-action: manipulation;
+ }
++#loop-song-label svg { flex: none; }
++#loop-song-label span { overflow: hidden; text-overflow: ellipsis; }
++#sequencer #loop-song-label[aria-pressed=true] {
++  background: var(--mark);
++  color: var(--bg-deep);
++}
++[data-theme="riso"] #sequencer #loop-song-label[aria-pressed=true] { color: var(--ink); }
+ #loop-song-time { text-align: right; min-width: 5ch; }
+ #sequencer #loop-song-map {
+   position: relative;
+@@ -169,6 +176,11 @@
+ #loop-song-map path + path { stroke: var(--bg-deep); stroke-width: 3px; vector-effect: non-scaling-stroke; }
+ #loop-song-map :is(span,i) { position: absolute; inset-block: 0; background: var(--mark); }
+ #loop-song-map span { opacity: .2; }
++#loop-song-map span.repeating {
++  opacity: 1;
++  background: color-mix(in srgb, var(--mark) 35%, transparent);
++  border-block: 2px solid var(--mark);
++}
+ #loop-song-map i { width: 3px; margin-left: -1px; }
+ .loop-score { display: flex; align-items: center; }
+ #loop-parts {
+@@ -393,7 +405,8 @@
+   #loop-phrase { min-width: 0; max-width: 9ch; }
+   .loop-toolbar:has(#loop-phrase:not([hidden])) .loop-metrics { gap: 5px; }
+   #loop-phrase:not([hidden]) + #loop-count { display: none; }
+-  #loop-song-label { min-width: 5ch; max-width: 7ch; }
++  #sequencer #loop-song-label { max-width: 12ch; min-width: 8ch; padding: 4px; }
++  #sequencer #loop-song-name, #sequencer #loop-song-label { min-height: 42px; }
+   #loop-song { font-size: 12px; gap: 6px; margin-top: 1px; padding-block: 0; }
+   #loop-song-map path + path { stroke-width: 1.5px; }
+   #loop-song-count { min-width: 8ch; }
+diff --git a/src/ui/sequencer.js b/src/ui/sequencer.js
+index d3e2608..691e034 100644
+--- a/src/ui/sequencer.js
++++ b/src/ui/sequencer.js
+@@ -92,6 +92,9 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
+     if (!valid || dirty || player.songPending) return;
+     jump(line);
+     view.focus();
++  }, () => {
++    player.toggleSectionHold();
++    map.paint(player.songPosition(), motion.matches);
+   });
+   // A flat loop is its own selected track. Multi-track scores reuse the
+   // same editor gestures and ruler for whichever part has focus.
+diff --git a/src/ui/song-map.js b/src/ui/song-map.js
+index d9fb952..07c36af 100644
+--- a/src/ui/song-map.js
++++ b/src/ui/song-map.js
+@@ -1,6 +1,6 @@
+ // Each horizontal lane follows one track across the whole song. Its width
+ // is measured in beats, independent of the selected track's step size.
+-export function createSongMap(container, goTo) {
++export function createSongMap(container, goTo, repeat) {
+   const button = container.querySelector('#loop-song-map');
+   const label = container.querySelector('#loop-song-name');
+   const count = container.querySelector('#loop-song-count');
+@@ -9,7 +9,9 @@ export function createSongMap(container, goTo) {
+   const svg = button.querySelector('svg');
+   const sectionMark = button.querySelector('span');
+   const head = button.querySelector('i');
+-  let song, tempo, active, lastBeat, lastSecond;
++  let song, tempo, active, held, lastBeat, lastSecond;
++
++  name.onclick = repeat;
+ 
+   label.onclick = () => goTo(song.line);
+   button.onclick = event => {
+@@ -27,7 +29,6 @@ export function createSongMap(container, goTo) {
+     song = score.song;
+     tempo = bpm;
+     if (!song) return;
+-    name.hidden = !song.sections.some(row => row.label);
+     const names = score.tracks.map(t => t.name);
+     let lanes = '', cuts = '';
+     for (const { start, beats, tracks } of song.sections) {
+@@ -38,33 +39,42 @@ export function createSongMap(container, goTo) {
+     svg.firstChild.setAttribute('d', lanes);
+     svg.lastChild.setAttribute('d', cuts);
+     button.title = 'Go to a section in the score';
+-    active = lastBeat = lastSecond = undefined;
++    active = held = lastBeat = lastSecond = undefined;
+     paint(null);
+   }
+ 
+   function paint(position, reducedMotion) {
+     if (!song) return;
+     const beat = position ? Math.floor(position.beat) : null;
+-    if (lastBeat !== beat) {
++    const hold = position?.hold;
++    if (lastBeat !== beat || held !== !!hold) {
+       const bars = Math.ceil(song.beats / 4);
+       count.textContent = position ? 'bar ' + (1 + Math.floor(beat / 4)) + ' / ' + bars
+         : song.beats % 4 ? song.beats + (song.beats === 1 ? ' beat' : ' beats')
+         : bars + (bars === 1 ? ' bar' : ' bars');
+       lastBeat = beat;
+     }
+-    const seconds = position ? Math.floor(position.beat * 60 / tempo) : Math.round(song.beats * 60 / tempo);
++    // Bars and the playhead follow the score. The clock follows the take.
++    const seconds = position ? Math.floor(position.elapsed * 60 / tempo) : Math.round(song.beats * 60 / tempo);
+     if (seconds !== lastSecond) {
+       clock.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+       lastSecond = seconds;
+     }
+     const section = position?.section ?? null;
+-    if (active !== section) {
++    if (active !== section || held !== !!hold) {
+       active = section;
+-      name.textContent = active?.label ?? '';
++      held = !!hold;
++      name.hidden = !active;
++      name.setAttribute('aria-pressed', held);
+       head.hidden = sectionMark.hidden = !active;
++      sectionMark.classList.toggle('repeating', held);
+       if (active) {
+-        sectionMark.style.left = active.start / song.beats * 100 + '%';
+-        sectionMark.style.width = active.beats / song.beats * 100 + '%';
++        name.querySelector('span').textContent = active.label || 'repeat';
++        name.title = held ? 'Finish this pass and continue' : 'Repeat ' + (active.label || 'this section');
++        name.setAttribute('aria-label', name.title);
++        const range = hold ?? active;
++        sectionMark.style.left = range.start / song.beats * 100 + '%';
++        sectionMark.style.width = range.beats / song.beats * 100 + '%';
+       }
+     }
+     if (position) head.style.left = (reducedMotion ? beat : position.beat) / song.beats * 100 + '%';
+diff --git a/test/playback.html b/test/playback.html
+index f2b66db..d76769a 100644
+--- a/test/playback.html
++++ b/test/playback.html
+@@ -178,6 +178,53 @@ async function checkAudition() {
+   log(`${pass ? 'PASS' : 'FAIL'}  Compare, cancel and keep · phase error ${restored} / ${keptError} · change ${changed.toFixed(3)} · minimum RMS ${floor.toFixed(3)}`);
+ }
+ 
++// The second beat is muted. Only the repeat can make the third beat
++// audible, and the fourth must go quiet after the player releases it.
++async function checkSection() {
++  const { loop, errors } = parser.parse(`song
++  1 beat intro: sky
++  1 beat verse: sky
++  1 beat outro: gap
++loop signal
++  track sky
++    note a4 for 16
++  track gap
++    rest for 16
++master
++  sustain 100
++  release 10
++oscillator body
++  wave sine
++  sustain 100
++  volume 40`);
++  if (errors.length) throw new Error(JSON.stringify(errors));
++  const ctx = new OfflineAudioContext(1, 2 * sampleRate, sampleRate);
++  const engine = new AudioEngine(ctx, instanceStore);
++  const transport = new Transport(ctx);
++  engine.setTransport(transport);
++  const player = new TrackPlayer(engine);
++  player.start(loop, 120);
++  const actions = new Map([
++    [6, () => player.toggleMuteOnBeat('sky')],
++    [27, () => player.toggleSectionHold()],
++    [30, () => player.toggleMuteOnBeat('sky')],
++    [51, () => player.toggleSectionHold()],
++  ]);
++  const steps = Array.from({ length: 79 }, (_, index) => ctx.suspend((index + 1) / 40).then(() => {
++    try {
++      transport._tick();
++      actions.get(index + 1)?.();
++    } finally { ctx.resume(); }
++  }));
++  const audio = (await ctx.startRendering()).getChannelData(0);
++  await Promise.all(steps);
++  const hits = [.25, .48, .55, .95, 1.08, 1.45, 1.6, 1.9].map(t => {
++    const start = Math.round(t * sampleRate);
++    return audio.subarray(start, start + 480).some(v => Math.abs(v) > .02) ? '1' : '0';
++  }).join('');
++  log(`${hits === '11001100' ? 'PASS' : 'FAIL'}  Beat mutes across a repeated section · hits ${hits}`);
++}
++
+ async function run() {
+   initializeChordValues();
+   initializeParser();
+@@ -204,6 +251,7 @@ async function run() {
+   const audible = edited.slice(5.6 * sampleRate, 5.9 * sampleRate).some(v => Math.abs(v) > .01);
+   log(`${audible && peakError < 1e-5 ? 'PASS' : 'FAIL'}  Cancel tempo change during hold · peak difference ${peakError}`);
+   await checkAudition();
++  await checkSection();
+ }
+ run().catch(error => log('FAIL  ' + error));
+ </script>
+diff --git a/test/section-hold.test.js b/test/section-hold.test.js
+new file mode 100644
+index 0000000..25bb8e4
+--- /dev/null
++++ b/test/section-hold.test.js
+@@ -0,0 +1,182 @@
++import { describe, expect, it } from 'vitest';
++import * as schemas from '../src/dsl/schemas.js';
++import { InstanceStore } from '../src/dsl/instance-store.js';
++import { Parser } from '../src/dsl/parser.js';
++import { AudioEngine } from '../src/engine/engine.js';
++import { TrackPlayer } from '../src/engine/track-player.js';
++import { Transport } from '../src/engine/transport.js';
++import { fakeContext } from './helpers/fake-audio.js';
++
++schemas.initializeChordValues();
++
++const tracks = `oscillator main
++instrument horn
++  oscillator brass
++loop day
++  track sky
++    note g4 for 128
++  track pulse
++    note c3
++    note d3
++    note e3
++  track keys
++    phrase verse
++      note b4
++      note b5
++      note b6
++    phrase chorus
++      note f3 for 12
++song`;
++
++const score = tracks + `
++  1 beat sky pulse keys.verse
++  1 beat verse: sky pulse keys
++  1 beat verse: sky keys
++  1 beat chorus: sky pulse keys
++  1 beat verse: sky pulse keys`;
++
++function play(doc = score, { tempo = 120, origin = 0, lookahead = 0.1 } = {}) {
++  const clock = fakeContext();
++  clock.currentTime = origin;
++  const engine = new AudioEngine(clock, new InstanceStore());
++  const transport = new Transport(clock, { lookahead });
++  engine.setTransport(transport);
++  const player = new TrackPlayer(engine);
++  function parse(text) {
++    const { loop, errors } = new Parser(schemas, engine.store).parse(text);
++    expect(errors).toEqual([]);
++    return loop;
++  }
++  const loop = parse(doc);
++  player.start(loop, tempo);
++  const tick = t => {
++    clock.currentTime = origin + t;
++    transport._tick();
++  };
++  // Keep finished voices for inspection, except those actively withdrawn.
++  const voices = () => [...engine.voices.values()];
++  return { player, engine, transport, tick, voices, parse, loop };
++}
++
++describe('Hold the current section', () => {
++  it.each([0.1, 2])('repeats adjacent verse rows, preserves phase and releases into the chorus (%ss lookahead)', lookahead => {
++    const { player, tick, voices, transport, loop } = play(score, { lookahead });
++    const before = JSON.stringify(loop);
++    for (let i = 1; i <= 180; i++) {
++      tick(i / 40);
++      if (i === 58 || i === 139) player.toggleSectionHold();
++      if (i === 60 || i === 100) {
++        expect(player.songPosition()).toMatchObject({
++          beat: 1, elapsed: i / 20, hold: { start: 1, beats: 2 }, section: { label: 'verse' },
++        });
++        expect(player.position('pulse').event.pitch).toBe('e3');
++        expect(player.position('keys').event.pitch).toBe('b6');
++      }
++      if (i === 140) expect(player.songPosition()).toMatchObject({
++        beat: 3, elapsed: 7, hold: null, section: { label: 'chorus' },
++      });
++    }
++    expect(voices().filter(v => v.noteName === 'f3').map(v => v.startTime)).toEqual([3.5]);
++    expect(voices().filter(v => v.noteName === 'g4').map(v => [v.startTime, v.releaseAt])).toEqual([
++      [0, 1.5], [1.5, 2.5], [2.5, 4.5],
++    ]);
++    expect(player.running).toBe(false);
++    expect(transport.queue).toHaveLength(0);
++    expect(JSON.stringify(loop)).toBe(before);
++  });
++
++  it('undoes a last-moment jump without reattacking a held note', () => {
++    const { player, voices, tick } = play();
++    const [held] = voices();
++    tick(1.45);
++    player.toggleSectionHold();
++    expect(held.releaseAt).toBe(1.5);
++    expect(held.oscillators[0].osc.stops.at(-1)).toBe(held.endTime);
++    tick(1.499);
++    player.toggleSectionHold();
++    expect(held.releaseAt).toBe(2.5);
++    expect(held.oscillators[0].osc.stops.at(-1)).toBe(held.endTime);
++    expect(voices().filter(v => v.noteName === 'g4')).toEqual([held]);
++    expect(voices().filter(v => v.startTime === 1.5).map(v => v.noteName).sort()).toEqual(['c3', 'f3']);
++  });
++
++  it('holds a single unlabeled row, even with every part muted across a long stall', () => {
++    const { player, tick, voices, transport } = play(tracks + '\n  1 beat sky\n  1 beat keys.chorus');
++    player.toggleSectionHold();
++    for (const name of ['sky', 'pulse', 'keys']) player.setMuted(name, true);
++    tick(50.2);
++    expect(player.songPosition().hold).toEqual({ start: 0, beats: 1 });
++    expect(player.songPosition().beat).toBeCloseTo(0.4);
++    expect(transport.queue).toHaveLength(0);
++    player.toggleMuteOnBeat('sky');
++    player.setMuted('keys', false);
++    tick(50.55);
++    expect(voices()).toMatchObject([{ startTime: 50.5, releaseAt: 51, noteName: 'g4' }]);
++    player.toggleSectionHold();
++    tick(50.95);
++    expect(voices().at(-1)).toMatchObject({ startTime: 51, releaseAt: 51.5, noteName: 'f3' });
++    tick(51.5);
++    expect(player.running).toBe(false);
++  });
++
++  it('rejoins the current pass after missed windows and counts repeated holds from the original clock', () => {
++    const beat = 60 / 137;
++    const { player, voices, tick } = play(score, { tempo: 137, origin: 17 });
++    tick(1.2 * beat);
++    player.toggleSectionHold();
++    tick(10001.2 * beat);
++    expect(player.songPosition().beat).toBeCloseTo(1.2);
++    expect(voices().filter(v => v.noteName === 'g4').at(-1).startTime).toBeCloseTo(17 + 10001.2 * beat);
++    player.toggleSectionHold();
++    tick(10003.1 * beat);
++    player.toggleSectionHold();
++    tick(10006 * beat);
++    expect(player.songPosition()).toMatchObject({ beat: 3, elapsed: 10006, hold: { start: 3, beats: 1 } });
++    player.toggleSectionHold();
++    tick(10008 * beat);
++    expect(player.running).toBe(false);
++  });
++
++  it('retains the candidate through Keep while deferring edits to the arrangement', () => {
++    const { player, engine, tick, voices, parse } = play();
++    const assigned = score.replace('track sky', 'track sky\n    instrument horn');
++    tick(0.8);
++    player.previewInstrument('sky', engine.instrumentFor('horn'));
++    player.toggleSectionHold();
++    tick(1.48);
++    player.compareInstrument(true);
++    player.keepInstrument();
++    player.queue(parse(assigned), 120);
++    tick(1.6);
++    const horn = voices().find(v => v.instrument === 'horn' && v.startTime === 1.5);
++    expect(horn).toMatchObject({ releaseAt: 2.5, audible: true });
++    player.queue(parse(assigned.replace('1 beat chorus:', '1 bar chorus:')), 100);
++    expect(player.songPending).toBe(true);
++    player.toggleSectionHold();
++    expect(horn.releaseAt).toBe(3.5);
++    tick(3.5);
++    expect(player.running).toBe(false);
++  });
++
++  it('holds the final row until released and never carries a pending jump or mute into replay', () => {
++    const { player, loop, tick, transport } = play();
++    tick(2.45);
++    player.toggleSectionHold();
++    tick(2.95);
++    player.toggleMuteOnBeat('sky');
++    expect(player.mutePending('sky')).toBe(true);
++    player.toggleSectionHold();
++    expect(player.mutePending('sky')).toBe(false);
++    tick(3);
++    expect(player.running).toBe(false);
++    expect(player.isMuted('sky')).toBe(false);
++    player.start(loop, 120);
++    player.toggleSectionHold();
++    player.stop();
++    player.toggleSectionHold();
++    expect(player.holdingSection).toBe(false);
++    expect(transport.queue).toHaveLength(0);
++    player.start(loop, 120);
++    expect(player.songPosition()).toMatchObject({ beat: 0, elapsed: 0, hold: null });
++  });
++});

@@ -1,0 +1,1082 @@
+diff --git a/design/audition/README.md b/design/audition/README.md
+new file mode 100644
+index 0000000..434433a
+--- /dev/null
++++ b/design/audition/README.md
+@@ -0,0 +1,31 @@
++# Trying sounds on Daybreak
++
++An optional, playable design study for the voices branch. Open `/design/audition/` on the localhost URL printed by `npm run dev`. Nothing in `src/` imports this experiment. The normal production build still starts at the editor. The study reads the Daybreak preset and never opens the user's library or writes to storage.
++
++## The listening test
++
++1. Press **play**. In **In place**, choose **glass** on **melody**. Hold **lantern** or press R. Lift to return to Glass. Compare under the same chord. Left and right change the choice. A through K play white keys, with W, E, T, Y and U on the black keys.
++2. Choose **chords**. The trial on melody disappears. Try **felt** after the first two beats. The initial switch can strike the sustained chord again. Compare a few times. The original now continues under a closed fader, so comparing does not restart either take.
++3. **View score** while listening. The written assignment is unchanged. **Keep** writes the assignment and adds a definition only if needed. **Undo** restores both in a single step. Download the text from **View score** to edit it in Clarity.
++4. Compare the other designs. **Keys first** plays a candidate over the old part. Switch **in loop** on to hear the rhythm take it up. **Hold** changes the part for the duration of a press. Releasing restores the original, and Keep applies the last sound you held.
++
++## What belongs in the editor
++
++Start with **In place** on a track's existing instrument name. It leaves two hands free and keeps the original a single press away. Keep the arrow shortcuts. The three tabs are for design review only. On phones keep the proposed change beside the commit action. Retain the short instrument names. An author can call an instrument `lantern` even if its implementation changes.
++
++The track is the unit of change. A second track using the same instrument should sound exactly as before. Keep references an existing instrument by name or inserts a new definition without overwriting the original. A new oscillator definition has no implicit link to Dawn. For real documents use `newInstrument` to avoid name collisions and invalidate any pending trial if the score changes. Escape, switching tracks and cancelling should leave the text byte-for-byte intact.
++
++## Code boundaries
++
++- `session.js` owns the temporary choice and the written score. It uses the existing parser and `changeTrackInstrument`. In the editor dispatch that change to the real CodeMirror history. The demo holds immutable states to make Undo easy to inspect.
++- `player.js` uses Clarity’s audio clock, worklets, actual track volumes and shared room. At most one extra part runs. A first listen joins at the current step. A comparison changes two gains before the room. The chosen take stays alive through Keep. The study routes each voice's output with a local adapter. Before adopting it add a supported output destination to the engine and test stealing, tails and CPU cost on a physical phone.
++- `study.js`, `study.css` and `index.html` are a review surface. The existing wordmark, landscape and score geometry come from Clarity. Keyboard handles never go through the sequencer's write path. Hiding the tab stops playback. The study has no microphone or network dependency at runtime beyond local assets and optional reference links.
++- Run `npm test -- design/audition` for all 25 instrument pairings, exact undo and the simulated held chord. That test replaces the h1 audio node. Use `npm test -- test/h1-render.test.js` for DSP, then listen in a browser.
++
++## Limits and next test
++
++This is one eight-bar loop and five named sounds in the default palette. Levels follow the written patch. Listen for level bias when comparing. Before integration, test a muted track, repeated notes, scheduled rests, theme contrast and First Light's 16-bar Horizon hold. A song needs the same phrase boundaries as `TrackPlayer`. A part may be silent for a whole section. Keys should still work and the chooser should never unmute it.
++
++## References
++
++The [OP–XY preset control](https://assets.teenage.engineering/_img/6a452a3b31b95d1c6dbb44bb_original.pdf#page=56) informed the track entry point. The [EP–133 sound controls](https://teenage.engineering/guides/ep-133/modes) suggested stepping through a short list from a pad. The [PO–33 FX controls](https://teenage.engineering/guides/po-33/en) suggested a momentary comparison. Fable contributed initial design hypotheses and reviewed the rendered studies. Clarity is Nick Pyati’s instrument. See [h1 credits](../../vendor/h1/README.md) for Kalimba and Aurora.
+diff --git a/design/audition/graphics.js b/design/audition/graphics.js
+new file mode 100644
+index 0000000..eb9d5f9
+--- /dev/null
++++ b/design/audition/graphics.js
+@@ -0,0 +1,70 @@
++// Keep these two drawings local to the study so the editor can keep its original panels.
++export function horizonPrint(position, { mallet, ripple, linger, sink }, { glow, drift, surge, halo }) {
++  const sky = Number.isFinite(position) ? Math.min(1, Math.max(0, position)) : 0;
++  const sun = 101 - sky * 61;
++  const bridge = 91 + sink * .09;
++  const paper = 'var(--bg-deep)';
++  let tines = '', waves = '';
++  for (let i = 0; i < 12; i++) {
++    const x = 19 + i * 11;
++    const weight = 1 - Math.abs(i - 5.5) / 6;
++    const length = 12 + weight * (16 + linger * .16) + ripple * .055 * Math.sin(i * 1.6);
++    const fill = Math.min(100, Math.max(0, (weight - 1 + mallet / 100) * 600 + 50));
++    tines += `<rect class="tine" data-pitch="${i}" x="${x}" y="${bridge}" width="7" height="${length.toFixed(1)}" rx="3.5"
++      fill="color-mix(in srgb, var(--tines) ${fill}%, currentColor)"/>`;
++  }
++
++  // Two crests bending past one another. Beziers keep the print sharp
++  // while allowing the slider to redraw the whole family cheaply.
++  for (let i = 0; i <= 16; i++) {
++    const t = i / 16;
++    const crest = 244 + drift * .65 + (94 + .48 * halo) * t;
++    const y = 86 - (39 + .38 * glow) * (1 - .6 * t);
++    const slope = (crest - 110) * (.25 + surge * .0035);
++    const tail = (480 - crest) * (.16 + .004 * halo);
++    const d = `M108 87 C${crest - slope} 87 ${crest - slope} ${y} ${crest} ${y}
++      C${crest + tail} ${y} ${457 - surge * .65} 87 480 87`;
++    waves += `<path d="${d}" fill="${i === 16 ? 'var(--air)' : paper}" />`;
++  }
++  return `<svg aria-hidden="true" viewBox="0 0 480 154" fill="none">
++    <circle cx="83" cy="${sun}" r="37" fill="var(--sun)"/>
++    <rect y="87" width="480" height="63" fill="${paper}"/>
++    <g class="ridge" stroke="currentColor" stroke-width="1.2">${waves}</g>
++    <path d="M0 87H480" stroke="currentColor" stroke-width="2"/>
++    ${tines}
++  </svg>`;
++}
++
++// One repeat per track. Use the score's exact step units for x, including
++// the silences. The y axis follows the written roots within each phrase.
++// A minimum octave keeps tiny intervals from looking like giant leaps.
++export function trackContour({ length, step = 1, events }) {
++  const pitches = events.filter(e => e.midi != null).map(e => e.midi);
++  const low = pitches.length ? Math.min(...pitches) : 0;
++  const high = pitches.length ? Math.max(...pitches) : 0;
++  const center = (low + high) / 2;
++  const scale = 22 / Math.max(12, high - low);
++  const strokes = new Map();
++  let attacks = '', bars = '';
++  let previous;
++  for (const event of events) {
++    if (event.midi == null) {
++      previous = null;
++      continue;
++    }
++    const y = 16 - Math.round((event.midi - center) * scale);
++    strokes.set(event, `M${event.start} ${y}h${event.duration}`);
++    // A thin paper cut separates attacks without moving either endpoint.
++    // Chord changes on the same held note leave an uninterrupted stroke.
++    if (previous && (event.groupLine == null || previous.groupLine !== event.groupLine)) {
++      attacks += `M${event.start} ${y - 3}v6`;
++    }
++    previous = event;
++  }
++
++  // Subdivide only at whole bars. Use wider intervals for long phrases.
++  let stride = 1 / step;
++  while (length > 8 * stride) stride *= 2;
++  for (let x = stride; x < length; x += stride) bars += `M${x} 1v30`;
++  return { notes: [...strokes.values()].join(''), strokes, attacks, bars };
++}
+diff --git a/design/audition/index.html b/design/audition/index.html
+new file mode 100644
+index 0000000..ae1cda8
+--- /dev/null
++++ b/design/audition/index.html
+@@ -0,0 +1,88 @@
++<!doctype html>
++<html lang="en">
++<head>
++  <meta charset="utf-8">
++  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
++  <meta name="robots" content="noindex, nofollow, noarchive">
++  <meta name="theme-color" content="#f3f1ec">
++  <link rel="icon" href="data:,">
++  <title>Clarity · Sound studies</title>
++  <link rel="stylesheet" href="./study.css">
++</head>
++<body>
++  <header>
++    <div id="brand"></div>
++    <span>sound studies</span>
++    <button id="view">view score <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.45" fill="none"><path d="M1 9 9 1 M1.8 1H9v7.2"/></svg></button>
++  </header>
++  <main>
++    <aside>
++      <h1>Try a sound</h1>
++      <nav aria-label="Audition design">
++        <button><small>01</small>In place</button>
++        <button><small>02</small>Keys first</button>
++        <button><small>03</small>Hold</button>
++      </nav>
++      <p id="hint"></p>
++      <div class="paper">
++        <h2>In the score</h2>
++        <div id="written"></div>
++        <p id="effect"></p>
++      </div>
++    </aside>
++    <section aria-label="Daybreak">
++      <div id="sky"></div>
++      <div class="transport">
++        <button id="play"><i></i><span>play</span></button>
++        <h2>daybreak</h2>
++        <span id="bpm">92 bpm</span>
++        <span id="bar">01 / 08</span>
++      </div>
++      <div id="tracks" role="group" aria-label="Choose a track"></div>
++      <div id="options">
++        <div class="choices" role="group" aria-label="Instruments"></div>
++        <div class="wheel">
++          <button id="prev" aria-label="Previous sound">‹</button>
++          <span>keys <strong></strong></span>
++          <button id="next" aria-label="Next sound">›</button>
++          <button id="withLoop">in loop</button>
++        </div>
++        <div class="plan">
++          <span id="consequence"></span>
++          <span id="summary" role="status"></span>
++          <button id="compare" aria-keyshortcuts="R"></button>
++          <button id="cancel">cancel</button>
++          <button id="keep">keep</button>
++          <button id="undo">undo</button>
++        </div>
++      </div>
++      <div id="keys" role="group" aria-label="Play keys"></div>
++      <div id="error" role="alert"></div>
++    </section>
++  </main>
++  <footer>
++    <details>
++      <summary>Design notes &amp; references</summary>
++      <div class="notes">
++        <article><h3>01 &nbsp; In place</h3>
++          <p>The <a href="https://assets.teenage.engineering/_img/6a452a3b31b95d1c6dbb44bb_original.pdf#page=56">OP–XY preset browser</a> starts from a track. Here the assigned sound stays visible while a second sound takes its part. Hold the original or press R to compare. The left and right arrow keys step through sounds. Play notes with A through K and the black keys just above them.</p>
++        </article>
++        <article><h3>02 &nbsp; Keys first</h3>
++          <p>The <a href="https://teenage.engineering/guides/ep-133/modes">EP–133</a> steps through sounds on a selected pad. Here you can play a new instrument over your own melody. Switch on <b>in loop</b> to hear it take over the part.</p>
++        </article>
++        <article><h3>03 &nbsp; Hold</h3>
++          <p>On the <a href="https://teenage.engineering/guides/po-33/en">PO–33</a> a held effect can become part of a performance. Here a press temporarily lends a different sound to a track. Release to return. Keep writes your last choice.</p>
++        </article>
++      </div>
++      <p>The study uses Clarity’s actual Daybreak score. A new sound joins a held note with a fresh attack. Hold the original to compare both takes as they continue in time. Changing track or study cancels a trial. Stopping or hiding the page ends playback. Only a downloaded score survives a reload.</p>
++      <p>Clarity by Nick Pyati. Kalimba and Aurora use <button id="licence">Jake Handy’s h1</button>. Audition studies for Corey’s fork, designed with Fable.</p>
++    </details>
++    <span>daybreak &nbsp; / &nbsp; 8 bars</span>
++  </footer>
++  <dialog aria-labelledby="title">
++    <form method="dialog"><h2 id="title">Daybreak</h2><a id="download" download="Daybreak.clarity.txt">save score</a><button>close</button></form>
++    <pre></pre>
++  </dialog>
++  <script type="module" src="./study.js"></script>
++</body>
++</html>
+diff --git a/design/audition/player.js b/design/audition/player.js
+new file mode 100644
+index 0000000..99fd23c
+--- /dev/null
++++ b/design/audition/player.js
+@@ -0,0 +1,131 @@
++import { AudioEngine } from '../../src/engine/engine.js';
++import { LoopPlayer } from '../../src/engine/loop-player.js';
++import { Transport } from '../../src/engine/transport.js';
++import { prepareH1 } from '../../src/engine/h1/index.js';
++import { catalogue } from './session.js';
++
++// Study-only adapter. Give a part its own fader ahead of Clarity's shared
++// room. Manual notes and other uses of the same instrument skip this fader.
++// The editor would need a supported output argument on voiceOn instead.
++function routed(engine, output) {
++  const lane = Object.create(engine);
++  lane.voiceOn = (...args) => {
++    const id = engine.voiceOn(...args);
++    const { outGain } = engine.voices.get(id);
++    outGain.disconnect(engine.busIn);
++    outGain.connect(output);
++    return id;
++  };
++  return lane;
++}
++
++class Take {
++  constructor(engine, track, name, tempo, origin, join = false) {
++    this.name = name;
++    this.ctx = engine.audioContext;
++    this.fader = this.ctx.createGain();
++    this.fader.connect(engine.busIn);
++    this.player = new LoopPlayer(routed(engine, this.fader));
++    // Skip elapsed steps. The first listen starts a fresh attack for any
++    // remaining gate. After that both takes follow the same clock.
++    if (join) this.player.setMuted(true);
++    this.player.start({ ...track, instrument: name }, tempo, origin);
++    if (join) this.player.setMuted(false);
++  }
++
++  listen(on) {
++    if (this.on === on) return;
++    this.on = on;
++    this.fader.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.004);
++  }
++
++  stop() {
++    this.player.stop();
++    // Leave the short stop fade intact, then release this route.
++    setTimeout(() => this.fader.disconnect(), 100);
++  }
++}
++
++// Daybreak has two repeating tracks. Songs also need active phrase spans.
++// Keep at most one extra take alive, only while comparing a candidate.
++export class Player {
++  running = false;
++  players = [];
++  handles = new Map();
++  constructor(onError) {
++    this.onError = onError;
++    Object.assign(this, catalogue());
++    this.period = this.tracks[0].length * this.tracks[0].step * 240 / this.tempo;
++  }
++
++  startAudio() {
++    if (!this.ctx) {
++      this.ctx = new AudioContext();
++      this.engine = new AudioEngine(this.ctx, this.store);
++      this.engine.onVoiceError = this.onError;
++      this.engine.setTransport(new Transport(this.ctx));
++      this.engine.applySnapshot();
++    }
++    // A new gesture can retry an interrupted download. Scheduled notes cannot.
++    return Promise.all([prepareH1(this.ctx), this.ctx.state === 'running' ? null : this.ctx.resume()]);
++  }
++
++  start(session) {
++    this.engine.transport.start();
++    this.origin = this.ctx.currentTime;
++    this.running = true;
++    this.update(session);
++  }
++
++  update(session) {
++    if (!this.running) return;
++    const parts = session.parts;
++    this.tracks.forEach((track, i) => {
++      const written = session.tracks[i].instrument;
++      const proposed = session.focus === i ? session.proposed : null;
++      const takes = this.players[i] ??= new Map();
++      for (const [name, take] of takes) {
++        if (name === written || name === proposed) continue;
++        take.stop();
++        takes.delete(name);
++      }
++      // The take we just kept becomes the written take without restarting.
++      for (const name of [written, proposed]) {
++        if (!name || takes.has(name)) continue;
++        if (name === proposed && parts[i] !== name) continue;
++        const join = this.ctx.currentTime > this.origin + 0.003;
++        const take = new Take(this.engine, track, name, this.tempo, this.origin, join);
++        take.fader.gain.value = name === parts[i] ? 1 : 0;
++        takes.set(name, take);
++      }
++      for (const [name, take] of takes) take.listen(name === parts[i]);
++    });
++  }
++
++  get position() {
++    return this.running ? ((this.ctx.currentTime - this.origin) / this.period) % 1 : 0;
++  }
++
++  roots() {
++    return this.players.map(takes => takes.values().next().value.player.position()?.event?.midi ?? null);
++  }
++
++  down(id, midi, instrument) {
++    this.up(id);
++    this.handles.set(id, this.engine.noteOn(midi, { instrument, velocity: 93 }));
++  }
++
++  up(id) {
++    this.handles.get(id)?.off();
++    this.handles.delete(id);
++  }
++
++  stop() {
++    for (const id of this.handles.keys()) this.up(id);
++    if (!this.engine?.transport) return;
++    for (const takes of this.players) for (const take of takes.values()) take.stop();
++    this.players = [];
++    this.engine.transport.stop();
++    this.running = false;
++  }
++}
+diff --git a/design/audition/session.js b/design/audition/session.js
+new file mode 100644
+index 0000000..d483abd
+--- /dev/null
++++ b/design/audition/session.js
+@@ -0,0 +1,89 @@
++// The demo's score is separate from the private catalogue used to play previews.
++// All five choices already exist in Clarity. No prototype language is required.
++import { EditorState } from '@codemirror/state';
++import { changeTrackInstrument } from '../../src/editor/loop-edits.js';
++import * as schemas from '../../src/dsl/schemas.js';
++import { InstanceStore } from '../../src/dsl/instance-store.js';
++import { Parser } from '../../src/dsl/parser.js';
++import { TRACK_INSTRUMENTS } from '../../src/track-instruments.js';
++import { PRESETS } from '../../src/presets.js';
++
++schemas.initializeChordValues();
++const initial = PRESETS.find(p => p.name === 'Daybreak').doc;
++export const names = ['lantern', 'mist', 'glass', 'felt', 'tines'];
++
++function parse(text, store = new InstanceStore()) {
++  const score = new Parser(schemas, store).parse(text);
++  if (score.errors.length) throw Error('Invalid study score ' + JSON.stringify(score.errors));
++  return score;
++}
++
++export function catalogue() {
++  const store = new InstanceStore();
++  const extra = names.slice(2).map(name => TRACK_INSTRUMENTS[name]);
++  const { loop, loopTempo } = parse([initial, ...extra].join('\n\n'), store);
++  return { store, tracks: loop.tracks, tempo: loopTempo };
++}
++
++export class Session {
++  mode = 0;
++  focus = 0;
++  proposed = null;
++  comparing = false;
++  inLoop = false;
++  history = [];
++  state = EditorState.create({ doc: initial });
++  score = parse(this.text);
++
++  get text() { return this.state.doc.toString(); }
++  get tracks() { return this.score.loop.tracks; }
++  get original() { return this.tracks[this.focus].instrument; }
++  get keys() { return this.proposed ?? this.original; }
++  get heard() {
++    if (this.mode === 0) return this.comparing ? this.original : this.keys;
++    if (this.mode === 1) return this.inLoop ? this.keys : this.original;
++    return this.comparing ? this.keys : this.original;
++  }
++  get parts() {
++    return this.tracks.map((t, i) => i === this.focus ? this.heard : t.instrument);
++  }
++
++  cancel() {
++    this.proposed = null;
++    this.inLoop = this.comparing = false;
++  }
++
++  select(mode, focus) {
++    this.cancel();
++    this.mode = mode;
++    this.focus = focus;
++  }
++
++  try(name) {
++    if (!names.includes(name)) throw Error('Unknown study instrument');
++    this.proposed = name === this.original ? null : name;
++    this.comparing = false;
++  }
++
++  keep() {
++    if (!this.proposed) return;
++    const name = this.proposed;
++    const defined = this.text.split('\n').includes('instrument ' + name);
++    const changes = changeTrackInstrument(this.state.doc, this.tracks[this.focus], name,
++      defined ? null : TRACK_INSTRUMENTS[name]);
++    const next = this.state.update({ changes }).state;
++    const score = parse(next.doc.toString());
++    this.history.push({ state: this.state, focus: this.focus });
++    this.state = next;
++    this.score = score;
++    this.cancel();
++  }
++
++  undo() {
++    if (!this.history.length) return;
++    const { state, focus } = this.history.pop();
++    this.select(this.mode, focus);
++    this.state = state;
++    this.score = parse(this.text);
++  }
++}
+diff --git a/design/audition/session.test.js b/design/audition/session.test.js
+new file mode 100644
+index 0000000..6e79626
+--- /dev/null
++++ b/design/audition/session.test.js
+@@ -0,0 +1,152 @@
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import { names, Session } from './session.js';
++import { Player } from './player.js';
++import { fakeContext, fakeParam } from '../../test/helpers/fake-audio.js';
++
++vi.mock('../../src/engine/h1/index.js', () => ({
++  prepareH1: async () => {},
++  createH1: (ctx, options) => ({
++    ...options, output: ctx.createGain(), detune: fakeParam(), tail: 2.5,
++    release: vi.fn(), stop: vi.fn(), refresh: vi.fn(),
++  }),
++}));
++
++describe('audition study', () => {
++  it('restores a trial on cancel or changing tracks without modifying the document', () => {
++    const s = new Session();
++    const before = s.text;
++    s.try('felt');
++    expect(s.parts).toEqual(['felt', 'mist']);
++    s.comparing = true;
++    expect(s.parts).toEqual(['lantern', 'mist']);
++    expect(s.keys).toBe('felt');
++    s.cancel();
++    expect(s.keys).toBe('lantern');
++    s.try('glass');
++    s.select(0, 1);
++    expect(s.parts).toEqual(['lantern', 'mist']);
++    expect(s.text).toBe(before);
++    expect(s.history).toHaveLength(0);
++  });
++
++  it('lets the keys play a different instrument until it joins the loop', () => {
++    const s = new Session();
++    s.select(1, 0);
++    s.try('tines');
++    expect(s.keys).toBe('tines');
++    expect(s.parts[0]).toBe('lantern');
++    s.inLoop = true;
++    expect(s.parts[0]).toBe('tines');
++    s.try('lantern');
++    s.try('glass');
++    expect(s.parts[0]).toBe('glass');
++    s.select(2, 1);
++    expect(s.parts[0]).toBe('lantern');
++    expect(s.inLoop).toBe(false);
++  });
++
++  it('remembers the last pad after release until Keep', () => {
++    const s = new Session();
++    s.select(2, 1);
++    s.try('lantern');
++    s.comparing = true;
++    expect(s.parts[1]).toBe('lantern');
++    s.comparing = false;
++    expect(s.parts[1]).toBe('mist');
++    s.keep();
++    expect(s.parts).toEqual(['lantern', 'lantern']);
++  });
++
++  it('keeps a new definition once and undoes each assignment with its definition', () => {
++    const s = new Session();
++    const original = s.text;
++    s.try('glass');
++    s.keep();
++    const first = s.text;
++    s.select(0, 1);
++    s.try('glass');
++    s.keep();
++    expect(s.parts).toEqual(['glass', 'glass']);
++    expect(s.text.match(/^instrument glass$/gm)).toHaveLength(1);
++    s.try('felt');
++    s.keep();
++    expect(s.parts).toEqual(['glass', 'felt']);
++    s.undo();
++    s.undo();
++    expect(s.text).toBe(first);
++    s.undo();
++    expect(s.text).toBe(original);
++  });
++
++  it('round-trips all 25 melody and chord combinations', () => {
++    for (const lead of names) {
++      for (const harmony of names) {
++        const s = new Session();
++        const start = s.text;
++        s.try(lead);
++        s.keep();
++        s.select(0, 1);
++        s.try(harmony);
++        s.keep();
++        expect(s.parts).toEqual([lead, harmony]);
++        while (s.history.length) s.undo();
++        expect(s.text).toBe(start);
++      }
++    }
++  });
++
++  afterEach(() => {
++    vi.unstubAllGlobals();
++    vi.useRealTimers();
++  });
++
++  it('compares a held chord without changing its gates or restarting the melody', async () => {
++    vi.useFakeTimers();
++    const ctx = fakeContext();
++    vi.stubGlobal('AudioContext', function () { return ctx; });
++    const s = new Session();
++    const audio = new Player();
++    await audio.startAudio();
++    s.select(0, 1);
++    audio.start(s);
++    const advance = time => {
++      while (ctx.currentTime < time) {
++        ctx.currentTime = Math.min(time, ctx.currentTime + .025);
++        audio.engine.transport._tick();
++      }
++    };
++    advance(1.7);
++    const notes = () => [...audio.engine.voices.values()].filter(v => v.instrument === 'mist');
++    const chord = notes();
++    expect(chord).toHaveLength(3);
++    const lead = audio.players[0].get('lantern');
++    s.try('glass');
++    audio.update(s);
++    const trial = audio.players[1].get('glass');
++    const original = audio.players[1].get('mist');
++    expect(trial.fader.gain.lastTarget).toBe(1);
++    expect(trial.on).toBe(true);
++    expect(original.on).toBe(false);
++    const joined = [...audio.engine.voices.values()].filter(v => v.instrument === 'glass');
++    expect(joined).toHaveLength(3);
++    for (const v of [...chord, ...joined]) expect(v.releaseAt).toBeCloseTo(8 * 60 / 92);
++    advance(2);
++    s.comparing = true;
++    audio.update(s);
++    expect(original.on).toBe(true);
++    expect(trial.fader.gain.lastTarget).toBe(0);
++    expect(trial.on).toBe(false);
++    expect(notes().map(v => v.id)).toEqual(chord.map(v => v.id));
++    advance(2.4);
++    s.comparing = false;
++    audio.update(s);
++    s.keep();
++    audio.update(s);
++    expect(audio.players[0].get('lantern')).toBe(lead);
++    expect(audio.players[1].get('glass')).toBe(trial);
++    expect(audio.players[1].size).toBe(1);
++    expect(audio.position).toBeCloseTo(2.4 / audio.period);
++    audio.stop();
++    expect(audio.engine.voices.size).toBe(0);
++  });
++});
+diff --git a/design/audition/study.css b/design/audition/study.css
+new file mode 100644
+index 0000000..da5e155
+--- /dev/null
++++ b/design/audition/study.css
+@@ -0,0 +1,171 @@
++@font-face{font-family:Archivo;src:url('../../node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2');font-weight:100 900;font-stretch:62% 125%}
++@font-face{font-family:Fredoka;src:url('../../node_modules/@fontsource-variable/fredoka/files/fredoka-latin-wdth-normal.woff2');font-weight:300 700}
++:root{--paper:#f3f1ec;--ink:#1c1c1c;--sub:#575650;--hair:#b5b2ac;--sun:#fa8429;--tines:#f6b12b;--air:#3d9cdb;--bg-deep:var(--paper);color:var(--ink);background:var(--paper);font:500 16px/1.2 Archivo,Arial,sans-serif}
++*{box-sizing:border-box}
++body{margin:0 auto;padding:0 5%;max-width:1400px}
++button,a,summary{color:inherit;font:inherit;cursor:pointer;touch-action:manipulation}
++button{background:none;border:0;min-height:44px;padding:0;font-weight:650;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
++button,summary{-webkit-tap-highlight-color:transparent}
++button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--air);outline-offset:2px;z-index:3}
++button:disabled{color:var(--sub);cursor:default}
++a{text-underline-offset:3px}
++h1,h2,h3,p{margin:0}
++[hidden]{display:none!important}
++header,footer,form,.transport,.wheel,.plan{display:flex;align-items:center;gap:1em}
++header{border-bottom:2px solid;height:83px;font-weight:700;letter-spacing:-.02em}
++#brand{width:150px;transform:translateY(15px)}
++#brand svg{display:block;width:100%}
++.wm-face{fill:var(--paper)}
++header span{margin-left:auto}
++#view{border-left:1px solid var(--hair);min-height:24px;padding-left:1em}
++main{display:grid;grid-template-columns:minmax(250px,32%) minmax(400px,1fr);gap:10%;padding:clamp(40px,6vh,84px) 0 64px}
++aside{padding-top:12px}
++h1{font:640 clamp(36px,4.1vw,59px)/.98 Fredoka,sans-serif;letter-spacing:-.05em;margin-bottom:38px}
++nav{border-bottom:1px solid}
++nav button{border-top:1px solid;display:flex;align-items:center;gap:1em;font-size:22px;letter-spacing:-.04em;width:100%;height:60px;position:relative}
++nav small{font:550 13px Archivo;letter-spacing:0;width:2em;text-align:left}
++nav [aria-pressed=true]:after{content:"";width:1.2em;height:5px;background:var(--sun);margin-left:auto}
++#hint,.notes p,footer details>p,#effect{line-height:1.45;max-width:38ch;text-wrap:pretty}
++#hint{margin-top:20px;min-height:4.5em;font-size:18px;letter-spacing:-.02em}
++.paper{border-top:1px solid var(--hair);margin-top:32px;padding-top:22px}
++.paper h2{font-size:14px;color:var(--sub);margin-bottom:16px}
++#written{font-size:19px;line-height:1.55;letter-spacing:-.03em}
++#written span{display:block;padding-left:.65em}
++#effect{margin-top:16px;font-size:15px;color:var(--sub)}
++section{min-width:0}
++#sky svg{width:100%;display:block}
++#sky .tine.on{fill:var(--sun);transform:translateY(6px)}
++#sky .ridge{transform-origin:50% 87px}
++#sky .ridge.on{transform:scaleY(1.06)}
++@media(prefers-reduced-motion:no-preference){.tine{transition:transform .24s ease-out}.tine.on{transition-duration:.04s}.ridge{transition:transform .7s ease-out}}
++.transport{height:66px;border-block:1.6px solid;gap:clamp(16px,2.5vw,34px)}
++.transport h2{font-size:27px;letter-spacing:-.05em}
++#bpm,#bar{font-variant-numeric:tabular-nums;white-space:nowrap}
++#bar{margin-left:auto;color:var(--sub);font-size:14px}
++#play{display:flex;gap:10px;align-items:center;font-size:18px}
++#play i{width:19px;height:19px;background:var(--sun);clip-path:polygon(0 0,100% 50%,0 100%)}
++#play[aria-pressed=true] i{clip-path:none}
++#tracks button{display:grid;grid-template-columns:24px 112px 1fr;width:100%;text-align:left;align-items:center;height:67px;border-bottom:1px solid var(--hair)}
++#tracks button:last-child{border-bottom:1.6px solid}
++#tracks i{border-radius:50%;width:11px;height:11px;background:var(--part)}
++#tracks .trial small{font-weight:700;color:var(--ink)}
++#tracks b{font-size:18px;letter-spacing:-.04em}
++#tracks small{display:block;margin-top:1px;font-weight:500;color:var(--sub);font-size:14px}
++#tracks [aria-pressed=true] b{box-shadow:inset 0 -3px var(--part)}
++.graph{position:relative;display:block;height:38px}
++.graph svg{display:block;width:100%;height:100%;fill:none}
++.graph line,.graph path{vector-effect:non-scaling-stroke}
++.graph .cursor{width:2px;position:absolute;top:0;height:100%;background:var(--ink)}
++.choices,.wheel{margin-top:16px;display:flex;align-items:center}
++.choices button{flex:1;font-size:17px;letter-spacing:-.03em;display:flex;align-items:center;gap:7px;justify-content:center;touch-action:none}
++.choices .current:before,.choices [aria-pressed=true]:before{content:"";width:8px;height:8px;border-radius:100%;border:2px solid}
++.choices .current:before{background:var(--part);border-color:var(--part)}
++.choices button[aria-pressed=true]:not(.current),#withLoop[aria-pressed=true],#compare[aria-pressed=true]{background:var(--ink);color:var(--paper)}
++.choices.hold{gap:5px}
++.choices.hold button{border:1px solid var(--ink);border-bottom-width:4px}
++.choices.hold .current:before,.choices.hold:not(.contact) [aria-pressed=true]:before{display:none}
++.choices.hold:not(.contact) button[aria-pressed=true]{background:var(--part);color:var(--ink)}
++.wheel{gap:0}
++.wheel span{min-width:11em;text-align:center}
++.wheel strong{font-size:22px;margin-left:.4em}
++.wheel button,#compare{border:1px solid var(--ink);min-width:48px;padding:0 .65em}
++#prev,#next{font:500 30px/1 Archivo;padding:0}
++#withLoop{margin-left:auto}
++.plan{height:78px;font-size:15px;gap:18px}
++#consequence{display:none}
++#compare{min-width:136px;min-height:48px}
++#compare:after{content:'R';margin-left:12px;font-size:12px;color:var(--sub);border:1px solid var(--hair);padding:1px 4px}
++#compare[aria-pressed=true]:after{color:var(--paper)}
++@media(pointer:coarse){#compare:after{display:none}}
++.plan button{font-size:15px;min-width:48px}
++#summary{margin-right:auto;color:var(--sub);overflow-wrap:anywhere}
++#compare{touch-action:none;font-weight:550}
++#keep{background:var(--sun);padding:0 1.15em}
++#undo{text-decoration:underline;text-underline-offset:3px}
++#keys{display:flex;height:clamp(100px,11vw,138px);position:relative;touch-action:none}
++#keys button{border:1px solid var(--ink);display:flex;align-items:flex-end;justify-content:center;flex:1;height:100%;font-size:14px;padding-bottom:9px;touch-action:none}
++#keys button+button{border-left:none}
++#keys .black{position:absolute;top:0;transform:translateX(-50%);height:59%;width:7.2%;background:var(--ink);color:var(--paper);font-size:12px}
++#keys button.on:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--part);position:absolute;bottom:28%}
++#keys button.down{background:var(--part);color:var(--ink)}
++#error{color:#a22}
++footer{border-top:1px solid;padding:8px 0 24px;justify-content:space-between;font-size:14px;align-items:baseline}
++footer>span{white-space:nowrap;color:var(--sub);font-variant-numeric:tabular-nums}
++summary{padding:14px 0;width:fit-content}
++.notes{display:grid;grid-template-columns:repeat(3,1fr);gap:4%;margin:30px 0}
++.notes h3{margin-bottom:.7em}
++footer details>p{max-width:80ch}
++#licence{text-decoration:underline}
++dialog{background:var(--paper);color:inherit;border:1px solid;width:min(94vw,560px);max-height:82dvh;padding:0}
++dialog::backdrop{background:#1c1c1c66}
++form{background:var(--paper);position:sticky;top:0;padding:6px 16px;border-bottom:1px solid}
++form h2{margin-right:auto;font-size:18px}
++pre{padding:0 20px 16px;white-space:pre-wrap;font:500 15px/1.45 monospace}
++@media(max-width:940px){
++  main{gap:6%}
++  .plan{gap:9px}
++  #compare:after{display:none}
++  .choices button{font-size:15px;gap:4px}
++}
++@media(max-width:780px){
++  body{padding:0 4%;max-width:590px}
++  header{height:52px;font-size:13px;gap:12px}
++  #brand{width:84px;transform:translateY(7px)}
++  #view{min-height:40px;border:0;padding:0}
++  header>span{margin:0 auto 0 0}
++  main{display:block;padding:12px 0 22px}
++  aside{padding-top:4px}
++  h1,.paper{display:none}
++  nav{display:flex;justify-content:space-between}
++  nav button{font-size:16px;border:0;width:auto;height:44px;gap:.38em}
++  nav small{font-size:11px;width:auto;font-weight:500}
++  nav [aria-pressed=true]:after{height:4px;width:100%;border:0;border-radius:0;position:absolute;bottom:0}
++  #hint{font-size:14px;line-height:1.25;min-height:2.55em;margin:10px 0 2px;max-width:none}
++  #sky svg{max-height:122px}
++  .transport{height:50px;gap:16px;font-size:14px}
++  .transport h2{font-size:22px}
++  #bar{font-size:12px}
++  #play{font-size:16px;gap:7px}
++  #play i{width:15px;height:15px}
++  #tracks button{height:54px;grid-template-columns:17px 79px 1fr}
++  #tracks b{font-size:16px}
++  #tracks small{font-size:13px}
++  .graph{height:32px}
++  .choices,.wheel{margin-top:10px}
++  .choices button{font-size:14px;gap:3px}
++  .choices .current:before,.choices [aria-pressed=true]:before{width:6px;height:6px;border-width:1.6px}
++  .choices.hold{gap:3px}
++  .wheel span{min-width:8em;font-size:14px}
++  .wheel strong{font-size:17px}
++  .wheel button,#compare{min-width:44px;font-size:14px}
++  .plan{height:89px;gap:15px;font-size:14px;position:relative;padding-bottom:5px}
++  #compare{min-width:118px;margin-right:auto}
++  #compare:after{display:none}
++  .plan.pending{padding-top:25px}
++  .pending #consequence,.pending #summary{display:block;position:absolute;top:7px;font-weight:500;font-size:13px}
++  .pending #summary{right:0}
++  .pending #consequence{left:0}
++  #cancel{margin-left:auto}
++  .plan.pending #keep{min-width:68px;min-height:48px}
++  .plan button{font-size:14px;min-width:44px}
++  #keep{padding:0 .85em}
++  #keys{height:clamp(82px,13vh,118px)}
++  #keys button{font-size:12px;padding-bottom:6px}
++  #keys .black{font-size:0}
++  footer{font-size:13px}
++  footer details[open]+span{display:none}
++  .notes{display:block;margin:14px 0}
++  article{margin-bottom:22px}
++}
++@media(max-width:370px){
++  nav button{font-size:14px}
++  .choices button{font-size:13px}
++  .choices .current:before,.choices [aria-pressed=true]:before{display:none}
++  .choices .current{text-decoration:underline;text-decoration-color:var(--part);text-decoration-thickness:3px}
++  .transport{gap:10px}
++  .plan{gap:5px}
++  #compare{min-width:110px;padding:0 5px}
++  #keep{padding:0 7px}
++  #hint{min-height:3.8em}
++  #sky svg{max-height:87px}
++}
+diff --git a/design/audition/study.js b/design/audition/study.js
+new file mode 100644
+index 0000000..73b159a
+--- /dev/null
++++ b/design/audition/study.js
+@@ -0,0 +1,302 @@
++import logo from '../../src/ui/wordmark.svg?raw';
++import { horizonPrint, trackContour } from './graphics.js';
++import { Session, names } from './session.js';
++import { Player } from './player.js';
++
++const $ = selector => document.querySelector(selector);
++const all = selector => Array.from(document.querySelectorAll(selector));
++const session = new Session();
++const player = new Player(fail);
++const colours = ['var(--tines)', 'var(--air)'];
++const hints = [
++  'Press play. Choose a sound for the selected track. Hold the original to compare.',
++  'Choose a sound with the arrows. Play the keys, then tap “in loop” to hear it on the track.',
++  'Press play. Hold a sound to hear it on the track. Release to return. Keep saves the last one.',
++];
++const notes = ['c4','c♯4','d4','d♯4','e4','f4','f♯4','g4','g♯4','a4','a♯4','b4','c5'];
++const codes = ['KeyA','KeyW','KeyS','KeyE','KeyD','KeyF','KeyT','KeyG','KeyY','KeyH','KeyU','KeyJ','KeyK'];
++
++$('#brand').innerHTML = logo;
++$('#sky').innerHTML = horizonPrint(24/51,
++  { mallet:49, ripple:25, linger:57, sink:7 }, { glow:49, halo:37, drift:30, surge:43 });
++$('#tracks').innerHTML = player.tracks.map((track, i) => {
++  const path = trackContour(track);
++  return `<button style="--part:${colours[i]}"><i></i><span><b>${track.name}</b><small></small></span>
++    <span class="graph"><svg aria-hidden="true" viewBox="0 0 ${track.length} 32" preserveAspectRatio="none">
++      <path d="${path.bars}" stroke="var(--hair)" />
++      <path d="${path.notes}" stroke="var(--part)" stroke-width="5" />
++      <path d="${path.attacks}" stroke="var(--paper)" stroke-width="1.5" />
++    </svg><span class="cursor"></span></span></button>`;
++}).join('');
++$('.choices').innerHTML = names.map(name => `<button>${name}</button>`).join('');
++let white = 0;
++$('#keys').innerHTML = notes.map(note => {
++  const black = note.includes('♯');
++  const style = black ? `class="black" style="left:${white * 12.5}%"` : '';
++  if (!black) white++;
++  return `<button ${style} aria-label="Play ${note}">${note}</button>`;
++}).join('');
++
++const tabs = all('nav button');
++const tracks = all('#tracks button');
++const options = all('.choices button');
++const keys = all('#keys button');
++const cursors = all('.cursor');
++const tines = all('.tine');
++const pressed = (el, bool) => el.setAttribute('aria-pressed', String(bool));
++let frame = 0;
++let busy = false;
++let token = 0;
++let contact = null;
++
++function paint() {
++  const pos = player.position;
++  const bar = Math.floor(pos * 8) + 1;
++  $('#bar').textContent = String(bar).padStart(2, '0') + ' / 08';
++  for (const cursor of cursors) {
++    cursor.hidden = !player.running;
++    cursor.style.left = pos * 100 + '%';
++  }
++  const playing = player.running ? player.roots() : [null, null];
++  const pitch = playing[0] == null ? -1 : playing[0] % 12;
++  tines.forEach(t => t.classList.toggle('on', Number(t.dataset.pitch) === pitch));
++  $('.ridge').classList.toggle('on', playing[1] != null);
++  const root = playing[session.focus];
++  keys.forEach((k, i) => k.classList.toggle('on', root != null && root % 12 === i));
++  if (player.running) frame = requestAnimationFrame(paint);
++}
++
++function render() {
++  const { mode, focus, original, proposed, heard, comparing, tracks: score } = session;
++  const hold = mode === 2;
++  player.update(session);
++  document.body.style.setProperty('--part', colours[focus]);
++  tabs.forEach((btn,i) => pressed(btn, mode === i));
++  $('#hint').textContent = hints[mode];
++  pressed($('#play'), player.running);
++  $('#play span').textContent = busy ? 'wait' : player.running ? 'stop' : 'play';
++  tracks.forEach((btn,i) => {
++    const name = session.parts[i];
++    btn.querySelector('small').textContent = name;
++    pressed(btn, focus === i);
++    btn.classList.toggle('trial', name !== score[i].instrument);
++  });
++  $('.choices').hidden = mode === 1;
++  $('.choices').classList.toggle('hold', hold);
++  $('.choices').classList.toggle('contact', comparing);
++  $('.wheel').hidden = mode !== 1;
++  $('.wheel strong').textContent = session.keys;
++  pressed($('#withLoop'), session.inLoop);
++  options.forEach((btn,i) => {
++    btn.classList.toggle('current', names[i] === original);
++    pressed(btn, names[i] === session.keys);
++  });
++  $('#cancel').hidden = $('#keep').hidden = !proposed;
++  $('#undo').hidden = !!proposed || !session.history.length;
++  $('#compare').hidden = !proposed || mode !== 0;
++  $('#compare').textContent = 'hold ' + original;
++  pressed($('#compare'), comparing);
++  const target = score[focus].name;
++  $('#consequence').textContent = proposed ? target + ' · ' + original + ' → ' + proposed : '';
++  $('.plan').classList.toggle('pending', !!proposed);
++  const summary = !proposed ? 'keys · ' + original :
++    hold && !comparing ? 'last · ' + proposed :
++    mode === 1 ? 'loop · ' + heard :
++    comparing && !hold ? 'original' : 'keys · ' + proposed;
++  $('#summary').textContent = summary;
++  $('#keep').setAttribute('aria-label', `Keep ${session.keys} on ${target}`);
++  $('#written').innerHTML = `<b>track</b> ${target}<span><b>instrument</b> ${original}</span>`;
++  const exists = session.text.split('\n').includes('instrument ' + proposed);
++  const change = exists ? `Keep assigns the existing ${proposed} instrument to ${target}.`
++    : `Keep adds an editable ${proposed} instrument and assigns it to ${target}.`;
++  $('#effect').textContent = proposed ? change + ' The original stays in the score.'
++    : session.history.length ? 'Saved in this study. View score to take a copy.' : 'Only Keep changes the score. Try either track.';
++  cancelAnimationFrame(frame);
++  paint();
++}
++
++function fail(error) {
++  stop();
++  $('#error').textContent = window.isSecureContext
++    ? 'Audio couldn’t start. Press play to try again.'
++    : 'Open this study on localhost or HTTPS with Web Audio enabled.';
++  console.error(error);
++}
++
++function stop() {
++  ++token;
++  busy = false;
++  player.stop();
++  releaseAll();
++  render();
++}
++
++$('#play').onclick = async () => {
++  if (player.running || busy) return stop();
++  clearTimeout(sampleTimer);
++  player.up('sample');
++  const id = ++token;
++  busy = true;
++  $('#error').textContent = '';
++  render();
++  try {
++    await player.startAudio();
++    if (id !== token) return;
++    player.start(session);
++    busy = false;
++    render();
++  } catch (error) { fail(error); }
++};
++
++function select(mode, focus) {
++  releaseAll();
++  if (focus !== session.focus && session.proposed && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
++    tracks[session.focus].querySelector('small').animate(
++      [{ backgroundColor: colours[session.focus] }, { backgroundColor: 'transparent' }], 600);
++  }
++  session.select(mode, focus);
++  render();
++}
++tabs.forEach((btn, i) => btn.onclick = () => select(i, session.focus));
++tracks.forEach((btn, i) => btn.onclick = () => select(session.mode, i));
++$('#cancel').onclick = () => select(session.mode, session.focus);
++$('#undo').onclick = () => { releaseAll(); session.undo(); render(); };
++$('#keep').onclick = () => { endContact(); session.keep(); render(); };
++$('#withLoop').onclick = () => { session.inLoop = !session.inLoop; render(); };
++
++let sampleTimer;
++function playNote(id, pitch, name) {
++  try {
++    player.startAudio().catch(fail);
++    player.down(id, pitch, name);
++    return true;
++  } catch (error) {
++    fail(error);
++    return false;
++  }
++}
++
++function sample(held, name = session.keys) {
++  clearTimeout(sampleTimer);
++  if (!playNote('sample', session.focus ? 50 : 74, name)) return;
++  if (!held) sampleTimer = setTimeout(() => player.up('sample'), 525);
++}
++
++function choose(name, held = false) {
++  session.try(name);
++  session.comparing = held;
++  render();
++  if (!player.running || (session.mode === 1 && !session.inLoop)) sample(held);
++}
++function step(direction) {
++  const next = (names.indexOf(session.keys) + direction + names.length) % names.length;
++  choose(names[next]);
++}
++$('#prev').onclick = () => step(-1);
++$('#next').onclick = () => step(1);
++
++function endContact(id = contact) {
++  if (contact === null || id !== contact) return;
++  contact = null;
++  clearTimeout(sampleTimer);
++  player.up('sample');
++  session.comparing = false;
++  render();
++}
++
++// Capture on a stable control so lifting outside it always restores the part.
++function momentary(btn, enabled, begin, end) {
++  btn.addEventListener('pointerdown', e => {
++    if (e.button !== 0 || !enabled()) return;
++    e.preventDefault();
++    btn.setPointerCapture(e.pointerId);
++    begin(e.pointerId);
++  });
++  for (const event of ['pointerup','pointercancel','lostpointercapture']) {
++    btn.addEventListener(event, e => end(e.pointerId));
++  }
++  btn.addEventListener('contextmenu', e => e.preventDefault());
++  const keyId = Symbol('button');
++  const valid = e => e.code === 'Space' || e.code === 'Enter';
++  btn.addEventListener('keydown', e => {
++    if (!enabled() || !valid(e)) return;
++    e.preventDefault();
++    if (!e.repeat) begin(keyId);
++  });
++  btn.addEventListener('keyup', e => { if (valid(e)) end(keyId); });
++  btn.addEventListener('blur', () => end(keyId));
++}
++
++options.forEach((btn, i) => {
++  btn.onclick = e => {
++    if (contact !== null) return;
++    if (session.mode !== 2) choose(names[i]);
++    else if (e.detail === 0) { choose(names[i], true); setTimeout(() => {
++      if (contact === null) { session.comparing = false; player.up('sample'); render(); }
++    }, 750); }
++  };
++  momentary(btn, () => session.mode === 2 && contact === null,
++    id => { contact = id; choose(names[i], true); }, endContact);
++});
++function beginCompare(id) {
++  contact = id;
++  session.comparing = true;
++  render();
++  if (!player.running) sample(true, session.original);
++}
++momentary($('#compare'), () => contact === null, beginCompare, endContact);
++
++const fingers = new Map();
++function down(id, index) {
++  if (fingers.has(id)) return;
++  if (!playNote(id, index + 60, session.keys)) return;
++  fingers.set(id, index);
++  keys[index].classList.add('down');
++}
++function up(id) {
++  if (!fingers.has(id)) return;
++  const index = fingers.get(id);
++  fingers.delete(id);
++  player.up(id);
++  if (![...fingers.values()].includes(index)) keys[index].classList.remove('down');
++}
++function releaseAll() {
++  endContact();
++  for (const id of fingers.keys()) up(id);
++  clearTimeout(sampleTimer);
++  player.up('sample');
++}
++keys.forEach((btn,i) => momentary(btn, () => true, id => down(id,i), up));
++window.addEventListener('keydown', e => {
++  if ($('dialog').open || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
++  if (session.mode === 0 && contact === null) {
++    if (e.code === 'KeyR' && session.proposed) beginCompare('KeyR');
++    if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
++      e.preventDefault();
++      step(e.code === 'ArrowLeft' ? -1 : 1);
++    }
++  }
++  if (e.code === 'Escape') select(session.mode, session.focus);
++  const index = codes.indexOf(e.code);
++  if (index >= 0) down(e.code, index);
++});
++window.addEventListener('keyup', e => { up(e.code); endContact(e.code); });
++window.addEventListener('blur', releaseAll);
++window.addEventListener('pagehide', stop);
++document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
++
++let url;
++function show(title, text, save) {
++  $('#title').textContent = title;
++  $('pre').textContent = text;
++  $('#download').hidden = !save;
++  if (url) URL.revokeObjectURL(url);
++  url = URL.createObjectURL(new Blob([text], { type:'text/plain' }));
++  $('#download').href = url;
++  $('dialog').showModal();
++  $('dialog').scrollTop = 0;
++}
++
++$('#view').onclick = () => show('Daybreak', session.text, true);
++$('#licence').onclick = async () => show('h1', await (await fetch('/h1-LICENSE.txt')).text(), false);
++render();

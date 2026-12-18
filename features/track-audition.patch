@@ -1,0 +1,701 @@
+diff --git a/src/engine/engine.js b/src/engine/engine.js
+index 37a1d6b..de3352f 100644
+--- a/src/engine/engine.js
++++ b/src/engine/engine.js
+@@ -472,8 +472,8 @@ export class AudioEngine {
+     this._resumeIfNeeded();
+     const t = this._time(when);
+     const noteName = midiToNoteName(midiNote);
+-    // The keyboard can play a loop track's instrument
+-    const patch = this.instrumentFor(instrument);
++    // A keyboard can play a written name or a temporary patch from the picker.
++    const patch = typeof instrument === 'string' ? this.instrumentFor(instrument) : instrument;
+     const { notes, label } = this.chordNotes(midiNote, keyScope);
+     const rootPc = ((midiNote % 12) + 12) % 12;
+ 
+@@ -650,16 +650,18 @@ export class AudioEngine {
+    */
+   voiceOn(noteName, frequency, {
+     velocity = 127, keyScope = null, when = 0, isSynthetic = false, part = 'chord', playGroup = '', chordSize = 1,
+-    origin = null, seed = 0, patch = null,
++    origin = null, seed = 0, patch = null, audible = true, onSteal = null,
+   } = {}) {
+     this._resumeIfNeeded();
+     const t = this._time(when);
+ 
+-    // Polyphony cap. A voice counts until it is reaped; released notes are
+-    // stolen first (the one closest to its end), then the oldest held
++    // An inaudible comparison must never steal an audible note. Among
++    // audible voices, steal the nearest release first, then the oldest held.
+     if (this.voices.size >= this.maxVoices) {
+       const victim = this._stealCandidate();
++      if (!audible && victim?.audible) return null;
+       if (victim) {
++        if (victim.releaseAt > this.audioContext.currentTime) victim.onSteal?.();
+         victim.stop(this.audioContext.currentTime);
+         this.voices.delete(victim.id);
+       }
+@@ -671,6 +673,8 @@ export class AudioEngine {
+     const voice = new Voice(this.audioContext, patch?.store ?? this.store, {
+       id: `v${this._voiceSeq++}`,
+       instrument: patch?.name,
++      audible,
++      onSteal,
+       noteName,
+       frequency,
+       velocity,
+@@ -704,6 +708,7 @@ export class AudioEngine {
+     let released = null;
+     let held = null;
+     for (const voice of this.voices.values()) {
++      if (!voice.audible) return voice;
+       if (voice.released) {
+         if (!released || (voice.endTime ?? Infinity) < (released.endTime ?? Infinity)) released = voice;
+       } else if (!held || voice.startTime < held.startTime) {
+@@ -736,7 +741,7 @@ export class AudioEngine {
+     const info = [];
+     for (const voice of this.voices.values()) {
+       const now = this.audioContext.currentTime;
+-      const sounding = voice.startTime <= now + 0.02 &&
++      const sounding = voice.audible && voice.startTime <= now + 0.02 &&
+         (!voice._released || (voice.releaseAt ?? 0) > now);
+       if (sounding) {
+         info.push({ frequency: voice.frequency, isSynthetic: voice.isSynthetic });
+diff --git a/src/engine/voice.js b/src/engine/voice.js
+index 88affe3..ff36bae 100644
+--- a/src/engine/voice.js
++++ b/src/engine/voice.js
+@@ -10,7 +10,7 @@
+  *       -> levelGain (osc volume x held-key volume; follows the document live)
+  *   sum -> [note/key-scope processors] -> voiceGain (velocity x balance)
+  *       -> [note/key-scope delay/reverb: after the envelope, ringing out]
+- *       -> outGain (only moves when the voice is stolen) -> bus
++ *       -> outGain (stealing and instrument comparison) -> bus
+  *
+  * Everything that follows the document re-reads its component from the
+  * store by name, so typed numbers move held notes as variables do.
+@@ -23,6 +23,6 @@
+ import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, ComponentRole } from '../dsl/schemas.js';
+ 
+-const STEAL_FADE = 0.008;
++const OUTPUT_FADE = 0.008;
+ const ENVELOPE_STAGES = ['attack', 'decay', 'sustain', 'release'];
+ 
+ /** Which play an oscillator follows: '' for the main play, else its name */
+@@ -87,6 +87,8 @@ export class Voice {
+     this.noteName = opts.noteName;
+     this.frequency = opts.frequency;
+     this.velocity = opts.velocity ?? 127;
++    this.audible = opts.audible ?? true;
++    this.onSteal = opts.onSteal;
+     this.noteScope = opts.noteScope;
+     this.keyScope = opts.keyScope || null;
+     // A loop track's named instrument: its scope holds the oscillators
+@@ -134,8 +136,9 @@ export class Voice {
+     const ctx = this.ctx;
+     this.startTime = when;
+ 
+-    // Output: steal fade only
++    // Fade after per-note effects, before the shared master chain.
+     this.outGain = ctx.createGain();
++    this.outGain.gain.value = this.audible ? 1 : 0;
+     this.outGain.connect(destination);
+     this._outTracker = new EnvelopeTracker(this.outGain.gain);
+     this._nodes.push(this.outGain);
+@@ -370,6 +373,15 @@ export class Voice {
+     };
+   }
+ 
++  // Comparing two instruments leaves both envelopes and gates running.
++  // The same tracker also handles rapid reversals and stopping mid-fade.
++  setAudible(on, when = this.ctx.currentTime) {
++    if (this.audible === on || this._hardStopped) return;
++    this.audible = on;
++    this._outTracker.holdAt(when);
++    this._outTracker.rampTo(on ? 1 : 0, when + OUTPUT_FADE);
++  }
++
+   /**
+    * Hard-stop (voice stealing): short fade, then stop.
+    */
+@@ -379,8 +391,8 @@ export class Voice {
+     this._released = true;
+     this.releaseAt = Math.min(this.releaseAt, when);
+     this._outTracker.holdAt(when);
+-    this._outTracker.rampTo(0, when + STEAL_FADE);
+-    this.endTime = when + STEAL_FADE + 0.002;
++    this._outTracker.rampTo(0, when + OUTPUT_FADE);
++    this.endTime = when + OUTPUT_FADE + 0.002;
+     this._scheduleStop(this.endTime, { force: true });
+   }
+ 
+diff --git a/src/engine/loop-player.js b/src/engine/loop-player.js
+index 9cb9a6d..ff3ceab 100644
+--- a/src/engine/loop-player.js
++++ b/src/engine/loop-player.js
+@@ -69,7 +69,7 @@ function compileCycle(loop, tempo, origin, table, patch, shape = { voicing: 'clo
+   }
+   // Ignore changes to comments, source line numbers and other editor metadata.
+   const velocity = velocityOf(loop);
+-  const key = JSON.stringify([tempo, loop.step, loop.length, velocity, loop.instrument, shape, attacks]);
++  const key = JSON.stringify([tempo, loop.step, loop.length, velocity, shape, attacks]);
+   return { loop, tempo, origin, seconds, period, attacks, velocity, patch, key };
+ }
+ 
+@@ -88,7 +88,26 @@ function compile(track, tempo, origin, engine, arranged) {
+     phrases.set(name, cycle);
+   }
+   const key = JSON.stringify([...phrases.keys()].sort().map(name => [name, phrases.get(name).key]));
+-  return { tempo, origin, phrases, key };
++  return { tempo, origin, phrases, key, patch };
++}
++
++// Keep instrument identity separate from the timing and harmony key. A
++// preview shares the compiled attacks, even across an already queued edit.
++function samePlan(a, b) {
++  return a.key === b.key && a.patch?.name === b.patch?.name;
++}
++
++function withInstrument(plan, patch) {
++  if (!plan) return null;
++  // A release undo belongs to the voices that booked it, never the copy.
++  const copy = { ...plan, patch, undoReleases: null };
++  if (plan.phrases) {
++    copy.phrases = new Map();
++    for (const [name, cycle] of plan.phrases) copy.phrases.set(name, withInstrument(cycle, patch));
++  } else {
++    copy.loop = { ...plan.loop, instrument: patch?.name };
++  }
++  return copy;
+ }
+ 
+ // A named phrase starts on its entrance. A queued edit within that span
+@@ -119,6 +138,9 @@ export class LoopPlayer {
+     this._voices = new Set();
+     this._preview = new Set();
+     this._muted = false;
++    this._audible = true;
++    this._needsRestore = false;
++    this._stolen = () => { if (!this._audible) this._needsRestore = true; };
+   }
+ 
+   get running() { return this._current !== null; }
+@@ -205,13 +227,13 @@ export class LoopPlayer {
+     const plan = this._current;
+     const previous = this._next;
+     const edit = loop && compile(loop, tempo ?? plan.tempo, boundary, this.engine, this._spans);
+-    if (!edit || edit.key === plan.key) {
++    if (!edit || samePlan(edit, plan)) {
+       if (edit) this._current = { ...edit, origin: plan.origin };
+       if (!previous) return;
+       this._next = null;
+     } else {
+       if (boundary === previous?.origin) {
+-        if (edit.key === previous.key) {
++        if (samePlan(edit, previous)) {
+           this._next = { ...edit, undoReleases: previous.undoReleases };
+           return;
+         }
+@@ -231,9 +253,39 @@ export class LoopPlayer {
+     this._fill(Math.max(now - 0.003, Math.min(this._until, from)));
+   }
+ 
++  // One extra take for the selected track. Share its clock and immutable
++  // spans but give the new sound its own voices, wake and release bookings.
++  previewInstrument(patch, now = this.clock.currentTime) {
++    this._advance(now);
++    const take = new LoopPlayer(this.engine);
++    take._current = withInstrument(this._current, patch);
++    take._next = withInstrument(this._next, patch);
++    take._spans = this._spans;
++    take._spanIndex = this._spanIndex;
++    take._muted = this._muted;
++    take._audible = false;
++    take._fill(now, true);
++    return take;
++  }
++
++  // Muting suspends the scheduler. Comparing must keep it running so that
++  // a held note is still in the same envelope when the player switches back.
++  setAudible(on, now = this.clock.currentTime) {
++    if (this._audible === on) return;
++    // A live key can reclaim a silent slot at the polyphony cap. Only in
++    // that case restore the remaining gate, as when unmuting a track.
++    if (on && this._needsRestore && !this._muted) {
++      this.setMuted(true);
++      this.setMuted(false);
++    }
++    this._audible = on;
++    for (const id of this._voices) this.engine.voices.get(id)?.setAudible(on, now);
++  }
++
+   setMuted(muted) {
+     if (this._muted === muted) return;
+     this._muted = muted;
++    this._needsRestore = false;
+     if (!this.running) return;
+     if (muted) {
+       this.transport.cancel(this._wake);
+@@ -250,18 +302,19 @@ export class LoopPlayer {
+     if (this._wake) this.transport.cancel(this._wake);
+     this._wake = this._current = this._next = null;
+     this._spans = null;
++    this._needsRestore = false;
+     if (letRing) this._voices.clear();
+     else this._silence(this._voices);
+     this.stopAudition();
+   }
+ 
+-  audition(loop, event, tempo = 100) {
++  audition(loop, event, tempo = 100, patch) {
+     if (this.running) return;
+     this.stopAudition();
+     if (event?.midi == null) return;
+     const when = this.clock.currentTime;
+     const duration = Math.min(0.6, event.duration * loop.step * 240 / tempo);
+-    const patch = this.engine.instrumentFor(loop.instrument);
++    if (patch === undefined) patch = this.engine.instrumentFor(loop.instrument);
+     for (const midi of pitches(event, this.engine.chordTable, shapeOf(this.engine))) {
+       this._sound(this._preview, event.midi, midi, when, when + duration, velocityOf(loop), patch);
+     }
+@@ -290,8 +343,13 @@ export class LoopPlayer {
+     const name = midiToNoteName(root);
+     for (const playGroup of this.engine._playGroups(name, null, patch)) {
+       const id = this.engine.voiceOn(name, midiToFrequency(midi), {
+-        when, velocity, patch, playGroup, isSynthetic: (midi - root) % 12 !== 0,
++        when, velocity, patch, playGroup, audible: this._audible, onSteal: this._stolen,
++        isSynthetic: (midi - root) % 12 !== 0,
+       });
++      if (id == null) {
++        this._needsRestore = true;
++        continue;
++      }
+       this.engine.voiceOff(id, { when: end });
+       ids.add(id);
+     }
+diff --git a/src/engine/track-player.js b/src/engine/track-player.js
+index f078965..c104301 100644
+--- a/src/engine/track-player.js
++++ b/src/engine/track-player.js
+@@ -55,6 +55,7 @@ export class TrackPlayer {
+     this.clock = engine.audioContext;
+     this._parts = new Map();
+     this._preview = new LoopPlayer(engine);
++    this._trial = null;
+     this._muted = new Set();
+     this._change = null;
+     this._song = null;
+@@ -118,6 +119,9 @@ export class TrackPlayer {
+ 
+   queue(score, tempo) {
+     if (!this.running) return;
++    // Keep promotes the candidate before the editor queues its assignment.
++    // Any other score change invalidates an uncommitted audition.
++    if (this._trial) this.cancelInstrument();
+     const now = this.clock.currentTime;
+     this._advance(now);
+     // Keep the finite timeline stable while editing. Notes, volume and
+@@ -195,14 +199,57 @@ export class TrackPlayer {
+   stop({ letRing = false } = {}) {
+     for (const player of this._parts.values()) player.stop({ letRing });
+     this._parts.clear();
++    this._trial?.take.stop({ letRing });
++    this._trial = null;
+     this._change = null;
+     this._song = null;
+     this._songPending = false;
+     this._preview.stopAudition();
+   }
+ 
+-  audition(track, event, tempo) {
+-    if (!this.running) this._preview.audition(track, event, tempo);
++  audition(track, event, tempo, patch) {
++    if (!this.running) this._preview.audition(track, event, tempo, patch);
++  }
++
++  // A preview belongs to a track, never the whole instrument definition.
++  // Other tracks and live keys using the same patch are left alone.
++  previewInstrument(name, patch) {
++    if (!this.running) return;
++    const original = this._parts.get(name);
++    if (!original) return this.cancelInstrument();
++    if (this._trial?.original === original) this._trial.take.stop();
++    else this.cancelInstrument();
++    const now = this.clock.currentTime;
++    original.setAudible(false, now);
++    const take = original.previewInstrument(patch, now);
++    take.setAudible(true, now);
++    this._trial = { name, original, take };
++  }
++
++  compareInstrument(hearOriginal) {
++    if (!this._trial) return;
++    const now = this.clock.currentTime;
++    const { original, take } = this._trial;
++    const [outgoing, incoming] = hearOriginal ? [take, original] : [original, take];
++    outgoing.setAudible(false, now);
++    incoming.setAudible(true, now);
++  }
++
++  cancelInstrument() {
++    this._preview.stopAudition();
++    if (!this._trial) return;
++    this._trial.take.stop();
++    this._trial.original.setAudible(true, this.clock.currentTime);
++    this._trial = null;
++  }
++
++  keepInstrument() {
++    if (!this._trial) return;
++    const { name, original, take } = this._trial;
++    original.stop();
++    take.setAudible(true, this.clock.currentTime);
++    this._parts.set(name, take);
++    this._trial = null;
+   }
+ 
+   isMuted(name) { return this._muted.has(name); }
+@@ -211,6 +258,7 @@ export class TrackPlayer {
+     if (muted) this._muted.add(name);
+     else this._muted.delete(name);
+     if (this.running) this._parts.get(name)?.setMuted(muted);
++    if (this._trial && this._trial.name === name) this._trial.take.setMuted(muted);
+   }
+ 
+   clearMutes() {
+diff --git a/test/playback.html b/test/playback.html
+index b014938..f2b66db 100644
+--- a/test/playback.html
++++ b/test/playback.html
+@@ -105,6 +105,79 @@ oscillator felt
+   return audio;
+ }
+ 
++// Two sine waves an octave apart make both a wrong sound and a phase
++// reset measurable. Each take has one gate longer than the entire render.
++async function audition(mode) {
++  const text = `loop light
++  track sky
++    instrument low
++    note a4 for 8
++instrument low
++  oscillator body
++    wave sine
++    sustain 100
++instrument high
++  oscillator bell
++    wave sine
++    octave 1
++    sustain 100`;
++  const read = score => {
++    const { errors, loop } = parser.parse(score);
++    if (errors.length) throw new Error(JSON.stringify(errors));
++    return loop;
++  };
++  const loop = read(text);
++  const ctx = new OfflineAudioContext(1, 1.2 * sampleRate, sampleRate);
++  const engine = new AudioEngine(ctx, instanceStore);
++  engine._resumeIfNeeded = () => {};
++  engine.setTransport(new Transport(ctx));
++  const player = new TrackPlayer(engine);
++  player.start(loop, 120);
++  const preview = () => player.previewInstrument('sky', engine.instrumentFor('high'));
++  const steps = [
++    [.16, preview],
++    [.32, () => player.compareInstrument(true)],
++    [.48, () => player.compareInstrument(false)],
++    [.64, () => player.cancelInstrument()],
++    [.80, preview],
++    [.96, () => {
++      if (mode !== 'keep') return;
++      player.keepInstrument();
++      player.queue(read(text.replace('    instrument low', '    instrument high')), 120);
++    }],
++  ];
++  const checkpoints = steps.map(([time, action]) => ctx.suspend(time).then(() => {
++    try { if (mode !== 'written') action(); } finally { ctx.resume(); }
++  }));
++  const audio = (await ctx.startRendering()).getChannelData(0);
++  await Promise.all(checkpoints);
++  return audio;
++}
++
++async function checkAudition() {
++  const written = await audition('written');
++  const preview = await audition('preview');
++  const kept = await audition('keep');
++  const peak = (other, start) => {
++    const from = Math.round(start * sampleRate);
++    let max = 0;
++    for (let i = from; i < from + .08 * sampleRate; i++) max = Math.max(max, Math.abs(kept[i] - other[i]));
++    return max;
++  };
++  const restored = Math.max(peak(written, .36), peak(written, .68));
++  const changed = Math.min(...[.20, .52, .84, 1].map(t => peak(written, t)));
++  const keptError = peak(preview, 1);
++  // Cover all six transitions, even though the phase checks skip the fades.
++  const size = sampleRate / 100;
++  let floor = Infinity;
++  for (let i = 10 * size; i < kept.length; i += size) {
++    const energy = kept.subarray(i, i + size).reduce((sum, v) => sum + v * v, 0);
++    floor = Math.min(floor, Math.sqrt(energy / size));
++  }
++  const pass = restored < 1e-5 && changed > .03 && keptError < 1e-5 && floor > .01;
++  log(`${pass ? 'PASS' : 'FAIL'}  Compare, cancel and keep · phase error ${restored} / ${keptError} · change ${changed.toFixed(3)} · minimum RMS ${floor.toFixed(3)}`);
++}
++
+ async function run() {
+   initializeChordValues();
+   initializeParser();
+@@ -130,6 +203,7 @@ async function run() {
+   const peakError = edited.reduce((max, v, i) => Math.max(max, Math.abs(v - reference[i])), 0);
+   const audible = edited.slice(5.6 * sampleRate, 5.9 * sampleRate).some(v => Math.abs(v) > .01);
+   log(`${audible && peakError < 1e-5 ? 'PASS' : 'FAIL'}  Cancel tempo change during hold · peak difference ${peakError}`);
++  await checkAudition();
+ }
+ run().catch(error => log('FAIL  ' + error));
+ </script>
+diff --git a/test/instrument-audition.test.js b/test/instrument-audition.test.js
+new file mode 100644
+index 0000000..1fd60e1
+--- /dev/null
++++ b/test/instrument-audition.test.js
+@@ -0,0 +1,238 @@
++import { describe, expect, it } from 'vitest';
++import * as schemas from '../src/dsl/schemas.js';
++import { InstanceStore } from '../src/dsl/instance-store.js';
++import { Parser } from '../src/dsl/parser.js';
++import { AudioEngine } from '../src/engine/engine.js';
++import { TrackPlayer } from '../src/engine/track-player.js';
++import { Transport } from '../src/engine/transport.js';
++import { PRESETS } from '../src/presets.js';
++import { fakeContext } from './helpers/fake-audio.js';
++
++schemas.initializeChordValues();
++
++const score = `oscillator air
++instrument bell
++  oscillator chime
++loop light
++  track lead
++    instrument bell
++    note g4 for 16
++  track low
++    instrument bell
++    note c2 for 16`;
++const sound = 'instrument horn\n  oscillator brass\n    wave sawtooth';
++const assign = text => text.replace('    instrument bell', '    instrument horn') + '\n' + sound;
++
++// Exercise the real parser and scheduler against a manually advanced clock.
++function kit(text = score, maxVoices) {
++  const clock = fakeContext();
++  const engine = new AudioEngine(clock, new InstanceStore(), { maxVoices });
++  const transport = new Transport(clock);
++  engine.setTransport(transport);
++  const player = new TrackPlayer(engine);
++  function parse(doc, store = engine.store) {
++    const { loop, errors } = new Parser(schemas, store).parse(doc);
++    expect(errors).toEqual([]);
++    return loop;
++  }
++  const voices = () => [...engine.voices.values()];
++  function tick(time) {
++    clock.currentTime = time;
++    for (const voice of voices()) if (voice.endTime <= time) voice.oscillators[0].osc.onended();
++    transport._tick();
++  }
++  const store = new InstanceStore();
++  parse(text + '\n' + sound, store);
++  const patch = { store, scopeKey: 'instrument_horn', name: 'horn' };
++  return { player, engine, transport, tick, voices, parse, patch, loop: parse(text) };
++}
++
++describe('Live instrument audition', () => {
++  it('compares without restarting First Light’s 16-bar G or disturbing the keys', () => {
++    const song = PRESETS.find(p => p.name === 'First Light').doc;
++    const { engine, player, voices, loop, patch, tick } = kit(song);
++    player.start(loop, 100);
++    const original = voices().find(v => v.instrument === 'haze');
++    const band = voices().filter(v => v !== original);
++    tick(0.25);
++    player.previewInstrument('horizon', patch);
++    const trial = voices().at(-1);
++    expect(trial).toMatchObject({ instrument: 'horn', startTime: 0.25, releaseAt: 38.4, audible: true });
++    expect(engine.activeVoiceInfo()).toHaveLength(band.length + 1);
++    expect(original.outGain.gain.lastTarget).toBe(0);
++    expect(trial.outGain.gain.lastTarget).toBe(1);
++    tick(0.254);
++    player.compareInstrument(true);
++    expect(original.outGain.gain.lastTarget).toBe(1);
++    expect(trial.outGain.gain.lastTarget).toBe(0);
++    expect(trial._outTracker.valueAt(0.254)).toBeCloseTo(0.5);
++    tick(0.5);
++    player.compareInstrument(false);
++    expect(trial.outGain.gain.lastTarget).toBe(1);
++    player.cancelInstrument();
++    expect(voices()).toEqual([...band, original]);
++    expect(original).toMatchObject({ startTime: 0, releaseAt: 38.4, audible: true });
++  });
++
++  it('leaves every other First Light attack and release intact for an entire performance', () => {
++    const song = PRESETS.find(p => p.name === 'First Light · Full Song').doc;
++    const changed = song.replace('    instrument haze', '    instrument horn') + '\n' + sound;
++    function accompaniment(browse) {
++      const { player, engine, loop, tick, voices, patch, parse } = kit(song);
++      const heard = new Set();
++      let horn = false;
++      player.start(loop, 100);
++      const end = loop.song.beats * 60 / 100;
++      // 25 ms transport ticks. Try every two beats, alternate Keep and Cancel.
++      for (let i = 1; i <= end * 40; i++) {
++        tick(i / 40);
++        if (browse && i > 48 && i < end * 40) {
++          if (i % 48 === 0) player.previewInstrument('horizon', horn ? engine.instrumentFor('haze') : patch);
++          if (i % 48 === 12) player.compareInstrument(true);
++          if (i % 48 === 16) player.compareInstrument(false);
++          if (i % 96 === 24) {
++            horn = !horn;
++            player.keepInstrument();
++            player.queue(parse(horn ? changed : song), 100);
++            expect(player.pending).toBe(false);
++          }
++          if (i % 96 === 72) player.cancelInstrument();
++        }
++        for (const v of voices()) if (v.instrument !== 'haze' && v.instrument !== 'horn') heard.add(v);
++      }
++      expect(player.running).toBe(false);
++      expect(engine.transport.queue).toEqual([]);
++      return Array.from(heard, v => [v.startTime, v.releaseAt, v.instrument, v.noteName]);
++    }
++    const baseline = accompaniment(false);
++    expect(baseline.length).toBeGreaterThan(0);
++    expect(accompaniment(true)).toEqual(baseline);
++  });
++
++  it('keeps a sounding candidate across the assignment and leaves shared patches and keys alone', () => {
++    const { player, engine, loop, voices, patch, parse, tick } = kit();
++    player.start(loop, 120);
++    const [, low] = voices();
++    engine.noteOn(67, { instrument: 'bell' });
++    const keyboard = voices().at(-1);
++    tick(0.5);
++    player.previewInstrument('lead', patch);
++    const trial = voices().at(-1);
++    expect(engine.store.getTriggersByType('instrument')).toEqual(['instrument_bell']);
++    player.compareInstrument(true);
++    player.keepInstrument();
++    const next = parse(assign(score));
++    engine.applySnapshot();
++    player.queue(next, 120);
++    expect(player.pending).toBe(false);
++    expect(voices()).toEqual([low, keyboard, trial]);
++    expect(voices().every(v => v.audible)).toBe(true);
++    expect(player.position('lead').loop).toBe(next.tracks[0]);
++    tick(3.95);
++    const nextAttack = voices().filter(v => v.startTime === 4);
++    expect(nextAttack.map(v => [v.noteName, v.instrument]).sort()).toEqual([['c2', 'bell'], ['g4', 'horn']]);
++  });
++
++  it('carries a pending tempo gate through Keep, including its undo in lookahead', () => {
++    const { player, loop, voices, tick, patch, parse } = kit();
++    player.start(loop, 120);
++    player.queue(loop, 100);
++    tick(1.95);
++    player.previewInstrument('lead', patch);
++    const trial = voices().find(v => v.instrument === 'horn');
++    expect(trial.releaseAt).toBe(2);
++    player.keepInstrument();
++    const next = parse(assign(score));
++    player.queue(next, 100);
++    expect(player.tempoPending).toBe(true);
++    expect(voices().filter(v => v.startTime === 2)).toHaveLength(2);
++    player.queue(next, 120);
++    expect(voices().filter(v => v.startTime === 2)).toHaveLength(0);
++    expect(trial.releaseAt).toBe(4);
++    expect(player.pending).toBe(false);
++  });
++
++  it('waits for the right phrase, respects mute and exits with the song', () => {
++    const text = score.replace('    note g4 for 16',
++      '    phrase day\n      note g4 for 16\n    phrase night\n      note d4 for 16') +
++      '\nsong\n  1 beat low\n  1 beat lead.night low\n  1 beat low\n  1 beat lead.day';
++    const { player, loop, tick, voices, patch, parse, transport } = kit(text);
++    player.start(loop, 120);
++    player.setMuted('lead', true);
++    player.previewInstrument('lead', patch);
++    tick(0.45);
++    player.setMuted('lead', false);
++    const trial = () => voices().filter(v => v.instrument === 'horn');
++    expect(trial()).toMatchObject([{ startTime: 0.5, noteName: 'd4', releaseAt: 1 }]);
++    tick(0.7);
++    player.setMuted('lead', true);
++    expect(trial()).toEqual([]);
++    tick(1.2);
++    player.setMuted('lead', false);
++    expect(trial()).toEqual([]);
++    tick(1.45);
++    expect(trial()).toMatchObject([{ startTime: 1.5, noteName: 'g4', releaseAt: 2 }]);
++    const [booked] = trial();
++    player.keepInstrument();
++    player.queue(parse(assign(text)), 120);
++    expect(player.pending).toBe(false);
++    expect(trial()).toEqual([booked]);
++    tick(2);
++    expect(player.running).toBe(false);
++    expect(transport.queue).toEqual([]);
++  });
++
++  it('limits browsing to one extra part, even when jumping tracks or returning to global', () => {
++    const { player, engine, loop, tick, voices, patch, transport } = kit();
++    player.start(loop, 120);
++    const original = voices();
++    for (let i = 1; i <= 12; i++) {
++      tick(i / 20);
++      player.previewInstrument(i % 3 ? 'lead' : 'low', i % 2 ? patch : null);
++      expect(voices()).toHaveLength(3);
++      expect(transport.queue).toHaveLength(3);
++      expect(engine.activeVoiceInfo()).toHaveLength(2);
++    }
++    expect(voices().at(-1).instrument).toBeNull();
++    player.queue(null);
++    expect(voices()).toEqual(original);
++    expect(original.every(v => v.audible)).toBe(true);
++    player.previewInstrument('lead', patch);
++    player.stop();
++    expect(voices()).toEqual([]);
++    expect(transport.queue).toEqual([]);
++  });
++
++  it('gives live keys priority over the silent comparison at the voice limit', () => {
++    const { player, engine, loop, voices, patch, tick } = kit(score, 3);
++    player.start(loop, 120);
++    const [, low] = voices();
++    tick(0.4);
++    player.previewInstrument('lead', patch);
++    const trial = voices().at(-1);
++    engine.noteOn(74);
++    const keyboard = voices().at(-1);
++    expect(voices()).toEqual([low, trial, keyboard]);
++    player.cancelInstrument();
++    expect(voices()).toContain(keyboard);
++    expect(voices()).toContain(low);
++    expect(voices().at(-1)).toMatchObject({ audible: true, noteName: 'g4', instrument: 'bell', releaseAt: 4 });
++  });
++
++  it('plays an external patch through the keyboard and stopped taps without editing the score', () => {
++    const { player, engine, loop, voices, patch } = kit();
++    const [track] = loop.tracks;
++    const tap = choice => player.audition(track, track.events[0], 120, choice);
++    engine.noteOn(65, { instrument: patch });
++    const [held] = voices();
++    tap(patch);
++    expect(voices().map(v => v.oscillators[0].osc.type)).toEqual(['sawtooth', 'sawtooth']);
++    tap(null);
++    expect(voices().at(-1).instrument).toBeNull();
++    tap(undefined);
++    expect(voices().at(-1).instrument).toBe('bell');
++    player.cancelInstrument();
++    expect(voices()).toEqual([held]);
++    expect(held.releaseAt).toBe(Infinity);
++  });
++});

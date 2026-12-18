@@ -1,0 +1,3237 @@
+diff --git a/README.md b/README.md
+index fdcf403..08cb503 100644
+--- a/README.md
++++ b/README.md
+@@ -249,7 +249,22 @@ oscillator air
+ 
+ - Choose an existing name to share its controls across tracks. A **+** in the menu creates an independent definition from a starter sound. Undo once to remove both the new definition and its assignment.
+-- A named instrument uses its own oscillators. Add filters, pan or modulation inside it. Attack, decay, sustain and release each fall back to the master setting if omitted. Use unique component names across the document. Put reverb and delay on the shared master output.
++- An oscillator-based instrument uses its own oscillators. Add filters, pan or modulation inside it. Attack, decay, sustain and release each fall back to the master setting if omitted. Use unique component names across the document. Put reverb and delay on the shared master output.
+ - Switching instruments during playback takes effect when that track next repeats. The keyboard can try the new sound immediately. Choose **global patch** or remove the assignment to use the main sound.
+ 
++### Kalimba and Aurora
++
++Open **starters → Daybreak** and press **play**. The first two beats are Kalimba alone. Aurora holds the harmony underneath. Move **dawn** to change the hardness of the strike and the brightness of the pad at once. **Unlink** keeps the current value on that line and lets the other voice keep following the variable.
++
++In **First Light**, try **+ kalimba** on **keys** and **+ aurora** on **horizon**. Each choice writes an editable instrument into the document. Pick a track to play its sound on the keyboard or MIDI. Without a loop, put the cursor in a voice's definition to play it.
++
++A named instrument can contain one `voice kalimba` or `voice aurora` in place of oscillators. Type either name after `voice` or insert the instrument with **/**. Indent controls two more spaces. Each accepts a number from 0 to 100, a variable such as `mallet dawn`, or an expression. Omitted controls use the defaults below.
++
++| Voice | Controls and defaults |
++| --- | --- |
++| Kalimba | `mallet 62` strike hardness · `ripple 25` beating · `linger 57` ringing time · `sink 7` downward bend |
++| Aurora | `glow 56` brightness · `halo 37` resonance · `drift 30` detuning · `surge 43` swell |
++
++Both voices use their own envelopes. Set instrument stages explicitly to shape the sound further. The master volume, processors and effects still apply. These [h1 voices](vendor/h1/README.md) need AudioWorklet and WebAssembly over HTTPS or localhost. Recipients need a version of Clarity that supports these voices.
++
+ ## Commands
+ 
+diff --git a/public/h1-LICENSE.txt b/public/h1-LICENSE.txt
+new file mode 100644
+index 0000000..0c94e80
+--- /dev/null
++++ b/public/h1-LICENSE.txt
+@@ -0,0 +1,21 @@
++MIT License
++
++Copyright (c) 2026 Jake Handy
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
+diff --git a/src/app.js b/src/app.js
+index 0e03b80..e429b6a 100755
+--- a/src/app.js
++++ b/src/app.js
+@@ -9,4 +9,5 @@
+  */
+ import { Transaction } from '@codemirror/state';
++import { isolateHistory } from '@codemirror/commands';
+ import { SEED_DOCUMENT } from './seed-document.js';
+ import { TRIGGER_SCHEMAS, initializeChordValues } from './dsl/schemas.js';
+@@ -15,4 +16,5 @@ import { parser, initializeParser } from './dsl/parser.js';
+ import { uiGenerator, initializeUIGenerator } from './ui/panel.js';
+ import { initializeVisualizer } from './ui/visualizer.js';
++import { isH1Ready, prepareH1, supportsH1 } from './engine/h1/index.js';
+ import { audioEngine, initializeAudioEngine } from './engine/engine.js';
+ import { Transport } from './engine/transport.js';
+@@ -58,4 +60,5 @@ function initializeNewArchitecture() {
+   // Variable names in the panel link to their definitions in the editor
+   uiGenerator.onVariableLink = (name) => editorView && goToVariable(editorView, name);
++  uiGenerator.onStructureChange = updateFocusedPanel;
+   const filterRoot = document.querySelector('.panel-filter');
+   if (filterRoot) {
+@@ -69,4 +72,5 @@ function initializeNewArchitecture() {
+   // own, so a half-typed score can't change the patch a loop is playing
+   const engine = initializeAudioEngine(audioContext, new InstanceStore());
++  engine.onVoiceError = reportVoiceError;
+   // Arpeggios and bass rhythms schedule through the lookahead transport
+   const transport = new Transport(audioContext);
+@@ -185,4 +189,31 @@ function updateParseStatus(result) {
+ }
+ 
++// Load the extra audio code only for scores that use it. Give the editor
++// one actionable error, even if a loop is scheduling many notes.
++let voicesRequested = false;
++let voiceErrorShown = false;
++function reportVoiceError(error) {
++  if (voiceErrorShown) return;
++  voiceErrorShown = true;
++  console.warn('Could not start instrument voices', error);
++  if (!window.isSecureContext) {
++    showNotice('Kalimba and Aurora need HTTPS or localhost.');
++  } else if (!supportsH1(audioContext)) {
++    showNotice('Kalimba and Aurora need a browser with AudioWorklet and WebAssembly support.');
++  } else if (isH1Ready(audioContext)) {
++    showNotice('The instrument processor stopped. Reload Clarity to restart it.');
++  } else {
++    showNotice('Kalimba and Aurora couldn’t load.', {
++      actions: [{ label: 'try again', run: loadVoices }],
++    });
++  }
++}
++
++function loadVoices() {
++  voicesRequested = true;
++  voiceErrorShown = false;
++  prepareH1(audioContext).catch(reportVoiceError);
++}
++
+ // Apply a parse result to the UI and audio engine
+ function applyParseResult(result, { rebuildUI = true } = {}) {
+@@ -205,4 +236,6 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
+     // InstanceStore.reset replaces the registry objects on each parse
+     Object.assign(audioEngine.store, instanceStore);
++    const voices = instanceStore.getTriggersByType('instrument').some(key => instanceStore.getInstrumentVoice(key));
++    if (voices && !voicesRequested) loadVoices();
+     audioEngine.applySnapshot();
+   }
+@@ -272,4 +305,7 @@ function focusedContextForLine(lineNumber) {
+ 
+   if (node.kind === 'variable') {
++    if (node.override && node.scopeKey?.startsWith('instrument_')) {
++      return { type: 'trigger', triggerType: 'instrument', name: node.scopeKey.slice('instrument_'.length) };
++    }
+     // Group consecutive variable lines (blank lines break the group)
+     const sourceMapLines = sourceMap.lines;
+@@ -322,4 +358,21 @@ function updateFocusedPanel() {
+ }
+ 
++// A slider drag is one edit, even if the hand pauses long enough to
++// exceed CodeMirror's usual typing delay. Two drags undo separately.
++let drag = null;
++document.addEventListener('pointerdown', event => {
++  if (!event.target.closest('#oscillators-container input[type="range"]')) return;
++  drag = { id: event.pointerId, time: Date.now(), changed: false };
++}, true);
++function finishDrag(event) {
++  if (!drag || (event.pointerId != null && event.pointerId !== drag.id)) return;
++  const { changed } = drag;
++  drag = null;
++  if (changed) editorView.dispatch({ annotations: isolateHistory.of('after') });
++}
++window.addEventListener('pointerup', finishDrag);
++window.addEventListener('pointercancel', finishDrag);
++window.addEventListener('blur', finishDrag);
++
+ // ============================================================================
+ // PANEL -> TEXT WRITE-BACK
+@@ -362,4 +415,11 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
+   const annotations = [uiEditAnnotation.of(true)];
+   if (!history) annotations.push(Transaction.addToHistory.of(false));
++  else if (drag) {
++    if (!drag.changed) annotations.push(isolateHistory.of('before'));
++    annotations.push(Transaction.time.of(drag.time));
++    drag.changed = true;
++  } else if (componentOrTrigger === 'voice') {
++    annotations.push(isolateHistory.of('full'));
++  }
+   editorView.dispatch({
+     changes: change,
+@@ -1044,4 +1104,14 @@ function goBack(view, kept, openedText) {
+ // the user's work
+ async function openShareLink(view) {
++  // Starter links get the same document protection as shared scores.
++  if (location.hash.startsWith('#starter=')) {
++    const id = new URLSearchParams(location.hash.slice(1)).get('starter');
++    const preset = PRESETS.find(p => p.name.toLowerCase() === id?.toLowerCase());
++    if (preset) {
++      history.replaceState(null, '', location.pathname + location.search);
++      switchTo(view, null, preset.doc, { opened: `the ${preset.name} starter` });
++    }
++    return;
++  }
+   const payload = sharePayload(location.hash);
+   if (payload === null) return;
+diff --git a/src/dsl/instance-store.js b/src/dsl/instance-store.js
+index c553cb4..75ffd90 100644
+--- a/src/dsl/instance-store.js
++++ b/src/dsl/instance-store.js
+@@ -261,4 +261,21 @@ class InstanceStore {
+   }
+ 
++  /**
++   * The model name is a literal, not a declaration. Give the component a
++   * stable internal name outside the identifier grammar so two instruments
++   * can use the same model and the editor can address each independently.
++   */
++  addInstrumentVoice(scopeKey, model) {
++    const name = `${scopeKey}:voice`;
++    if (!this.addComponent('voice', name, ScopeType.TRIGGER, scopeKey)) return null;
++    const voice = this.getComponent(name);
++    voice.model = model;
++    return voice;
++  }
++
++  getInstrumentVoice(scopeKey) {
++    return this.getComponent(`${scopeKey}:voice`);
++  }
++
+   /**
+    * Get a component instance by name
+@@ -486,9 +503,9 @@ class InstanceStore {
+     if (scopeKey) {
+       const trigger = this.components.triggers[scopeKey];
+-      if (trigger?.variableOverrides?.hasOwnProperty(name)) {
++      if (trigger?.variableOverrides && Object.hasOwn(trigger.variableOverrides, name)) {
+         return trigger.variableOverrides[name];
+       }
+       // Check if variable is defined in this trigger scope
+-      if (this.variables.triggers[scopeKey]?.hasOwnProperty(name)) {
++      if (this.variables.triggers[scopeKey] && Object.hasOwn(this.variables.triggers[scopeKey], name)) {
+         const varData = this.variables.triggers[scopeKey][name];
+         return typeof varData === 'object' ? varData.value : varData;
+@@ -497,5 +514,5 @@ class InstanceStore {
+ 
+     // Fall back to global scope
+-    if (this.variables.global.hasOwnProperty(name)) {
++    if (Object.hasOwn(this.variables.global, name)) {
+       const varData = this.variables.global[name];
+       return typeof varData === 'object' ? varData.value : varData;
+diff --git a/src/dsl/parser.js b/src/dsl/parser.js
+index 2698b0c..21fcdca 100644
+--- a/src/dsl/parser.js
++++ b/src/dsl/parser.js
+@@ -1,5 +1,5 @@
+ import {
+   AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, IDENTIFIER, identifierRule,
+-  BUILT_IN_SOURCES, MODULATOR_TYPES, VARIABLE_MODULATION,
++  BUILT_IN_SOURCES, MODULATOR_TYPES, VARIABLE_MODULATION, VOICE_SCHEMAS,
+ } from './schemas.js';
+ import { instanceStore } from './instance-store.js';
+@@ -151,4 +151,5 @@ class ParseContext {
+     this.sectionLines = new Map();   // scopeKey -> line
+     this.componentLines = new Map(); // name -> line
++    this.voiceLines = new Map();     // instrument scopeKey -> voice declaration (even if incomplete)
+     this.variableLines = new Map();  // name -> line (global)
+     this.attributeLines = new Map(); // ownerId|attr -> line
+@@ -317,5 +318,7 @@ class Parser {
+       ctx.skipIndent = null;
+ 
+-      if (first === 'variable') {
++      if (first === 'voice') {
++        this._parseVoice(words, indent);
++      } else if (first === 'variable') {
+         this._parseVariable(content, indent);
+       } else if (this._isTriggerType(first)) {
+@@ -344,5 +347,14 @@ class Parser {
+     }
+ 
++    if (first === 'voice') {
++      this._parseVoice(words, indent);
++      return;
++    }
++
+     if (first === 'variable') {
++      if (ctx.currentComponent?.type === 'voice') {
++        ctx.addError('Put the variable at the left margin or line it up with "voice" inside the instrument.');
++        return;
++      }
+       this._parseVariable(content, indent);
+       return;
+@@ -406,5 +418,5 @@ class Parser {
+       return;
+     }
+-    const known = [...utils.getAllComponentTypes(), ...utils.getAllTriggerTypes(), 'variable'];
++    const known = [...utils.getAllComponentTypes(), ...utils.getAllTriggerTypes(), 'variable', 'voice'];
+     const close = known
+       .map(k => [k, distance(word.toLowerCase(), k)])
+@@ -430,5 +442,7 @@ class Parser {
+     const c = this.context.currentComponent;
+     if (c) {
+-      return { kind, attribute, owner: { kind: 'component', type: c.type, name: c.name } };
++      const owner = { kind: 'component', type: c.type, name: c.name };
++      if (c.model) owner.model = c.model;
++      return { kind, attribute, owner };
+     }
+     const t = this.context.currentTrigger;
+@@ -523,5 +537,5 @@ class Parser {
+       }
+       this.store.setVariableOverride(name, value, currentScope.key);
+-      this._recordSource({ kind: 'variable', name });
++      this._recordSource({ kind: 'variable', name, override: true, scopeKey: currentScope.key });
+       ctx.currentAttribute = { name, indent, owner: { kind: 'override', name }, schema: null, modulationLine: null };
+       return;
+@@ -619,4 +633,30 @@ class Parser {
+   }
+ 
++  // voice <model> is scoped to one named instrument. Only its controls
++  // are attributes. The model itself can never be a variable reference.
++  _parseVoice(words, indent) {
++    const ctx = this.context;
++    const scope = ctx.getCurrentScope();
++    const fail = (message) => {
++      ctx.addError(message);
++      ctx.skipIndent = indent;
++    };
++    if (scope.type !== 'instrument' || ctx.currentComponent) {
++      return fail('Indent "voice" directly under an instrument, e.g. "instrument keys" then "  voice kalimba".');
++    }
++    if (ctx.voiceLines.has(scope.key)) {
++      return fail(`Use only one voice per instrument. The first is on line ${ctx.voiceLines.get(scope.key)}.`);
++    }
++    ctx.voiceLines.set(scope.key, ctx.lineNumber);
++    const model = words.slice(1).join(' ');
++    if (!this.schemas.SchemaUtils.getComponentSchema('voice', model)) {
++      const choices = orList(Object.keys(VOICE_SCHEMAS).map(name => `"voice ${name}"`));
++      return fail(`${model ? `Unknown voice "${model}". ` : ''}Choose ${choices}.`);
++    }
++    const voice = this.store.addInstrumentVoice(scope.key, model);
++    ctx.currentComponent = { ...voice, indent };
++    this._recordSource({ kind: 'component', type: 'voice', name: voice.name, model, scopeKey: scope.key });
++  }
++
+   /**
+    * Parse component declaration
+@@ -701,5 +741,5 @@ class Parser {
+     const c = this.context.currentComponent;
+     if (c) {
+-      return { kind: 'component', type: c.type, name: c.name, scopeKey: c.scope === 'global' ? null : c.scopeKey, id: `c:${c.name}` };
++      return { kind: 'component', type: c.type, name: c.name, model: c.model, scopeKey: c.scope === 'global' ? null : c.scopeKey, id: `c:${c.name}` };
+     }
+     const t = this.context.currentTrigger;
+@@ -749,5 +789,5 @@ class Parser {
+     let attrSchema;
+     if (owner.kind === 'component') {
+-      attrSchema = this.schemas.SchemaUtils.getAttributeSchema(owner.type, attributeName);
++      attrSchema = this.schemas.SchemaUtils.getAttributeSchema(owner.type, attributeName, owner.model);
+     } else {
+       const triggerSchema = this.schemas.SchemaUtils.getTriggerSchema(owner.type);
+@@ -772,6 +812,12 @@ class Parser {
+     ctx.attributeLines.set(attrKey, ctx.lineNumber);
+ 
++    if (!attrSchema && owner.type === 'voice') {
++      const controls = Object.keys(VOICE_SCHEMAS[owner.model].attributes);
++      ctx.addError(`Unknown ${owner.model} setting "${attributeName}". Use ${orList(controls)}.`);
++      return;
++    }
++
+     if (!attrSchema && owner.kind === 'trigger' && owner.type === 'instrument') {
+-      ctx.addError(`Unknown instrument setting "${attributeName}". Set attack, decay, sustain or release here. Indent oscillator settings under their oscillator.`);
++      ctx.addError(`Unknown instrument setting "${attributeName}". Set attack, decay, sustain or release here. Indent other settings under their voice or oscillator.`);
+       return;
+     }
+@@ -1008,4 +1054,8 @@ class Parser {
+   _resolvePending() {
+     const ctx = this.context;
++    // A later literal has already been stored. Don't let a deferred link
++    // on a superseded attribute line replace it during this second pass.
++    ctx.pending = ctx.pending.filter(p => !p.owner?.id || p.kind === 'modulation' ||
++      ctx.attributeLines.get(`${p.owner.id}|${p.attributeName}`) === p.line);
+     for (const p of ctx.pending) {
+       const info = this.store.getNameInfo(p.name || '') || null;
+@@ -1229,6 +1279,15 @@ class Parser {
+       names.add(name);
+       const { oscillators } = this.store.getTriggerScopedComponents(node.scopeKey);
++      const voiceLine = this.context.voiceLines.get(node.scopeKey);
++      if (voiceLine) {
++        const [first] = Object.keys(oscillators ?? {});
++        if (first) {
++          error(Math.max(voiceLine, this.context.componentLines.get(first)),
++            `Choose a voice or oscillators for instrument "${name}". To layer them, use separate instruments.`);
++        }
++        continue;
++      }
+       if (!Object.values(oscillators ?? {}).some(osc => osc.attributes.plays?.value !== 'bass' && osc.attributes.plays !== 'bass')) {
+-        error(line, `Add an oscillator to instrument "${name}". A track needs at least one oscillator that plays chord or both.`);
++        error(line, `Add a voice or an oscillator to instrument "${name}". A track needs a voice or an oscillator that plays chord or both.`);
+       }
+     }
+diff --git a/src/dsl/schemas.js b/src/dsl/schemas.js
+index f8c274d..c0e4603 100644
+--- a/src/dsl/schemas.js
++++ b/src/dsl/schemas.js
+@@ -651,4 +651,27 @@ const COMPONENT_SCHEMAS = {
+ };
+ 
++// A voice is one complete sound inside an instrument. Its second word is
++// a fixed model, so it has its own schema and no top-level component command.
++// Control order matches the four inputs of each model.
++function voiceSchema(label, description, defaults) {
++  const attributes = Object.fromEntries(Object.entries(defaults).map(([name, value]) => [name, {
++    type: AttributeType.INTEGER,
++    min: 0, max: 100, step: 1, default: value,
++    ui: { control: 'slider' },
++    canReference: [AttributeType.VARIABLE_REF],
++    noModulation: 'voice controls follow numbers and variables directly',
++  }]));
++  return { role: ComponentRole.SOURCE, label, description, attributes };
++}
++
++const VOICE_SCHEMAS = {
++  kalimba: voiceSchema('Kalimba', 'Add an instrument with a plucked, ringing voice', {
++    mallet: 62, ripple: 25, linger: 57, sink: 7,
++  }),
++  aurora: voiceSchema('Aurora', 'Add an instrument with a sustained, drifting voice', {
++    glow: 56, halo: 37, drift: 30, surge: 43,
++  }),
++};
++
+ /**
+  * Define trigger schemas
+@@ -1052,5 +1075,5 @@ const TRIGGER_SCHEMAS = {
+ // A controller pad (MIDI channel 10, numbered from 1) acts like a held key:
+ // hold it to pick a chord, play mode or pitch shift for the notes you play
+-// A named instrument owns its oscillators and can override single stages
++// A named instrument owns its oscillators or voice and can set single stages
+ // of the master envelope. Output level and tempo stay on master. A loop
+ // track chooses one with "instrument <name>".
+@@ -1169,5 +1192,6 @@ const SchemaUtils = {
+    * Get component schema by type name
+    */
+-  getComponentSchema(typeName) {
++  getComponentSchema(typeName, model) {
++    if (typeName === 'voice') return Object.hasOwn(VOICE_SCHEMAS, model) ? VOICE_SCHEMAS[model] : null;
+     return Object.hasOwn(COMPONENT_SCHEMAS, typeName) ? COMPONENT_SCHEMAS[typeName] : null;
+   },
+@@ -1183,6 +1207,6 @@ const SchemaUtils = {
+    * Get attribute schema for a component type
+    */
+-  getAttributeSchema(componentType, attributeName) {
+-    const schema = this.getComponentSchema(componentType);
++  getAttributeSchema(componentType, attributeName, model) {
++    const schema = this.getComponentSchema(componentType, model);
+     return schema && Object.hasOwn(schema.attributes, attributeName) ? schema.attributes[attributeName] : null;
+   },
+@@ -1271,5 +1295,5 @@ function initializeChordValues() {
+ 
+ export {
+-  AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, initializeChordValues,
++  AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, VOICE_SCHEMAS, SchemaUtils, initializeChordValues,
+   SECTION_COLORS, IDENTIFIER, identifierRule,
+   MODULATOR_TYPES, BUILT_IN_SOURCES, MODULATION_SOURCES, VARIABLE_MODULATION, modulationHelp,
+diff --git a/src/editor/format.js b/src/editor/format.js
+index fab0a3e..6340896 100644
+--- a/src/editor/format.js
++++ b/src/editor/format.js
+@@ -73,5 +73,5 @@ export function formatDocument(text) {
+   ]);
+   // (one level below the line above, so a second run reads it the same way)
+-  const componentTypes = new Set(SchemaUtils.getAllComponentTypes());
++  const componentTypes = new Set(['voice', ...SchemaUtils.getAllComponentTypes()]);
+   let inSong = false, inInstrument = false, componentPad = null;
+   // Event rows sit inside the loop, a track, or a phrase within a track.
+@@ -98,5 +98,5 @@ export function formatDocument(text) {
+       // belongs to the whole instrument, even after an oscillator.
+       if (componentTypes.has(kind)) {
+-        componentPad = e.pad;
++        componentPad = e.pad || INDENT;
+         e.level = 1;
+       } else if (kind === 'modulation') {
+diff --git a/src/editor/increment.js b/src/editor/increment.js
+index 8f93121..42050ca 100644
+--- a/src/editor/increment.js
++++ b/src/editor/increment.js
+@@ -60,5 +60,5 @@ function attributeSchemaFor(node) {
+   if (!node || (node.kind !== 'attribute' && node.kind !== 'modulation') || !node.owner) return null;
+   return node.owner.kind === 'component'
+-    ? SchemaUtils.getAttributeSchema(node.owner.type, node.attribute)
++    ? SchemaUtils.getAttributeSchema(node.owner.type, node.attribute, node.owner.model)
+     : SchemaUtils.getTriggerAttributeSchema(node.owner.type, node.attribute);
+ }
+diff --git a/src/editor/language.js b/src/editor/language.js
+index dad50cb..55f316a 100644
+--- a/src/editor/language.js
++++ b/src/editor/language.js
+@@ -12,5 +12,5 @@ import { SchemaUtils } from '../dsl/schemas.js';
+ 
+ const ENUM_VALUES = new Set(['sine', 'square', 'sawtooth', 'triangle']);
+-const components = SchemaUtils.getAllComponentTypes();
++const components = ['voice', ...SchemaUtils.getAllComponentTypes()];
+ const sections = ['loop', 'variable', ...SchemaUtils.getAllTriggerTypes(), ...components];
+ const indentWords = ['track', 'phrase', 'step', 'volume', 'chord', ...sections];
+@@ -43,5 +43,6 @@ export const clarityLanguage = StreamLanguage.define({
+       if (context.simulatedBreak !== null) return state.headerIndent == null ? null : state.headerIndent + context.unit;
+       if (/^instrument(?:\s|$)/.test(text)) return 0;
+-      if (context.lineIndent(context.pos) && components.includes(text.split(/\s+/, 1)[0])) return context.unit;
++      if (/^voice(?:\s|$)/.test(text) ||
++          (context.lineIndent(context.pos) && components.includes(text.split(/\s+/, 1)[0]))) return context.unit;
+     }
+     if (!state.inLoop) return null;
+@@ -125,5 +126,5 @@ export const clarityLanguage = StreamLanguage.define({
+         if (matchWord(stream, w)) {
+           if (state.inInstrument) state.headerIndent = stream.indentation();
+-          state.role = 'decl';
++          state.role = w === 'voice' ? 'model' : 'decl';
+           return 'keyword';
+         }
+@@ -153,5 +154,5 @@ export const clarityLanguage = StreamLanguage.define({
+     if (stream.match(/^[a-zA-Z_][\w]*/)) {
+       if (state.role === 'decl') return 'variableName';
+-      if (state.role === 'event') return 'string';
++      if (state.role === 'event' || state.role === 'model') return 'string';
+       return ENUM_VALUES.has(stream.current()) ? 'string' : 'variableName';
+     }
+diff --git a/src/editor/palette.js b/src/editor/palette.js
+index 201ee27..10dc19c 100644
+--- a/src/editor/palette.js
++++ b/src/editor/palette.js
+@@ -10,5 +10,5 @@
+  * era; positioning is via view.coordsAtPos.
+  */
+-import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS } from '../dsl/schemas.js';
++import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, VOICE_SCHEMAS } from '../dsl/schemas.js';
+ import { nextColor } from '../ui/section-colors.js';
+ import { instanceStore } from '../dsl/instance-store.js';
+@@ -139,4 +139,17 @@ function titleCase(word) {
+ }
+ 
++function insertInstrument(view, template) {
++  // At the end of the document, so a track being written stays whole
++  const { definition } = newInstrument(template, instanceStore);
++  const doc = view.state.doc;
++  const gap = doc.length ? (doc.line(doc.lines).length ? '\n\n' : '\n') : '';
++  view.dispatch({
++    changes: { from: doc.length, insert: gap + definition },
++    selection: { anchor: doc.length + gap.length + definition.indexOf('\n') },
++    scrollIntoView: true, userEvent: 'input.complete',
++  });
++  view.focus();
++}
++
+ /**
+  * Build the full command list: schema-generated inserts + app commands.
+@@ -159,17 +172,13 @@ export function buildCommands(appCommands = []) {
+         name: 'New Instrument',
+         description: 'Add an editable felt sound for a track',
+-        run(view) {
+-          // At the end of the document, so a track being written stays whole
+-          const { definition } = newInstrument('felt', instanceStore);
+-          const doc = view.state.doc;
+-          const gap = doc.length ? (doc.line(doc.lines).length ? '\n\n' : '\n') : '';
+-          view.dispatch({
+-            changes: { from: doc.length, insert: gap + definition },
+-            selection: { anchor: doc.length + gap.length + definition.indexOf('\n') },
+-            scrollIntoView: true, userEvent: 'input.complete',
+-          });
+-          view.focus();
+-        },
++        run: (view) => insertInstrument(view, 'felt'),
+       });
++      for (const [model, voice] of Object.entries(VOICE_SCHEMAS)) {
++        commands.push({
++          name: `New ${voice.label}`,
++          description: voice.description,
++          run: (view) => insertInstrument(view, model),
++        });
++      }
+       continue;
+     }
+diff --git a/src/editor/variable-links.js b/src/editor/variable-links.js
+index 4d5246d..1dc6d4f 100644
+--- a/src/editor/variable-links.js
++++ b/src/editor/variable-links.js
+@@ -35,4 +35,7 @@ export function findUses(doc, defs = findDefinitions(doc)) {
+     const line = doc.line(n);
+     const text = line.text.replace(/#.*/, '');
++    // Instrument names and voice models are literals even if a variable
++    // has the same name.
++    if (/^\s*(instrument|voice)\s/.test(text)) continue;
+     const def = DEF_RE.exec(text);
+     // Skip the first word of a line (a section, attribute or `variable`),
+diff --git a/src/engine/engine.js b/src/engine/engine.js
+index c97784d..2617a42 100644
+--- a/src/engine/engine.js
++++ b/src/engine/engine.js
+@@ -366,4 +366,5 @@ export class AudioEngine {
+     const scope = patch?.scopeKey ?? keyScope ?? noteScope;
+     const groups = new Set();
++    if (patch && store.getInstrumentVoice(scope)) groups.add('');
+     for (const osc of Object.values(components.oscillators || {})) {
+       const plays = resolveAttr(store, osc.attributes.plays, scope).value || 'both';
+@@ -695,4 +696,5 @@ export class AudioEngine {
+       },
+       onEnded: (v) => this.voices.delete(v.id),
++      onVoiceError: this.onVoiceError,
+     });
+ 
+diff --git a/src/engine/h1/index.js b/src/engine/h1/index.js
+new file mode 100644
+index 0000000..8e4f48c
+--- /dev/null
++++ b/src/engine/h1/index.js
+@@ -0,0 +1,163 @@
++/**
++ * A single Clarity voice owns a single h1 voice, including its release.
++ * The compiled code is shared, the DSP state is private to that note.
++ */
++const installations = new WeakMap();
++let compiled;
++let sequence = 0;
++
++async function loadModule() {
++  const response = await fetch(new URL('./voices.wasm', import.meta.url));
++  if (!response.ok) throw new Error('Could not load the h1 instruments.');
++  return WebAssembly.compile(await response.arrayBuffer());
++}
++
++export function supportsH1(ctx) {
++  return Boolean(ctx.audioWorklet && globalThis.AudioWorkletNode && globalThis.WebAssembly);
++}
++
++async function register(ctx) {
++  await ctx.audioWorklet.addModule(new URL('./processor.js?no-inline', import.meta.url));
++}
++
++async function install(ctx, entry) {
++  if (!supportsH1(ctx)) {
++    throw new Error('These instruments need AudioWorklet and WebAssembly over HTTPS or localhost.');
++  }
++  // Compilation is shared across contexts. Registration belongs to just
++  // one context. Keep the successful half if the other one fails.
++  compiled ??= loadModule().catch(error => {
++    compiled = undefined;
++    throw error;
++  });
++  entry.processor ??= register(ctx).catch(error => {
++    entry.processor = undefined;
++    throw error;
++  });
++  const [module] = await Promise.all([compiled, entry.processor]);
++  return module;
++}
++
++/** Start loading, join a pending request, or explicitly retry a failure. */
++export function prepareH1(ctx) {
++  let entry = installations.get(ctx);
++  if (!entry) {
++    entry = {};
++    installations.set(ctx, entry);
++  }
++  if (!entry.ready || entry.failed) {
++    entry.failed = false;
++    entry.ready = install(ctx, entry).then(module => {
++      entry.module = module;
++      return module;
++    }, error => {
++      entry.failed = true;
++      throw error;
++    });
++  }
++  return entry.ready;
++}
++
++export function isH1Ready(ctx) {
++  return !!installations.get(ctx)?.module;
++}
++
++/**
++ * All times are absolute AudioContext seconds. Re-booking a release/stop
++ * replaces its previous time, including edits to a future loop boundary.
++ * The single gate record also covers taps made while the module is loading.
++ */
++export function createH1(ctx, { model, values, midi, velocity = 1, when = ctx.currentTime, onError }) {
++  const frame = time => Math.round(time * ctx.sampleRate);
++  const gate = { values, release: Infinity, silence: Infinity, stop: Infinity };
++  const seed = sequence++;
++  let node, bridge, ended = false;
++  const update = () => node?.port.postMessage(gate);
++  const source = {
++    tail: 2.5,
++    onended: null,
++    refresh(values) {
++      if (values.every((value, i) => value === gate.values[i])) return;
++      gate.values = values;
++      update();
++    },
++    release(at, maxRelease = Infinity) {
++      // Live key-up arrives at the current clock. The sequencer books
++      // future gates up front and should never replay already missed steps.
++      gate.live = at <= ctx.currentTime;
++      gate.release = frame(at);
++      gate.silence = frame(at + Math.min(source.tail, maxRelease));
++      update();
++    },
++    stop(at) {
++      gate.stop = frame(at);
++      update();
++    },
++  };
++
++  function finish(error) {
++    if (ended) return;
++    ended = true;
++    node?.port.close();
++    node?.disconnect();
++    bridge?.stop();
++    bridge?.disconnect();
++    source.onended?.();
++    if (error) onError?.(error);
++  }
++
++  function start(module) {
++    // Never resurrect a canceled step or a stopped transport after loading.
++    const now = frame(ctx.currentTime);
++    if (gate.stop <= Math.max(now + frame(0.01), frame(when)) || gate.silence <= now) return finish();
++    // Let a short first tap still strike, without replaying a backlog of notes.
++    if (gate.release <= now) {
++      if (!gate.live || now - gate.release > frame(0.25) || gate.stop <= now + frame(0.02)) return finish();
++      gate.release = now + frame(0.02);
++    }
++    node = new AudioWorkletNode(ctx, 'clarity-h1', {
++      numberOfInputs: 0,
++      numberOfOutputs: 1,
++      outputChannelCount: [2],
++      processorOptions: { module, model, midi, velocity, seed, start: frame(when), ...gate },
++    });
++    node.port.onmessage = () => finish();
++    node.onprocessorerror = () => finish(new Error('The h1 audio processor stopped.'));
++    const detune = node.parameters.get('detune');
++    if (bridge) {
++      bridge.connect(detune);
++      node.connect(source.output);
++    } else {
++      source.output = node;
++      source.detune = detune;
++    }
++  }
++
++  // The engine wires a voice synchronously, even during startup.
++  function proxy() {
++    source.output = ctx.createGain();
++    bridge = ctx.createConstantSource();
++    source.detune = bridge.offset;
++    source.detune.value = 0;
++    bridge.start();
++  }
++
++  const entry = installations.get(ctx);
++  if (entry?.module) {
++    try {
++      start(entry.module);
++    } catch (error) {
++      // Worklet construction can fail independently of module registration.
++      // Preserve other tracks and let the engine install onended before cleanup.
++      proxy();
++      queueMicrotask(() => finish(error));
++    }
++  } else {
++    proxy();
++    // A running loop can schedule dozens of notes while offline. Reuse
++    // the failed attempt until a caller explicitly requests another.
++    const ready = entry?.ready ?? prepareH1(ctx);
++    ready.then(start).catch(finish);
++  }
++  return source;
++}
+diff --git a/src/engine/h1/processor.js b/src/engine/h1/processor.js
+new file mode 100644
+index 0000000..c872fbd
+--- /dev/null
++++ b/src/engine/h1/processor.js
+@@ -0,0 +1,52 @@
++// Standalone AudioWorklet module. One instance owns exactly one note.
++// The C output consists of two planar Float32 buffers in fixed WASM memory.
++const CAPACITY = 512;
++
++class H1Voice extends AudioWorkletProcessor {
++  static get parameterDescriptors() {
++    return [{ name: 'detune', automationRate: 'k-rate' }];
++  }
++
++  constructor({ processorOptions: options }) {
++    super();
++    const { module, model, midi, velocity, seed, start } = options;
++    const dsp = new WebAssembly.Instance(module).exports;
++    const offset = dsp.boot(sampleRate, model === 'aurora', midi, velocity, seed);
++    this.render = dsp.render;
++    this.samples = new Float32Array(dsp.memory.buffer, offset, CAPACITY * 2);
++    this.start = start;
++    this.strikeEnd = 0;
++    this.gate = options;
++    this.port.onmessage = ({ data }) => { this.gate = data; };
++  }
++
++  process(inputs, outputs, parameters) {
++    const left = outputs[0][0], right = outputs[0][1];
++    const { values, silence, stop } = this.gate;
++    const end = currentFrame + left.length;
++    const limit = Math.min(end, silence, stop);
++    let pos = Math.max(this.start, currentFrame);
++    // A tap can start and finish in the same audio quantum. Give a live
++    // strike 25 ms from its first rendered sample. Score gates stay exact.
++    if (!this.strikeEnd && pos < limit) this.strikeEnd = pos + Math.round(sampleRate * 0.025);
++    const release = this.gate.live ? Math.max(this.strikeEnd, this.gate.release) : this.gate.release;
++    // Keep h1's own release curve, tapering only the end of the bounded tail.
++    const fade = silence < Infinity ? Math.min(sampleRate * 0.3, (silence - release) / 2) : 0;
++    while (pos < limit) {
++      const held = pos < release;
++      const n = Math.min(CAPACITY, (held ? Math.min(limit, release) : limit) - pos);
++      this.render(n, held, parameters.detune[0], values[0], values[1], values[2], values[3]);
++      for (let i = 0; i < n; i++, pos++) {
++        const gain = !held && silence - pos < fade ? (silence - pos) / fade : 1;
++        left[pos - currentFrame] = this.samples[i] * gain;
++        right[pos - currentFrame] = this.samples[CAPACITY + i] * gain;
++      }
++    }
++    // Downstream delay/reverb can still be ringing after the dry note ends.
++    if (end < stop) return true;
++    this.port.postMessage('ended');
++    return false;
++  }
++}
++
++registerProcessor('clarity-h1', H1Voice);
+diff --git a/src/engine/h1/voices.wasm b/src/engine/h1/voices.wasm
+new file mode 100644
+index 0000000000000000000000000000000000000000..d5bda2be2e735505efae06ccd1c38eed2a22238b
+GIT binary patch
+literal 10031
+zcmd5?eQaD;m4ENehn<Y4NlQx7PUD>W^3lZkXk4exYi!TVn`e9M#HCGI(5|2%g>C+D
+z+ilVYBo+nFim$R8QS|0{)nq?Z)T-=;s9FjF7gdQVWmTkf#Y#w7sUQUeh?R;cf|dG*
+zSM2Y1?i+j3)M?`ayPnLv^X@zM-gD1AAHREEockVq$aNgYz1};NJ3e*%_>?<!sACEQ
+z{@kfd#&g_U*2Q1G)17j|#<Omr<Hk(>q5B_t_>oU|PWB@YKYYw_@{ipAmw$2pBaXZL
+z`El>{g6B=;j)#uPg-@PnG#r!9R6Tqo_w@*K?MeI&>6mi_zmMPhz;jK%1I>+dF&oHG
+zIasny<%1(dM_Z($X*#;xf-*GD-kY|c)AoYo(f;a+?^ktX=}0eV{NhZ|pG3bY-1U5%
+zM4x-Ca}bxWp6)q|3#P2ZN#Hq>53`ddFS*d2^mE}~udElHLg<JSc;7e=@j-fl_p&8J
+zx8Iw!q>doYwBH$cGwIVz=!skE_g+XlX2Xu7e!ky(Y5xBC-~RYFpLj6*+V@^v&Dn~_
+zB=;z;*M8hybLoBO$EmAEU*azdydS2$7hw+<n3o6Me_H0v-kDdZ`<!atg~GT2MXn|v
+z{<idB__zQ5jmLA7{g$l|U3lu{s_BScIX_V`h3MB`d8TT>+vA<*aM8opeR>a+?uJgy
+z+3o!<l?SuEo|2IAHImpPuX<TOjKqG*VacD_er){_NhrM5Xf)<N-Du2Kc6*<p?3Xsp
+zr9IlXQaRX>f9&`r+fi~@<*$bx3@`lj^B0{-$(0t@b*cg=Cbyu;=+w!R<pk<DKNJVv
+z2|H@&^m|W`q)j@|7HtUHn){dkfVQv%TE|Sv`}yyF`;82YB^9U;crT@0(PtTEv$h`l
+z1-L>%3UCF;xcV5pAV;5|H>gMa{=3iaNum!<uch(U|LmhfxV-*9A1mXs=8<05u!<4C
+zFnKn5=I>wH1CxFsozwbG>@PT*odGLd>I{#+__0CE@N&8or(s}Mst%PxGLli^U`Ywb
+zxi|IYb1~YVgopC^+>5Da&(+c%b2T`9OWq7Lf`R5WV&z4P{X|!x5vMUQnlLuZCfFgk
+zfZenY+PLDF44OK{Nuq(%GnGUoXcrDqfa3mfgfp1}25(d((=^K%ao|Mf?bby<zwbNc
+z=p$eLW*Ol`t>EzC!<8g8Nc3`2`*9AItV$adZH*2e{>54Tl*QxVFH-GNo2ET!Gd4zv
+zv)mYKgV-bW`=p7T{XuFw+$K(vvK&lVIHrcpA1dEP{uW*uy56129%s~dr#kWNO0W6j
+zxv323<@o0C+{1M}UDXL2?gOR+$_JIbgJEd}HPDK#e2~U?ZUA(YkCtCpKbZJ=P;9_D
+zNYKDcrxKPgcLly>ZG71)@GWoS%Upr4plXXgxoSrRR97W*HrvSWcZHuk8fHdI(iLV$
+z{bI>n1K%7T)N#?4A1#>`45|aR1q>@0G&RX!<8-O9xt47j&l!j`98FYWa~(zq9t<0g
+zL64K>J!H~EWmb{YjWO4g)V(zCC8>60R+CiUHET#}a56WL)Zk=pB&p%Ul(-sAb>=3v
+zYKk*!N&bML*mRS8TFG@J|5-^Pc}7V?@?VwoN&fOz?6#idKhSQ>29g?3%|?=%2~3{k
+zMeUX&sj0$bN&Zq>GbA;a7>}gJe6xvUqT}97Qe(E+%vGGx)-7z+lwo>EzM+F{C8@c^
+zY$MrF-t8nc37H)vAJf)bNNUD2J4v3`5qdd=MtyTDTQB~KYwIKVGbMMCd_&3GNd8XA
+zev+>%xtru`N(R{5j=H%$RL?Sd#4!UvQiJ#oWvb#w2*5)y8hAvv+Rlecei;$WZzi$v
+z#YkC}iQ$bA!Oe0J-iWNjO+nW2W}U1RM}{8oi=ha<W2NW(N@A)qfO~w$N+wj)&=qEY
+zg>)KIvzN%L$~q*+|3V}$qp3YumPK0_EQiTmiTyGnIhq;Ci_C4qQbguKi~U?xBzI2K
+z5)&~>Y$0sg@+gJ`Y%1~!*o5nrg;ZXN4$S;hIgz!A?1UJyAPDB)xqw?d=)#9uDK5h6
+zmJdBX6w7sq;3oDx@gP5bEldRpOc9K1hYSm-3&S(a62fk8s#~M;_Q2W_<lP4TZOzoH
+z{cVA@H`ysWF+6^Cc#1FrrOr86&+k_p4ZUN&YXS6RkLUQq;)YM3fNAkghMUkJbcyX8
+zf%pjcm4uSE$-C466EiB;!jiTz+jLbi!?2iWX!(V5V(Ks|A>ddUCT0w_(9Otn?uxdc
+zmh%?2P+Ph!96tOE47OH)l=Z}n%NP`}36XIOu@eZk{N^2hJ5|)JGB43^ox0tN1)e&2
+z1CRkt8(GH`IhJGUSUZjU2omfU9_t)RWP}gEI3lA`YsRt9b+@}mO|*sXQCD8DV7t&v
+z_i*VRb#Y;yXtAHGa1T>2$X+Xf8O0Ux0rpYC0w_4Lq$$ccg2#Uk#-;|7+#wNECp((t
+zEyG-Q1UBA9tG~7XcHM1w#ty6-190ylHAy}NTzGZGcp3nXgmh)_H4~j`c9!OGB#ft(
+zUnLovZh=&zD|bwks_$>0zOSA>J(Os~XxG-Ts#lR$#1+7RhM_Gq&uc4EZK1_}u0mTF
+z@JA7YiH<CzO_;n-OFj#$MjNzOpEl!s>d0QJN4vkV*$2HulvhEPy#Rx#kd9F<YaX??
+zUs=lz+E%7vvaYVNl$FsA#$*)Bz_yIjmG{cN1Rl)ohTW;q_5z`4#Wi}&IUb9-4OcMQ
+zQ~~WqtHO?`uuC%95eTd5rl*xD_CDNJt5m%8FUL9PPn4+evX$LlAp0FK5a1*PrT6I&
+zQg50&EfqD*T`469sUuCZUpn9bp>fknL|!7+5KuUX)J|hHVs(adu_@yeOA#DX2FG1I
+zt60>D0B`w~J=UO)uv2CQBHu~@<)#_7<qoOqBsmxponi4wa&o6mlB3j^#PVM@$*|-k
+zw=fL?v(A&15uFFux0xp^`*ogdI*;YQY@V$MVLeGK``}nv$+pcHy|#Y_S#@jEA4bf8
+zg@F&uycw1<_2)PUn>7vzz0fgLN|~SzYw|vx;NZsiZBKe*NO}iaN$>8qq<0UD`M`5c
+zxw|d(-Gji)0b+kl&=DMC?`kX?;A4tifZSV~W-H|GX__7>!h333Bf5k0@l3?+!Q`YW
+zhe{?RBT$gvQYf_5dXhyn&&7UgOR;mUCpkD{KKAt-gV9<i8jO|)978Rth(t6s>ASWL
+z)f3DYT($-lwIYCL0*i)0W&?|nLFNLBoI&OTi>G1BxbwkIfC(93*6ZQ-hNPa#8-Hpn
+zXV&8+4iRpLO`tM`s*-G$YSZ7GR$64UiuqxE6ymrzheC>?@z80n5-na5S`;D{0o%g-
+z5rC_((E?NcreMBqR3x-iNO>u=WWTf`7xne^RT3=_#s1BKJ#%0Qi*;>7rNUHtR&iA&
+zZikR;niz`bHGuV_O0>gXw%f}#d)aC)J-V-#mA>#0`@6~V+*|;V+eG{Zh|9E$`b!JQ
+zm!bb|vdtzwb60!rjYM0BR7kuPkdKxO-WV;1g?WY;rI~27#HlAcf7GC8)#(1yGssG{
+zLq8v!zEW1=KyM}B($S?A@D_}F<U0hv*xFl&aBd0gF)&RHIx#YYmcNeFfXFQn{F7@F
+zrqfkrz*XWPpa{smzOR>o`JhRn)CHKOC$zTe8@r_iE;7DJlL|_4@L2kpjWDZLP;n6T
+z07&1DSx~Dwb@I<EBG!p;b(~q8U*6N>?XpKll(iH-l1;5pLAZ8}r&ACK99Fvw7Wg%e
+z($$7rS$$FH!u*40o$b%ulA>iNeU@#1Hc<kIS}QAbR-BwwAlTzTlE_Nn`|)Y}#KJ`A
+zeH;_475s5IRr(v$nIHq|L4sb4dDiJJrT$KNZc3mQ03V@$D}x^9h}Cfv1;d&IHNXUT
+zhn}A@;P|6DRfbiGOn~7Y>9Gvxv(l~=bxn)i0g^DY4P2}s#O6*^1lEBcdQTSS+L^SF
+z(^?n?OI8Vg2jb~VFccEw&9YIhk-Kn^*dTY#hubYYk>g~(g(q@epQA`S6WM^I?QekQ
+z_PsR%;IVh2g#Zq;AppP%nE(Pf(1rkpF<2sZ5St+X<F`HkFJYv61lbuQ;rAVmbg48}
+zM9NeL!ii+jbNC`FTx>KT14xD6cO_MfQU?B#M1jm+@le>nt`NvTP*Mak9)QeZ5NC8z
+zh%>e*#HlR?adbie$BlYO*E{&m#uoC~k3*-~aR~rwtGm2o)Ptbi%Db2XDN&=FV`|=f
+zZh=3)U)IyZBuS><N!V^XuItIiCc!10d};(`Jq%zicn87e1%jizqonudbE8dqOFB0W
+zQy>7}#BYJj%k(xc-sb-!eQl$@TII8LeQl#aSC`t}WjWHQzBUB5k`2{u3~VJEWUG_{
+zayu2;ssxJP0=_qCRTT)2P-l%Q`opb4D***wMxB#2vPvq`SQt&W9iCx-+49G!vjY8K
+zaD`?dv4mcH@ao~r_r9__Mr{hOs95y|fIBe$kGH1~9q&c8RaatafTmd2tvK?9jvcI5
+zs#2P6_xSmdFhxz7?)7g?-=3nswy1h;&_OR(&kg@C)WecL6m+BXq9BVD*V0b`2^dY4
+zX|4gvSZ$Z6Drr?BWRDalk@XrYC*^wCC99<m-(I|PE3(F$NFS4CpX}mgmqzaid9PS1
+zJt&r?H#WVOgv(tx4)Ul6!TN9<BngFzBZElFZAJgkJ!(FH_X-mbuNb<cIE;nir;eJt
+z(N<)8rfMa`fBR4gtz`ZI%7*hl|LcScc~UC;j51LmzZdB`t7~ZS;dY)CXDOa>Q_=61
+ziO_=@_`fa+@&VQfhHULyUx7^W@iD*1?hC5%d+qe$#UEpNlTa8msBN^ouF$*WFtHxU
+zr-^e;FE*jwkzm?vp(8PP5d8Kc;i4G{*S@gOB0JWTey*;@_*eGTGY(y;Q<+{pEzrAc
+zymFj*!{#IP`?9RMay0wH%W8U4r|)fols%@1y)VjcEIYur$TtoFtuT<?yzJ)Q7ikv0
+zE4P88A77VT{e0XnxAAhD<<f#i$bv>_3mWLH@4aB40bZ%3w%U&}M@pijzAh_Bw^U=(
+zEqm~~coHwe2Es#=W&nnayFt0hxKe}h4}~)64~a8whnK*<ip22i0{emzqzUX>Nsy?8
+z=vzsU-FV^6a8?N2LgC4*>x7NY!V_5rK-fbS|EkZ{zl^KiSC(IRs?1kJgw1Rtpe9bI
+z?cj?)+wa0t)#|B}->>ri+4_BD{x=dH@bRq@-ScHWo|XCKo84BwQzxIVzH%NXPW0or
+z{7)#h?+K1yLG^8jHGH0iI2-v6%zO%CcB2pFZK#awgW4$O>#EFj=gP0`4|FWb%U-Sd
+ztUP~L<vqqM^Ju`QoR{<So^oT|+D^U;Pwj+^XR2dAxklv#dj&dyURIPb2F99Iy>JZ5
+z$<rzOJ$+<5`aKO<@q!okR<_UT`W)vXc%H<wP0-s(mBq?ReOA%_Z)nH+WR>%z&PBO+
+d%4H3hdqTZfT|%Ni$X^xn@jHv}6ZksL{{k=B!<Ya7
+
+literal 0
+HcmV?d00001
+
+diff --git a/src/engine/resolve.js b/src/engine/resolve.js
+index b1af952..6d8fe63 100644
+--- a/src/engine/resolve.js
++++ b/src/engine/resolve.js
+@@ -3,4 +3,5 @@
+  * wrappers, variable references (with scope chain), and math expressions.
+  */
++import { VOICE_SCHEMAS } from '../dsl/schemas.js';
+ import { ExpressionEvaluator } from '../dsl/expression.js';
+ 
+@@ -51,2 +52,12 @@ export function resolveNumeric(store, attrValue, scopeKey, fallback) {
+   return Number.isFinite(n) ? n : fallback;
+ }
++
++// Ordered by the model's four controls. A variable or expression can
++// exceed its destination's range without changing the variable itself.
++export function voiceValues(store, component, scopeKey) {
++  const schema = VOICE_SCHEMAS[component.model];
++  return Object.fromEntries(Object.entries(schema.attributes).map(([key, attr]) => {
++    const n = resolveNumeric(store, component.attributes[key], scopeKey, attr.default);
++    return [key, Math.max(attr.min, Math.min(attr.max, Math.round(n)))];
++  }));
++}
+diff --git a/src/engine/voice.js b/src/engine/voice.js
+index 0857c13..4f23eb0 100644
+--- a/src/engine/voice.js
++++ b/src/engine/voice.js
+@@ -16,5 +16,6 @@
+  * store by name, so typed numbers move held notes as variables do.
+  */
+-import { resolveAttr, resolveNumeric } from './resolve.js';
++import { createH1 } from './h1/index.js';
++import { resolveAttr, resolveNumeric, voiceValues } from './resolve.js';
+ import { EnvelopeTracker, scheduleADS } from './envelopes.js';
+ import { createModulatorFor, createProcessor, currentComponent, noteInfo, noteValue, ringsOut, roleOf } from './component-factory.js';
+@@ -107,4 +108,5 @@ export class Voice {
+     // What modulation reads: { velocity, midi, bendNode, bend(), origin, seed }
+     this.env = opts.env || { velocity: this.velocity };
++    this.onVoiceError = opts.onVoiceError;
+     this.onEnded = opts.onEnded || (() => {});
+ 
+@@ -133,5 +135,6 @@ export class Voice {
+ 
+   _levelOfVoice() {
+-    return (this.velocity / 127) * balanceGain(this.store, this.chordSize);
++    // h1 already shapes the strike and level with MIDI velocity.
++    return (this._model ? 1 : this.velocity / 127) * balanceGain(this.store, this.chordSize);
+   }
+ 
+@@ -139,4 +142,5 @@ export class Voice {
+     const ctx = this.ctx;
+     this.startTime = when;
++    this._model = this.instrumentScope && this.store.getInstrumentVoice(this.instrumentScope);
+ 
+     // Output: steal fade only
+@@ -181,4 +185,8 @@ export class Voice {
+     this._keyMods = { pitch: keyRefs('pitch'), volume: keyRefs('volume') };
+ 
++    if (this._model) {
++      this._buildModel(this._model, when);
++      return;
++    }
+     for (const oscComponent of Object.values(this.components.oscillators || {})) {
+       const plays = resolveAttr(this.store, oscComponent.attributes.plays, this.scopeKey).value || 'both';
+@@ -201,4 +209,59 @@ export class Voice {
+   }
+ 
++  // A complete instrument has its own attack and release. Only explicit
++  // instrument stages shape it further. The shared bus, key modifiers and
++  // the note handle all work just as they do for a bank of oscillators.
++  _buildModel(component, when) {
++    const { ctx, store, instrumentScope: scope } = this;
++    const values = c => Object.values(voiceValues(store, c, scope));
++    const osc = createH1(ctx, {
++      model: component.model, values: values(component), when,
++      midi: Math.round(this.env.midi), velocity: this.velocity / 127,
++      onError: this.onVoiceError,
++    });
++    osc.onended = () => this._reap();
++    this._refreshModel = () => {
++      const current = store.getInstrumentVoice(scope);
++      if (current?.model === component.model) osc.refresh(values(current));
++    };
++
++    const envGain = ctx.createGain();
++    const levelGain = ctx.createGain();
++    this._nodes.push(osc.output, envGain, levelGain);
++    osc.output.connect(envGain);
++    envGain.connect(levelGain);
++    levelGain.connect(this._sumTarget);
++
++    const stages = store.components.triggers[scope].attributes;
++    const tracker = new EnvelopeTracker(envGain.gain);
++    const stage = (name, fallback) => {
++      if (!stages[name]) return fallback;
++      const spec = TRIGGER_SCHEMAS.instrument.attributes[name];
++      const value = resolveNumeric(store, stages[name], scope, fallback);
++      return controlValue(store, stages[name], spec, scope, value, noteInfo(this.env, when));
++    };
++    const attack = stage('attack', 0) / 1000;
++    const decay = stage('decay', 0) / 1000;
++    const sustain = stage('sustain', 100) / 100;
++    tracker.setValueAt(attack ? 0 : 1, when);
++    if (attack) tracker.rampTo(1, when + attack);
++    if (sustain !== 1) tracker.rampTo(sustain, when + attack + Math.max(0.003, decay));
++    const nativeRelease = stages.release == null;
++    const release = nativeRelease ? osc.tail : stage('release', 0) / 1000;
++    this.oscillators.push({ osc, tracker, release, nativeRelease });
++
++    const detuneOf = () => this._keyNumber('pitch', 0);
++    const levelOf = () => this._keyNumber('volume', 100) / 100;
++    this._liveOscs.push({ osc, levelGain, detuneOf, levelOf });
++    osc.detune.value = detuneOf();
++    levelGain.gain.value = levelOf();
++    if (this.bendSource) {
++      this.bendSource.connect(osc.detune);
++      (this._bendTargets ||= []).push(osc.detune);
++    }
++    for (const ref of this._keyMods.pitch) this._modulate(osc.detune, ref, 'cents', this.frequency, when);
++    for (const ref of this._keyMods.volume) this._modulate(levelGain.gain, ref, 'percentage', 1, when);
++  }
++
+   _buildOscillator(component, when) {
+     const ctx = this.ctx;
+@@ -311,4 +374,5 @@ export class Voice {
+       Object.assign(this.store, store);
+     }
++    this._refreshModel?.();
+     for (const { osc, levelGain, detuneOf, levelOf } of this._liveOscs) {
+       const detune = detuneOf();
+@@ -337,6 +401,12 @@ export class Voice {
+ 
+     let endTime = when;
+-    for (const { tracker, release } of this.oscillators) {
+-      endTime = Math.max(endTime, tracker.release(when, Math.min(release, maxRelease)));
++    for (const { osc, tracker, release, nativeRelease } of this.oscillators) {
++      const duration = Math.min(release, maxRelease);
++      if (nativeRelease) {
++        osc.release(when, duration);
++        endTime = Math.max(endTime, when + duration);
++      } else {
++        endTime = Math.max(endTime, tracker.release(when, duration));
++      }
+     }
+     for (const modulator of this.modulators) {
+@@ -371,4 +441,7 @@ export class Voice {
+       if (this.releaseAt !== when || this._hardStopped || this.ctx.currentTime >= when) return;
+       for (const undo of restore) undo();
++      for (const { osc, release, nativeRelease } of this.oscillators) {
++        if (nativeRelease) osc.release(releaseAt, Math.min(release, this._maxRelease));
++      }
+       this.releaseAt = releaseAt;
+       this.endTime = endTime;
+diff --git a/src/presets.js b/src/presets.js
+index 757b57d..03d6196 100644
+--- a/src/presets.js
++++ b/src/presets.js
+@@ -70,4 +70,90 @@ const FIRST_LIGHT_SOUNDS = [
+ 
+ export const PRESETS = [
++  {
++    name: 'Daybreak',
++    description: 'Plucked Kalimba and a slow Aurora swell. Move dawn to brighten both voices.',
++    doc: `# Press play, then move dawn.
++variable dawn = 49 [25, 76]
++
++instrument lantern
++  voice kalimba
++    mallet dawn
++    ripple 25
++    linger 57
++    sink 7
++
++instrument mist
++  voice aurora
++    glow dawn
++    halo 37
++    drift 30
++    surge 43
++
++master
++  tempo 92
++  volume 76
++  effect room
++
++reverb room
++  mix 17
++  decay 2100
++
++loop daybreak
++  track bells
++    instrument lantern
++    volume 79
++    step 1/16
++    note d5 for 3
++    note a4 for 3
++    note f#5 for 4
++    note e5 for 3
++    note a4 for 3
++    note b4 for 3
++    note a4 for 3
++    note d5 for 4
++    note f#5 for 4
++    note e5 for 2
++
++    note d5 for 3
++    note a4 for 3
++    note f#5 for 4
++    note e5 for 3
++    note a4 for 3
++    note b4 for 3
++    note a4 for 3
++    note d5 for 4
++    note f#5 for 4
++    note e5 for 2
++
++    note a5 for 3
++    note f#5 for 3
++    note e5 for 4
++    note d5 for 3
++    note b4 for 3
++    note a4 for 3
++    note d5 for 3
++    note e5 for 4
++    rest for 6
++
++    note a5 for 3
++    note f#5 for 3
++    note e5 for 4
++    note d5 for 3
++    note b4 for 3
++    note d5 for 6
++    note a4 for 4
++    rest for 6
++  track sky
++    instrument mist
++    volume 42
++    step 1/4
++    rest for 2
++    note d3 chord sus2 for 6
++    note b2 chord minor7 for 8
++    note g2 chord major7 for 8
++    note a2 chord sus4 for 7
++    rest
++`,
++  },
+   {
+     name: 'Dusk',
+diff --git a/src/track-instruments.js b/src/track-instruments.js
+index 7318601..ff48f4a 100644
+--- a/src/track-instruments.js
++++ b/src/track-instruments.js
+@@ -1,5 +1,16 @@
+ // Small, editable Clarity instruments. Choosing a new sound copies its
+ // definition into the score so the document carries everything it needs.
++import { VOICE_SCHEMAS } from './dsl/schemas.js';
++
++function voiceTemplate(model) {
++  const params = Object.entries(VOICE_SCHEMAS[model].attributes);
++  return [`instrument ${model}`, `  voice ${model}`,
++    ...params.map(([key, attr]) => `    ${key} ${attr.default}`)].join('\n');
++}
++
+ export const TRACK_INSTRUMENTS = {
++  kalimba: voiceTemplate('kalimba'),
++  aurora: voiceTemplate('aurora'),
++
+   tines: `instrument tines
+   attack 4
+@@ -222,4 +233,5 @@ export function newInstrument(template, store) {
+     .replace(/^instrument \w+/, 'instrument ' + name)
+     .replace(/^  (\w+) ([a-z_]\w*)$/gm, (line, type, id) => {
++      if (type === 'voice') return line; // a fixed model, never a component name
+       components.set(id, unique(id, used));
+       return '  ' + type + ' ' + components.get(id);
+@@ -228,2 +240,14 @@ export function newInstrument(template, store) {
+   return { name, definition };
+ }
++
++// A score always owns the keyboard target, including its global tracks.
++// With no score you can play a voice right where you write it. An ordinary
++// patch keeps the global keyboard sound everywhere else.
++export function keyboardInstrument(store, node) {
++  const owner = node?.owner ?? node;
++  const scope = owner?.scopeKey ?? (owner?.kind === 'component' && store.getComponent(owner.name)?.scopeKey);
++  if (scope && store.getInstrumentVoice(scope)) return scope.slice('instrument_'.length);
++  if (Object.keys(store.components.global.oscillators ?? {}).length) return;
++  return store.getTriggersByType('instrument')
++    .find(key => store.getInstrumentVoice(key))?.slice('instrument_'.length);
++}
+diff --git a/src/ui/cheatsheet.js b/src/ui/cheatsheet.js
+index 27b09fe..cdcf79b 100644
+--- a/src/ui/cheatsheet.js
++++ b/src/ui/cheatsheet.js
+@@ -4,4 +4,5 @@
+  * shortcuts, which the About dialog (help.js) links here for.
+  */
++import { TRACK_INSTRUMENTS } from '../track-instruments.js';
+ import { holdFocus } from './dialog.js';
+ import { closeHelp } from './help.js';
+@@ -35,5 +36,8 @@ export const LOOPS = [
+   ['song\n  1 bar air\n  2 bars air pulse\n  2 beats pulse\n\nloop glow\n  track air\n    note g4 for 16\n  track pulse\n    note g3', 'each row: how long, then the tracks to hear; the song plays once'],
+   ['song\n  2 bars verse: bass\n  2 bars bass.lift\n\nloop dawn\n  track bass\n    phrase verse\n      note a2 for 4\n    phrase lift\n      note c3 for 4', 'a label picks the phrase of that name on each track; track.phrase picks one for one track'],
+-  ['loop evening\n  track keys\n    instrument felt\n    note c4 for 2\n\ninstrument felt\n  oscillator soft\n    wave triangle\n    volume 20', 'a track can play its own instrument, defined at the left margin with at least one oscillator'],
++  ['loop evening\n  track keys\n    instrument felt\n    note c4 for 2\n\ninstrument felt\n  oscillator soft\n    wave triangle\n    volume 20', 'a track can play its own instrument, defined at the left margin with oscillators or a single voice'],
++  [TRACK_INSTRUMENTS.kalimba, 'a struck voice with four controls from 0 to 100. Set the hardness of the strike, beating, ringing time and pitch drop'],
++  [TRACK_INSTRUMENTS.aurora, 'a sustained voice. Glow opens the filter, halo raises resonance, drift detunes the oscillators and surge adds swells'],
++  ['variable dawn = 49 [25, 76]\ninstrument lantern\n  voice kalimba\n    mallet dawn\ninstrument mist\n  voice aurora\n    glow dawn', 'one slider moves two voices. A voice takes numbers, variables and expressions. Put it inside a named instrument in place of oscillators'],
+   ['loop a\n  note c4 chord major7 for 4', 'a named chord for four steps'],
+   ['loop a\n  note g3\n    chord sus4 for 2\n    chord dominant7 for 2', 'hold the shared notes through a chord change; the lengths add up'],
+@@ -234,5 +238,5 @@ export function syntaxMarkdown() {
+     '- An oscillator\'s own `filter <name>` gives each of its notes a copy of that filter.',
+     '- Elements inherit unless set expressly: an oscillator without `attack`, `decay`, `sustain` or `release` uses master\'s.',
+-    '- Every number can carry `    modulation <source>` (4-space indent), optionally scaled: `modulation vibrato * 0.5`, or by a variable: `modulation vibrato * wobble`. Each attribute above says how its depth reads and whether it moves while sounding or is read as each note starts.',
++    '- Numeric settings other than voice controls can carry `    modulation <source>` (4-space indent), optionally scaled: `modulation vibrato * 0.5`, or by a variable: `modulation vibrato * wobble`. Each attribute above says how its depth reads and whether it moves while sounding or is read as each note starts.',
+     `- Sources: an lfo, envelope or noise by name, or built in: ${Object.entries(BUILT_IN_SOURCES).map(([k, v]) => `\`${k}\` (${v})`).join(', ')}. Built-in sources count as depth 100.`,
+     '- A `variable` line can carry a modulation too: it moves every attribute that uses the variable, as if written under each.',
+diff --git a/src/ui/filter.js b/src/ui/filter.js
+index 7328da3..0fc6283 100644
+--- a/src/ui/filter.js
++++ b/src/ui/filter.js
+@@ -22,7 +22,7 @@ export function filterTerms(query) {
+ 
+ /** Does a section with this name and type match any of the terms? */
+-export function sectionMatches(terms, name, type) {
++export function sectionMatches(terms, name, type, model) {
+   if (!terms.length) return true;
+-  const hay = [name, type].filter(Boolean).map((s) => String(s).toLowerCase());
++  const hay = [name, type, model].filter(Boolean).map((s) => String(s).toLowerCase());
+   return terms.some((t) => hay.some((h) => h.includes(t)));
+ }
+@@ -56,5 +56,5 @@ function describe(card) {
+     || card.querySelector(':scope > h2 .module-kind')?.textContent
+     || name.split('_')[0];
+-  return { name, type };
++  return { name, type, model: card.dataset.voiceModel };
+ }
+ 
+@@ -91,5 +91,6 @@ function vocabulary(container) {
+   const names = new Set();
+   for (const card of container.querySelectorAll('.module-card')) {
+-    const { name, type } = describe(card);
++    const { name, type, model } = describe(card);
++    if (model) types.add(model);
+     if (type) types.add(type);
+     if (name) names.add(name);
+diff --git a/src/ui/help.js b/src/ui/help.js
+index cf6b670..2911741 100644
+--- a/src/ui/help.js
++++ b/src/ui/help.js
+@@ -33,5 +33,10 @@ export function content() {
+     for a chord while you play a letter for its root. A MIDI keyboard works too. <kbd>Esc</kbd> takes you back to the text.</p>
+     <p>Choose <em>+ loop</em> to write a phrase one key press at a time, then add tracks and arrange them into a song.
+-    Open the Dusk or First Light starters to hear one. Tap the visualizer to switch between Terrain and Trace.</p>
++    Open the Dusk or First Light starters to hear one.</p>
++    <p>Try the <em>Daybreak</em> starter for Kalimba and Aurora. Press play, then move <em>dawn</em>
++    to change both sounds together. Select a track to play its instrument. Dots on the keyboard mark the notes in its phrase across octaves. Choose <em>unlink</em>
++    beside a control to give it a value of its own.
++    Kalimba and Aurora use <a href="./h1-LICENSE.txt" target="_blank" rel="noopener">h1 by Jake Handy</a>.</p>
++    <p>Tap the visualizer to switch between Terrain and Trace.</p>
+ 
+     <h3>commands</h3>
+diff --git a/src/ui/panel.js b/src/ui/panel.js
+index ac62bdf..f231d03 100644
+--- a/src/ui/panel.js
++++ b/src/ui/panel.js
+@@ -1,4 +1,7 @@
+ import { AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils } from '../dsl/schemas.js';
+ import { instanceStore } from '../dsl/instance-store.js';
++import { voiceValues } from '../engine/resolve.js';
++import { instrumentName, voiceDestinations, voicePrint } from './voice-panel.js';
++import './voice-panel.css';
+ import { ExpressionEvaluator } from '../dsl/expression.js';
+ import { variableSliderRange } from './write-back.js';
+@@ -55,4 +58,10 @@ class UIGenerator {
+     container.innerHTML = '';
+     this._refreshers = [];
++    this._voiceLinks = voiceDestinations(this.store);
++
++    // Keep shared controls above the sounds they move. An ordinary
++    // oscillator document retains its original panel order.
++    for (const name of this._voiceLinks.keys()) this._generateVoiceVariable(container, name);
++    this._generateVoices(container, this.store.getTriggersByType('instrument'));
+ 
+     // Unnamed sections: master, then play, bass and display
+@@ -123,4 +132,5 @@ class UIGenerator {
+     container.innerHTML = '';
+     this._refreshers = [];
++    this._voiceLinks = voiceDestinations(this.store);
+ 
+     if (!context) {
+@@ -133,4 +143,21 @@ class UIGenerator {
+ 
+   _renderFocused(container, context) {
++    // A linked variable shows the voices it moves. Conversely, inside a
++    // voice there is one slider per variable, not one per destination.
++    if (context.triggerType === 'variable' && this._voiceLinks.has(context.name)) {
++      const scopes = this._voiceLinks.get(context.name).map(d => d.scopeKey);
++      this._generateVoiceVariable(container, context.name);
++      this._generateVoices(container, new Set(scopes));
++      return;
++    }
++    const voice = context.triggerType === 'instrument'
++      ? this.store.getInstrumentVoice(`instrument_${context.name}`)
++      : context.componentType === 'voice' && this.store.getComponent(context.name);
++    if (voice) {
++      for (const [name, destinations] of this._voiceLinks) {
++        if (destinations.some(d => d.scopeKey === voice.scopeKey)) this._generateVoiceVariable(container, name);
++      }
++    }
++
+     if (context.type === 'component') {
+       // Find the component
+@@ -339,7 +366,8 @@ class UIGenerator {
+     const globalVars = this.store.variables.global;
+ 
+-    if (Object.keys(globalVars).length === 0) return;
++    const otherVars = Object.entries(globalVars).filter(([name]) => !this._voiceLinks.has(name));
++    if (!otherVars.length) return;
+ 
+-    const varArray = Object.entries(globalVars).map(([name, varData]) => {
++    const varArray = otherVars.map(([name, varData]) => {
+       const metadata = typeof varData === 'object' ? varData : { value: varData, min: null, max: null, lineNumber: null };
+       return { name, ...metadata };
+@@ -430,4 +458,28 @@ class UIGenerator {
+     sliderContainer.appendChild(slider);
+ 
++    const destinations = this._voiceLinks.get(name);
++    if (destinations) {
++      const list = document.createElement('div');
++      list.className = 'voice-destinations';
++      list.id = sliderId + '-destinations';
++      slider.setAttribute('aria-describedby', list.id);
++      const inks = new Set();
++      for (const { scopeKey, instrument, attribute } of destinations) {
++        const destination = document.createElement('span');
++        this._paint(destination, `trigger:${scopeKey}`);
++        const ink = this.sectionColors.get(`trigger:${scopeKey}`)?.css;
++        if (ink) inks.add(ink);
++        destination.textContent = `${instrument} ${attribute}`;
++        list.appendChild(destination);
++      }
++      // Share the fill between the voices. Beyond three distinct inks
++      // the 6px track is too thin, so the dots carry the colours alone.
++      if (inks.size && inks.size <= 3) {
++        const stops = [...inks].map((ink, i) => `${ink} ${100 * i / inks.size}%, ${ink} ${100 * (i + 1) / inks.size}%`);
++        slider.style.setProperty('--voice-inks', stops.join(', '));
++      }
++      sliderContainer.appendChild(list);
++    }
++
+     return sliderContainer;
+   }
+@@ -521,9 +573,91 @@ class UIGenerator {
+   }
+ 
++  _generateVoices(container, scopes) {
++    const voices = document.createElement('div');
++    voices.className = 'voice-bank';
++    for (const scopeKey of scopes) {
++      if (this.store.getInstrumentVoice(scopeKey)) {
++        voices.appendChild(this._createTriggerSection(scopeKey, 'instrument'));
++      }
++    }
++    if (voices.childElementCount) container.appendChild(voices);
++  }
++
++  _generateVoiceVariable(container, name) {
++    const { value, min, max } = this.store.getVariableMetadata(name);
++    const section = document.createElement('div');
++    section.className = 'controls-section module-card module-variable voice-variable';
++    section.dataset.sectionName = name;
++    section.dataset.componentType = 'variable';
++    section.appendChild(this._createVariableSlider(name, value, min, max));
++    container.appendChild(section);
++  }
++
++  /** A direct link reads from its variable. Unlink writes only this
++   * setting, at the value it has when the button is pressed. */
++  _createVoiceLink(voice, attribute, variable) {
++    const row = document.createElement('div');
++    row.className = 'voice-link';
++    const label = document.createElement('span');
++    label.textContent = attribute;
++    const unlink = document.createElement('button');
++    unlink.type = 'button';
++    unlink.textContent = 'unlink';
++    unlink.setAttribute('aria-label', `Unlink ${instrumentName(voice)} ${attribute} from ${variable}`);
++    row.append(label, this._linkVariables(variable), unlink);
++
++    // Track the destination's 0–100 value, even when the variable's
++    // own range is narrower. There is still just one movable slider.
++    const read = () => {
++      const current = this.store.getComponent(voice.name);
++      const ref = this._unwrap(current?.attributes?.[attribute]);
++      if (current?.model !== voice.model || ref?.type !== 'variable_ref' || ref.value !== variable) return null;
++      return voiceValues(this.store, current, voice.scopeKey)[attribute];
++    };
++    const refresh = () => {
++      const value = read();
++      if (value === null) return;
++      row.style.setProperty('--linked-value', `${value}%`);
++      unlink.title = `Keep ${attribute} at ${value} and stop following ${variable}`;
++    };
++    refresh();
++    this._refreshers.push({ element: row, refresh });
++    unlink.addEventListener('click', () => {
++      const value = read();
++      if (value === null || !this._updateTextFromUI('voice', voice.name, attribute, value)) return;
++      this.onStructureChange?.();
++      const id = this._controlId('voice', voice.name, attribute);
++      document.getElementById(id)?.focus({ preventScroll: true });
++    });
++    return row;
++  }
++
++  /** Redraw only when a setting changes, including through a variable. */
++  _addVoicePrint(section, voice) {
++    const element = document.createElement('div');
++    element.className = 'voice-print';
++    section.appendChild(element);
++    let last;
++    const refresh = () => {
++      const current = this.store.getComponent(voice.name);
++      if (current?.model !== voice.model) return;
++      const values = voiceValues(this.store, current, voice.scopeKey);
++      const key = Object.values(values).join(',');
++      if (key === last) return;
++      element.innerHTML = voicePrint(voice.model, values);
++      last = key;
++    };
++    refresh();
++    this._refreshers.push({ element, refresh });
++  }
++
+   /**
+    * Create a component section
+    */
+   _createComponentSection(component) {
+-    const role = this.schemas.COMPONENT_SCHEMAS?.[component.type]?.role || 'source';
++    const schema = this.schemas.SchemaUtils.getComponentSchema(component.type, component.model);
++    if (!schema) return null;
++    const role = schema.role || 'source';
++    const isVoice = component.type === 'voice';
+ 
+     const section = document.createElement('div');
+@@ -531,5 +665,12 @@ class UIGenerator {
+     section.dataset.componentName = component.name;
+     section.dataset.componentType = component.type;
+-    this._paint(section, `component:${component.name}`);
++    if (isVoice) {
++      section.classList.add('module-voice');
++      section.dataset.voiceModel = component.model;
++      section.dataset.voiceScope = component.scopeKey;
++      this._paint(section, `trigger:${component.scopeKey}`);
++    } else {
++      this._paint(section, `component:${component.name}`);
++    }
+ 
+     // Name first (big), kind after (small): "lead  oscillator"
+@@ -537,22 +678,27 @@ class UIGenerator {
+     const nameSpan = document.createElement('span');
+     nameSpan.className = 'module-name';
+-    nameSpan.textContent = component.name;
++    nameSpan.textContent = isVoice ? instrumentName(component) : component.name;
+     const kindSpan = document.createElement('span');
+     kindSpan.className = 'module-kind';
+-    kindSpan.textContent = component.type;
++    kindSpan.textContent = isVoice && nameSpan.textContent !== component.model ? component.model : component.type;
+     header.appendChild(nameSpan);
+     header.appendChild(kindSpan);
+     section.appendChild(header);
+ 
+-    // Get component schema
+-    const schema = this.schemas.SchemaUtils.getComponentSchema(component.type);
+-    if (!schema) return null;
++    if (isVoice) this._addVoicePrint(section, component);
+ 
+-    // Controls for the attributes the component writes, then for each
+-    // inherited one it leaves unset, showing the value it takes
+-    for (const attrName of shownAttributes(component.attributes, schema.attributes)) {
++    // A voice always offers its four controls in model order. An omitted
++    // setting shows its default and gets a text line only when moved.
++    const names = isVoice ? Object.keys(schema.attributes) : shownAttributes(component.attributes, schema.attributes);
++    for (const attrName of names) {
+       const attrValue = component.attributes[attrName];
+       const attrSchema = schema.attributes[attrName];
+       if (!attrSchema) continue;
++      const ref = this._unwrap(attrValue);
++      if (isVoice && ref?.type === 'variable_ref' &&
++          this._voiceLinks.get(ref.value)?.some(d => d.scopeKey === component.scopeKey && d.attribute === attrName)) {
++        section.appendChild(this._createVoiceLink(component, attrName, ref.value));
++        continue;
++      }
+ 
+       const control = this._createAttributeControl(
+@@ -567,5 +713,10 @@ class UIGenerator {
+         },
+         () => this.store.getComponent(component.name)?.attributes?.[attrName],
+-        { inherit: this._inheritFor(attrSchema, attrName) }
++        isVoice ? {
++          resolve: () => {
++            const current = this.store.getComponent(component.name);
++            return current?.model === component.model ? voiceValues(this.store, current, component.scopeKey)[attrName] : attrSchema.default;
++          },
++        } : { inherit: this._inheritFor(attrSchema, attrName) }
+       );
+ 
+@@ -585,15 +736,20 @@ class UIGenerator {
+     if (!trigger) return null;
+ 
+-    const section = document.createElement('div');
+-    section.className = 'controls-section trigger-section module-card module-trigger';
+-    section.dataset.sectionName = scopeKey;
+-    this._paint(section, `trigger:${scopeKey}`);
+-
+-    const header = document.createElement('h2');
+-    const nameSpan = document.createElement('span');
+-    nameSpan.className = 'module-name';
+-    nameSpan.textContent = sectionTitle(scopeKey);
+-    header.appendChild(nameSpan);
+-    section.appendChild(header);
++    // The instrument and its voice share a card. Explicit envelope
++    // stages and any scoped processors follow the four voice settings.
++    const voice = triggerType === 'instrument' && this.store.getInstrumentVoice(scopeKey);
++    const section = voice ? this._createComponentSection(voice) : document.createElement('div');
++    if (!voice) {
++      section.className = 'controls-section trigger-section module-card module-trigger';
++      section.dataset.sectionName = scopeKey;
++      this._paint(section, `trigger:${scopeKey}`);
++
++      const header = document.createElement('h2');
++      const nameSpan = document.createElement('span');
++      nameSpan.className = 'module-name';
++      nameSpan.textContent = sectionTitle(scopeKey);
++      header.appendChild(nameSpan);
++      section.appendChild(header);
++    }
+ 
+     // Get trigger schema
+@@ -629,4 +785,5 @@ class UIGenerator {
+     for (const [typeKey, instances] of Object.entries(trigger.components)) {
+       for (const [name, component] of Object.entries(instances)) {
++        if (component === voice) continue;
+         const compSection = this._createComponentSection(component);
+         if (compSection) {
+@@ -653,5 +810,6 @@ class UIGenerator {
+     // value it takes (master's, or its unset level)
+     const inheritedNow = (raw) => (opts.inherit && this._isUnset(raw) ? opts.inherit() : null);
+-    let currentValue = inheritedNow(attrValue)?.value ?? this._resolveDisplayValue(attrValue, attrSchema);
++    const resolve = opts.resolve || (raw => this._resolveDisplayValue(raw, attrSchema));
++    const currentValue = inheritedNow(attrValue)?.value ?? resolve(attrValue);
+ 
+     // Check if this attribute uses a variable (handle both old and new structure)
+@@ -724,5 +882,5 @@ class UIGenerator {
+           refresh: () => {
+             const raw = read();
+-            const v = inheritedNow(raw)?.value ?? this._resolveDisplayValue(raw, attrSchema);
++            const v = inheritedNow(raw)?.value ?? resolve(raw);
+             if (String(v) !== control.value) fill(v);
+             showSource(raw);
+@@ -825,5 +983,5 @@ class UIGenerator {
+           refresh: () => {
+             const raw = read();
+-            render(raw, inheritedNow(raw)?.value ?? this._resolveDisplayValue(raw, attrSchema));
++            render(raw, inheritedNow(raw)?.value ?? resolve(raw));
+           },
+         });
+@@ -961,5 +1119,5 @@ class UIGenerator {
+   _updateTextFromUI(componentType, componentName, attributeName, value) {
+     if (typeof window.updateTextFromUIChange === 'function') {
+-      window.updateTextFromUIChange(componentType, componentName, attributeName, value);
++      return window.updateTextFromUIChange(componentType, componentName, attributeName, value);
+     }
+   }
+diff --git a/src/ui/section-colors.js b/src/ui/section-colors.js
+index ce46929..5b4f943 100644
+--- a/src/ui/section-colors.js
++++ b/src/ui/section-colors.js
+@@ -27,5 +27,6 @@ export const sectionInk = i => colorValue(PALETTE[i % PALETTE.length]);
+ // Section key: 'component:lead' | 'trigger:key_q'
+ export function sectionKey(node) {
+-  if (!node) return null;
++  // An instrument and its voice share one card, one ink and one editor dot.
++  if (!node || node.type === 'voice') return null;
+   if (node.kind === 'component') return `component:${node.name}`;
+   if (node.kind === 'trigger') return `trigger:${node.scopeKey}`;
+diff --git a/src/ui/sequencer.css b/src/ui/sequencer.css
+index 5c41062..d41aa7a 100644
+--- a/src/ui/sequencer.css
++++ b/src/ui/sequencer.css
+@@ -342,4 +342,14 @@
+ #loop-ruler .bar::before, #loop-ruler::after { height: 15px; border-width: 2px; }
+ #loop-ruler::after { right: 0; }
++#virtual-keyboard .key-label.phrase-key:not(.active)::before {
++  content: "";
++  position: absolute;
++  top: 6px;
++  right: 4px;
++  width: 6px;
++  height: 6px;
++  border-radius: 50%;
++  background: var(--track-ink);
++}
+ #virtual-keyboard .key-label.loop-key { box-shadow: inset 0 -5px var(--spot, var(--accent)); }
+ #virtual-keyboard:focus-visible { outline: 1px solid var(--text); outline-offset: 3px; }
+diff --git a/src/ui/sequencer.js b/src/ui/sequencer.js
+index eb1b686..9ebcfb2 100644
+--- a/src/ui/sequencer.js
++++ b/src/ui/sequencer.js
+@@ -5,9 +5,10 @@ import { addLoop, addPhrase, addSong, addTrack, appendSteps, extendStep, changeS
+ import { MAX_LOOP_STEPS, MAX_LOOP_TRACKS } from '../dsl/loop.js';
+ import { TrackPlayer } from '../engine/track-player.js';
++import { sectionInk } from './section-colors.js';
+ import { createTrackList } from './track-list.js';
+ import { createSongMap } from './song-map.js';
+ import { midiToNoteName } from '../engine/engine.js';
+ import { DUSK_PHRASE } from '../presets.js';
+-import { newInstrument, TRACK_INSTRUMENTS } from '../track-instruments.js';
++import { keyboardInstrument, newInstrument, TRACK_INSTRUMENTS } from '../track-instruments.js';
+ import './sequencer.css';
+ 
+@@ -31,5 +32,17 @@ function make(tag, cls, label = '') {
+ }
+ 
++// Quiet guide dots mark the roots in the selected phrase, in every
++// octave. The moving underline still means "sounding now".
++function markPhrase(loop) {
++  const pitchClass = note => note?.replace(/-?\d+$/, '');
++  const pitches = new Set(loop?.events.filter(e => e.midi != null).map(e => pitchClass(midiToNoteName(e.midi))));
++  for (const key of keyboard.querySelectorAll('.key-label')) {
++    const pitch = pitchClass(key.dataset.note);
++    key.classList.toggle('phrase-key', !key.classList.contains('has-definition') && pitches.has(pitch));
++  }
++}
++
+ function drawTrack(loop) {
++  markPhrase(loop);
+   const notes = el('notes');
+   const ruler = el('ruler');
+@@ -168,4 +181,6 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
+     const editable = valid && !player.songPending && !player.pendingFor(loop.name);
+     parts.sync(partList(), loop.name, valid);
++    const trackIndex = tracks().findIndex(t => t.name === loop.name);
++    keyboard.style.setProperty('--track-ink', sectionInk(Math.max(0, trackIndex)));
+     map.sync(score, tempo, valid, player.songPending);
+     const play = el('play');
+@@ -338,4 +353,5 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
+       shown = current;
+       if (shown) drawTrack(shown);
++      else markPhrase(null);
+     }
+     refresh();
+@@ -603,5 +619,9 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
+     },
+     get hasLoop() { return !!loop; },
+-    get instrument() { return loop?.instrument; },
++    get instrument() {
++      // A global track owns the keyboard too. Only a score without a
++      // loop auditions a standalone voice under the cursor.
++      return loop ? loop.instrument : keyboardInstrument(engine.store, sourceMap?.lineToNode(cursor()));
++    },
+     get running() { return player.running; },
+   };
+diff --git a/src/ui/voice-panel.css b/src/ui/voice-panel.css
+new file mode 100644
+index 0000000..c8a8f1e
+--- /dev/null
++++ b/src/ui/voice-panel.css
+@@ -0,0 +1,128 @@
++.module-voice h2 { flex-wrap: wrap; }
++.module-voice .module-name { overflow-wrap: anywhere; }
++.voice-print svg {
++  display: block;
++  width: 100%;
++  max-height: 104px;
++  margin: 0 auto var(--space-4);
++  color: var(--text);
++}
++.voice-link, .voice-destinations {
++  font: var(--text-base) var(--font-mono);
++  overflow-wrap: anywhere;
++}
++.voice-bank, .voice-variable { column-span: all; }
++.voice-bank {
++  display: grid;
++  gap: var(--space-5) var(--space-6);
++}
++.voice-bank:not(:has(> :not([hidden]))) { display: none; }
++@media (min-width: 1280px) {
++  .voice-bank {
++    grid-template-columns: repeat(2, minmax(0, 1fr));
++    margin-bottom: var(--space-5);
++  }
++  .voice-bank > .module-voice {
++    border-top: 0;
++    padding-top: 0;
++    border-bottom: 1px solid var(--border-strong);
++    padding-bottom: var(--space-4);
++  }
++}
++.voice-link {
++  display: grid;
++  align-items: center;
++  grid-template-columns: minmax(64px, 84px) minmax(56px, 1fr) 60px;
++  column-gap: var(--space-3);
++  margin-bottom: var(--space-3);
++}
++.voice-link .var-link {
++  display: flex;
++  align-items: center;
++  column-gap: var(--space-2);
++  padding-block: 5px;
++  background: linear-gradient(to right,
++    var(--spot, var(--accent)) var(--linked-value),
++    var(--border) var(--linked-value)) left bottom / 100% 2px no-repeat;
++}
++.voice-link .var-link::before {
++  content: "";
++  flex: 0 0 15px;
++  height: 11px;
++  background: currentColor;
++  clip-path: polygon(0 50%, 35% 0, 42% 9%, 19% 44%, 100% 44%, 100% 56%, 19% 56%, 42% 91%, 35% 100%);
++}
++.voice-link button {
++  grid-column: 3;
++  justify-self: end;
++  padding: var(--space-1) 0 var(--space-1) var(--space-2);
++  border: none;
++  background: none;
++  font: inherit;
++  color: var(--text-muted);
++  cursor: pointer;
++}
++.voice-link button:hover { color: var(--text); text-decoration: underline; }
++.voice-destinations {
++  display: flex;
++  flex-wrap: wrap;
++  gap: var(--space-1) var(--space-3);
++  margin-top: var(--space-2);
++  color: var(--text-muted);
++}
++.voice-destinations span::before {
++  content: "";
++  display: inline-block;
++  width: 8px;
++  height: 8px;
++  margin-right: var(--space-1);
++  border-radius: 50%;
++  background: var(--sec, currentColor);
++}
++@media (pointer: coarse) {
++  .voice-link button, .voice-link .var-link { min-height: 36px; align-content: center; }
++}
++
++:root[data-theme="riso"] .voice-variable input[type="range"] {
++  background: linear-gradient(to bottom, var(--voice-inks, var(--spot), var(--spot)))
++    left center / var(--fill) 100% no-repeat content-box;
++}
++
++/* The phone gives this panel the whole width. Keep the playing pair
++   together and put each value above its slider for a longer throw. */
++@media (min-width: 375px) and (max-width: 760px) {
++  .voice-bank:has(> .module-voice:not([hidden]) ~ .module-voice:not([hidden])) {
++    grid-template-columns: repeat(2, minmax(0, 1fr));
++    column-gap: var(--space-5);
++  }
++  .voice-bank > .module-voice {
++    border-top: 0;
++    padding-top: 0;
++  }
++  .voice-bank h2, .voice-bank .voice-print svg { margin-bottom: var(--space-2); }
++  :root[data-theme="riso"] .voice-bank .controls-section h2 .module-name {
++    font-size: 23px;
++    line-height: 28px;
++  }
++  .voice-bank .voice-link {
++    grid-template-columns: auto minmax(0, 1fr) auto;
++    column-gap: var(--space-2);
++    margin-bottom: var(--space-2);
++  }
++  .voice-bank .voice-link .var-link { column-gap: var(--space-1); }
++  .voice-bank .voice-link button { padding-left: 0; }
++  .voice-bank .slider-container {
++    grid-template-columns: minmax(0, 1fr) auto;
++    margin-bottom: var(--space-2);
++  }
++  .voice-bank .slider-container .slider-value { grid-column: 2; }
++  .voice-bank .slider-container :is(input[type="range"], select) {
++    grid-column: 1 / -1;
++    grid-row: 2;
++    min-width: 0;
++  }
++  .voice-bank .slider-container .slider-source {
++    grid-column: 1 / -1;
++    grid-row: 3;
++  }
++}
+diff --git a/src/ui/voice-panel.js b/src/ui/voice-panel.js
+new file mode 100644
+index 0000000..5919f45
+--- /dev/null
++++ b/src/ui/voice-panel.js
+@@ -0,0 +1,66 @@
++import { ExpressionEvaluator } from '../dsl/expression.js';
++
++export const instrumentName = voice => voice.scopeKey.slice('instrument_'.length);
++
++/** The controls each variable actually drives, in document order. */
++export function voiceDestinations(store) {
++  const links = new Map();
++  for (const scopeKey of store.getTriggersByType('instrument')) {
++    const voice = store.getInstrumentVoice(scopeKey);
++    if (!voice) continue;
++    const overrides = store.components.triggers[scopeKey].variableOverrides;
++    for (const [attribute, { value }] of Object.entries(voice.attributes)) {
++      const names = value?.type === 'variable_ref' ? [value.value]
++        : value?.type === 'expression' ? ExpressionEvaluator.check(value.value).variables : [];
++      for (const name of names) {
++        if (Object.hasOwn(overrides, name) || !store.getVariableMetadata(name)) continue;
++        if (!links.has(name)) links.set(name, []);
++        links.get(name).push({ scopeKey, instrument: instrumentName(voice), attribute });
++      }
++    }
++  }
++  return links;
++}
++
++/**
++ * Daybreak portraits: a small print of the current settings. The only
++ * interpolated data are the engine's four bounded numeric controls. No
++ * timer, audio analyser or frame loop; the print changes on edits alone.
++ */
++export function voicePrint(model, values) {
++  const paint = 'var(--spot, var(--accent))';
++  const paper = 'var(--bg-deep)';
++  let shapes = '';
++  if (model === 'kalimba') {
++    const { mallet, ripple, linger, sink } = values;
++    // Mallet lights the tines outwards. Linger stretches the centre ones,
++    // ripple offsets their ends and sink lowers the bridge.
++    for (let k = -7; k <= 7; k++) {
++      const x = 144 + 18 * k;
++      const weight = 1 - Math.abs(k) / 7;
++      const bottom = 54 + (19 + linger * .29) * weight + 5 * Math.sin(k * .8) * ripple / 100;
++      const y = 16 - weight * 9;
++      const fill = Math.abs(k) <= Math.round(mallet * .07) ? paint : paper;
++      shapes += `<rect x="${x - 6}" y="${y}" width="12" height="${bottom - y}" rx="6" fill="${fill}"/>
++        <path d="M${x - 4} ${bottom - 9}h8"/>`;
++    }
++    shapes += `<path d="M2 ${23 + sink * .1}h284m-284 7h284" stroke-width="2"/>`;
++  } else if (model === 'aurora') {
++    const { glow, halo, drift, surge } = values;
++    // Glow lifts the silhouette, halo separates its contours, and
++    // drift and surge shift and deepen the folds.
++    for (let i = 0; i < 12; i++) {
++      const phase = drift * .048 + i * (.11 + halo * .002);
++      const height = (42 + glow * .51) * (1 - i * (.033 + halo * .00028));
++      let d = 'M2 92';
++      for (let j = 1; j <= 64; j++) {
++        const t = j / 64;
++        const fold = .77 + (.1 + surge * .0013) * Math.sin(t * 9 + phase);
++        const y = 92 - height * fold * Math.sin(Math.PI * t);
++        d += `L${2 + 284 * t} ${y.toFixed(1)}`;
++      }
++      shapes += `<path d="${d}Z" fill="${i === 11 ? paint : paper}"/>`;
++    }
++  }
++  return `<svg aria-hidden="true" viewBox="0 0 288 104" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round">${shapes}</svg>`;
++}
+diff --git a/src/ui/write-back.js b/src/ui/write-back.js
+index 2a14c69..6f4d5fd 100644
+--- a/src/ui/write-back.js
++++ b/src/ui/write-back.js
+@@ -106,5 +106,6 @@ export function writeBackLine(lines, query) {
+     if (!node || node.kind !== query.kind) continue;
+     if (query.kind === 'variable') {
+-      if (node.name === query.name) found = n;
++      // A section-local override never owns the original variable slider.
++      if (node.name === query.name && !node.override) found = n;
+     } else if (node.attribute === query.attribute && sameOwner(node.owner, query.owner)) {
+       found = n;
+diff --git a/test/h1-load.test.js b/test/h1-load.test.js
+new file mode 100644
+index 0000000..e0526c7
+--- /dev/null
++++ b/test/h1-load.test.js
+@@ -0,0 +1,67 @@
++import { readFileSync } from 'node:fs';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { fakeContext } from './helpers/fake-audio.js';
++
++const bytes = readFileSync(new URL('../src/engine/h1/voices.wasm', import.meta.url));
++
++function context() {
++  const ctx = fakeContext();
++  ctx.audioWorklet = { addModule: vi.fn().mockResolvedValue(undefined) };
++  return ctx;
++}
++
++describe('h1 loading after an interruption', () => {
++  let h1, fetchAsset;
++
++  beforeEach(async () => {
++    vi.resetModules();
++    h1 = await import('../src/engine/h1/index.js');
++    fetchAsset = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => bytes });
++    vi.stubGlobal('fetch', fetchAsset);
++    vi.stubGlobal('AudioWorkletNode', class {});
++  });
++
++  afterEach(() => vi.unstubAllGlobals());
++
++  it('waits for an explicit retry, even when more notes arrive', async () => {
++    const ctx = context();
++    fetchAsset.mockResolvedValueOnce({ ok: false });
++    await expect(h1.prepareH1(ctx)).rejects.toThrow(/load/);
++
++    const onError = vi.fn();
++    await Promise.all([60, 64, 67].map(midi => new Promise(resolve => {
++      const note = h1.createH1(ctx, { model: 'kalimba', values: [62, 25, 57, 7], midi, onError });
++      note.onended = resolve;
++    })));
++    expect(onError).toHaveBeenCalledTimes(3);
++    expect(fetchAsset).toHaveBeenCalledOnce();
++    expect(h1.isH1Ready(ctx)).toBe(false);
++
++    const retry = h1.prepareH1(ctx);
++    expect(h1.prepareH1(ctx)).toBe(retry);
++    await retry;
++    expect(h1.isH1Ready(ctx)).toBe(true);
++    expect(fetchAsset).toHaveBeenCalledTimes(2);
++    expect(ctx.audioWorklet.addModule).toHaveBeenCalledOnce();
++  });
++
++  it('retries worklet registration without downloading the same binary twice', async () => {
++    const ctx = context();
++    ctx.audioWorklet.addModule.mockRejectedValueOnce(new Error('worklet unavailable'));
++    await expect(h1.prepareH1(ctx)).rejects.toThrow('worklet unavailable');
++    await h1.prepareH1(ctx);
++    expect(ctx.audioWorklet.addModule).toHaveBeenCalledTimes(2);
++    expect(fetchAsset).toHaveBeenCalledOnce();
++  });
++
++  it('discards a corrupt binary and shares its replacement across contexts', async () => {
++    fetchAsset.mockResolvedValueOnce({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) });
++    const a = context();
++    const b = context();
++    await expect(h1.prepareH1(a)).rejects.toThrow();
++    const [first, second] = await Promise.all([h1.prepareH1(a), h1.prepareH1(b)]);
++    expect(first).toBe(second);
++    expect(fetchAsset).toHaveBeenCalledTimes(2);
++    for (const ctx of [a, b]) expect(ctx.audioWorklet.addModule).toHaveBeenCalledOnce();
++  });
++});
+diff --git a/test/h1-render.test.js b/test/h1-render.test.js
+new file mode 100644
+index 0000000..55d1882
+--- /dev/null
++++ b/test/h1-render.test.js
+@@ -0,0 +1,180 @@
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import { readFileSync } from 'node:fs';
++import { runInNewContext } from 'node:vm';
++import { createH1, isH1Ready, prepareH1 } from '../src/engine/h1/index.js';
++import { fakeContext, fakeParam } from './helpers/fake-audio.js';
++
++const bytes = readFileSync(new URL('../src/engine/h1/voices.wasm', import.meta.url));
++const module = new WebAssembly.Module(bytes);
++const script = readFileSync(new URL('../src/engine/h1/processor.js', import.meta.url), 'utf8');
++const kalimba = [62, 25, 57, 7];
++const aurora = [56, 37, 30, 43];
++
++// Run the shipped worklet and real DSP against an explicit sample clock.
++function voice(model, sampleRate, options = {}) {
++  let Processor;
++  const postMessage = vi.fn();
++  const clock = {
++    sampleRate, currentFrame: 0,
++    AudioWorkletProcessor: class { port = { postMessage }; },
++    registerProcessor: (_, klass) => { Processor = klass; },
++  };
++  runInNewContext(script, clock);
++  const gate = {
++    values: model === 'kalimba' ? kalimba : aurora,
++    release: Infinity, silence: Infinity, stop: Infinity, ...options,
++  };
++  const node = new Processor({ processorOptions: {
++    module, model, seed: 0, start: 0, midi: 60, velocity: 1, ...gate,
++  } });
++  return {
++    postMessage,
++    update(change) { node.port.onmessage({ data: Object.assign(gate, change) }); },
++    render(n, cents = 0) {
++      const left = new Float32Array(n), right = new Float32Array(n);
++      this.running = node.process([], [[left, right]], { detune: [cents] });
++      clock.currentFrame += n;
++      return left;
++    },
++  };
++}
++
++function peak(buffer) {
++  return buffer.reduce((highest, sample) => Math.max(highest, Math.abs(sample)), 0);
++}
++
++describe('h1 dry voices', () => {
++  // Reference samples from h1 144e131's left USB stem, MIDI C4 at 127.
++  // Skip the 32-frame limiter lookahead and remaining 14 startup frames.
++  // h1 scales its signed 16-bit stem by 29491. Clarity mixes float output.
++  it.each([
++    ['kalimba', 44100, [4446, -5427, -6123, -334, 4017, 3028, 1888, -4296, -1524, 2133]],
++    ['kalimba', 48000, [4933, -6803, -1733, 3047, -1184, 5547, 5507, 4935, 2095, -377]],
++    ['aurora', 44100, [-62, -41, 760, -891, -3665, -6924, -4601, -3197, 1148, 1519]],
++    ['aurora', 48000, [-53, -78, 382, 326, -1272, -9982, -3237, 2, 3986, -5810]],
++  ])('matches the original %s renderer at %i Hz', (model, hz, expected) => {
++    const audio = voice(model, hz).render(32768);
++    [67, 119, 479, 753, 1923, 4449, 8834, 15640, 30123, 32767].forEach((frame, i) => {
++      expect(Math.abs(Math.round(audio[frame] * 29491) - expected[i])).toBeLessThanOrEqual(1);
++    });
++  });
++
++  it.each(['kalimba', 'aurora'])('changes %s while held, preserving the other copy', model => {
++    const a = voice(model, 48000);
++    const b = voice(model, 48000);
++    expect(a.render(512)).toEqual(b.render(512));
++    a.update({ values: [0, ...(model === 'kalimba' ? kalimba : aurora).slice(1)] });
++    const swept = a.render(8192);
++    const original = b.render(8192);
++    expect(peak(swept.map((v, i) => v - original[i]))).toBeGreaterThan(0.01);
++    a.update({ stop: 8801 });
++    expect(peak(a.render(128).subarray(97))).toBe(0);
++    expect(a.running).toBe(false);
++    expect(a.postMessage).toHaveBeenCalledWith('ended');
++    expect(peak(b.render(128))).toBeGreaterThan(0.01);
++  });
++
++  it.each(['kalimba', 'aurora'])('sounds a same-frame tap on %s without extending a timed score gate', model => {
++    const live = voice(model, 48000, { release: 0, live: true });
++    expect(peak(live.render(2048))).toBeGreaterThan(0.001);
++    const booked = voice(model, 48000, { release: 0 });
++    expect(peak(booked.render(2048))).toBe(0);
++  });
++
++  it('starts on the requested frame, replacing a scheduled gate and ending after the tail', () => {
++    const a = voice('kalimba', 48000, { start: 39, release: 64, silence: 96, stop: 128 });
++    a.update({ release: 700, silence: 1010, stop: 1070 });
++    const block = a.render(1024);
++    expect(peak(block.subarray(0, 39))).toBe(0);
++    expect(peak(block.subarray(700, 900))).toBeGreaterThan(0.01);
++    expect(peak(block.subarray(1010))).toBe(0);
++    expect(a.running).toBe(true);
++    expect(peak(a.render(128))).toBe(0);
++    expect(a.running).toBe(false);
++  });
++
++  it('sustains the 16-bar Horizon note at 100 BPM without losing the pad', () => {
++    const a = voice('aurora', 48000, { midi: 67 });
++    for (let i = 0; i < 1800; i++) a.render(1024);
++    expect(peak(a.render(128))).toBeGreaterThan(0.01);
++  });
++});
++
++describe('loading and scheduling', () => {
++  afterEach(() => vi.unstubAllGlobals());
++
++  it('shares one installation, preserves a first tap and drops canceled notes', async () => {
++    const ctx = fakeContext();
++    const addModule = vi.fn();
++    ctx.audioWorklet = { addModule };
++    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => bytes })));
++    const nodes = [];
++    vi.stubGlobal('AudioWorkletNode', class {
++      constructor(_, name, options) {
++        this.initial = options.processorOptions;
++        this.parameters = new Map([['detune', fakeParam()]]);
++        this.port = { postMessage: vi.fn(), close: vi.fn() };
++        this.connect = this.disconnect = vi.fn();
++        nodes.push(this);
++      }
++    });
++
++    const values = { model: 'kalimba', values: kalimba, midi: 60 };
++    const first = createH1(ctx, values);
++    const expired = createH1(ctx, values);
++    expired.release(0.07);
++    expired.stop(2.57);
++    ctx.currentTime = 0.01;
++    first.release(ctx.currentTime);
++    first.stop(2.51);
++    const canceled = createH1(ctx, { ...values, when: 1 });
++    canceled.stop(1);
++    expect(isH1Ready(ctx)).toBe(false);
++    ctx.currentTime = 0.13;
++    await prepareH1(ctx);
++    expect(isH1Ready(ctx)).toBe(true);
++    expect(addModule).toHaveBeenCalledTimes(1);
++    expect(nodes).toHaveLength(1);
++    expect(nodes[0].initial.live).toBe(true);
++    expect(nodes[0].initial.release).toBeGreaterThan(ctx.currentTime * ctx.sampleRate);
++
++    const next = createH1(ctx, values);
++    expect(next.output).toBe(nodes[1]);
++    next.release(1);
++    next.stop(3.55);
++    next.release(0.5, 0.2);
++    next.stop(0.75);
++    expect(next.output.port.postMessage).toHaveBeenLastCalledWith({
++      live: false, release: 24000, silence: 33600, stop: 36000, values: kalimba,
++    });
++    next.onended = vi.fn();
++    next.output.port.onmessage({ data: 'ended' });
++    expect(next.onended).toHaveBeenCalledOnce();
++    expect(next.output.port.close).toHaveBeenCalledOnce();
++  });
++
++  it('isolates node construction failures from the rest of the engine', async () => {
++    const ctx = fakeContext();
++    ctx.audioWorklet = { addModule: vi.fn() };
++    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => bytes })));
++    vi.stubGlobal('AudioWorkletNode', class {
++      constructor() { throw new Error('Could not construct node'); }
++    });
++    await prepareH1(ctx);
++    const onError = vi.fn();
++    const source = createH1(ctx, { model: 'aurora', values: aurora, midi: 67, onError });
++    source.output.connect(ctx.destination);
++    source.onended = vi.fn();
++    await Promise.resolve();
++    expect(onError).toHaveBeenCalledOnce();
++    expect(source.onended).toHaveBeenCalledOnce();
++  });
++
++  it('reports missing AudioWorklet without fetching assets', async () => {
++    const ctx = fakeContext();
++    const fetch = vi.fn();
++    vi.stubGlobal('fetch', fetch);
++    await expect(prepareH1(ctx)).rejects.toThrow(/AudioWorklet/);
++    expect(fetch).not.toHaveBeenCalled();
++  });
++});
+diff --git a/test/language.test.js b/test/language.test.js
+index 4171a28..0f2dc1c 100644
+--- a/test/language.test.js
++++ b/test/language.test.js
+@@ -33,6 +33,6 @@ describe('Shipped documents parse clean', () => {
+   });
+ 
+-  it('all 10 starter instruments have no errors or warnings', () => {
+-    expect(PRESETS).toHaveLength(10);
++  it('all 11 starter instruments have no errors or warnings', () => {
++    expect(PRESETS).toHaveLength(11);
+     for (const preset of PRESETS) {
+       const result = parser.parse(preset.doc);
+diff --git a/test/track-instruments.test.js b/test/track-instruments.test.js
+index dc602d9..4ea2900 100644
+--- a/test/track-instruments.test.js
++++ b/test/track-instruments.test.js
+@@ -26,5 +26,10 @@ describe('Track instruments', () => {
+       expect(result.warnings).toEqual([]);
+       const scope = store.getTriggerScopedComponents(key);
+-      expect(Object.keys(scope.oscillators).length).toBeGreaterThan(0);
++      if (Object.hasOwn(schemas.VOICE_SCHEMAS, template)) {
++        expect(store.getInstrumentVoice(key)?.model).toBe(template);
++        expect(Object.keys(scope.oscillators ?? {})).toHaveLength(0);
++      } else {
++        expect(Object.keys(scope.oscillators).length).toBeGreaterThan(0);
++      }
+       for (const [, modulator] of definition.matchAll(/modulation (\w+)/g)) {
+         expect(store.nameRegistry.get(modulator).scopeKey).toBe(key);
+diff --git a/test/voice-dsl.test.js b/test/voice-dsl.test.js
+new file mode 100644
+index 0000000..532d9cd
+--- /dev/null
++++ b/test/voice-dsl.test.js
+@@ -0,0 +1,156 @@
++import { beforeEach, describe, expect, it } from 'vitest';
++import { EditorState } from '@codemirror/state';
++import { history, insertNewlineAndIndent, undo } from '@codemirror/commands';
++import { indentOnInput, indentUnit, syntaxTree } from '@codemirror/language';
++import { classHighlighter, highlightTree } from '@lezer/highlight';
++import { InstanceStore, instanceStore } from '../src/dsl/instance-store.js';
++import { Parser } from '../src/dsl/parser.js';
++import * as schemas from '../src/dsl/schemas.js';
++import { formatDocument } from '../src/editor/format.js';
++import { nudgeLine } from '../src/editor/increment.js';
++import { clarityLanguage } from '../src/editor/language.js';
++import { buildCommands } from '../src/editor/palette.js';
++import { findUses } from '../src/editor/variable-links.js';
++import { resolveNumeric } from '../src/engine/resolve.js';
++
++let store, parser;
++beforeEach(() => {
++  store = new InstanceStore();
++  parser = new Parser(schemas, store);
++});
++
++describe('Instrument voices', () => {
++  it('resolves linked controls, scoped overrides and expressions in an ordinary score', () => {
++    const result = parser.parse(`oscillator main
++loop light
++  track keys
++    instrument lantern
++    note c4
++  track pad
++    instrument mist
++    note c4 for 4
++instrument lantern
++  color yellow
++  voice kalimba
++    mallet dawn
++    ripple dawn / 2
++  pan seat
++    position -20
++variable dawn = 49 [25, 76]
++instrument mist
++  variable dawn = 70
++  voice aurora
++    glow dawn
++  release 250`);
++    expect(result.errors).toEqual([]);
++    expect(result.warnings).toEqual([]);
++    expect(result.loop.tracks.map(t => t.instrument)).toEqual(['lantern', 'mist']);
++    expect(Object.keys(store.components.global.oscillators)).toEqual(['main']);
++    expect(store.getTriggerAttribute('instrument_mist', 'release')).toBe(250);
++    expect(store.getComponent('seat').scopeKey).toBe('instrument_lantern');
++    const keys = store.getInstrumentVoice('instrument_lantern');
++    const pad = store.getInstrumentVoice('instrument_mist');
++    expect(keys.model).toBe('kalimba');
++    expect(pad.model).toBe('aurora');
++    expect(resolveNumeric(store, keys.attributes.mallet, keys.scopeKey)).toBe(49);
++    expect(resolveNumeric(store, keys.attributes.ripple, keys.scopeKey)).toBe(24.5);
++    expect(resolveNumeric(store, pad.attributes.glow, pad.scopeKey)).toBe(70);
++    expect(result.sourceMap.lineToNode(18)).toMatchObject({ kind: 'variable', override: true, scopeKey: pad.scopeKey });
++  });
++
++  it('keeps the model literal and controls independent even across copies and reparses', () => {
++    const doc = 'variable kalimba = 20\ninstrument soft\n  voice kalimba\n    mallet kalimba\ninstrument hard\n  voice kalimba';
++    const { errors, sourceMap } = parser.parse(doc);
++    expect(errors).toEqual([]);
++    const soft = store.getInstrumentVoice('instrument_soft');
++    const hard = store.getInstrumentVoice('instrument_hard');
++    expect(soft.name).not.toBe(hard.name);
++    expect(sourceMap.nodeToLine({ kind: 'component', name: hard.name })).toBe(6);
++    expect(sourceMap.nodeToLine({ kind: 'attribute', owner: { kind: 'component', name: soft.name }, attribute: 'mallet' })).toBe(4);
++    expect(findUses(EditorState.create({ doc }).doc).map(u => u.name)).toEqual(['kalimba']);
++    store.updateComponentAttribute(hard.name, 'mallet', 99);
++    expect(resolveNumeric(store, soft.attributes.mallet, soft.scopeKey)).toBe(20);
++    expect(parser.parse('instrument soft\n  voice aurora').errors).toEqual([]);
++    expect(store.getInstrumentVoice('instrument_soft')).toMatchObject({ model: 'aurora', attributes: {} });
++    expect(store.getInstrumentVoice('instrument_hard')).toBeNull();
++  });
++
++  it.each([
++    ['voice kalimba', 1, /directly under an instrument/],
++    ['note c4\n  voice aurora', 2, /directly under an instrument/],
++    ['instrument x\n  voice', 2, /voice kalimba.*voice aurora/],
++    ['instrument x\n  voice constructor\n    glow 10', 2, /Unknown voice/],
++    ['instrument x\n  voice aurora\n  voice kalimba', 3, /only one voice/],
++    ['instrument x\n  oscillator y\n  voice kalimba', 3, /voice or oscillators/],
++    ['instrument x\n  voice kalimba\n  oscillator y', 3, /voice or oscillators/],
++    ['instrument x\n  voice kalimba\n    glow 12', 3, /Unknown kalimba setting.*mallet/],
++    ['instrument x\n  voice aurora\n    glow missing', 3, /Unknown name/],
++    ['instrument x\n  voice aurora\n    variable glow = 10', 3, /line it up with "voice"/],
++    ['instrument x\n  voice aurora\n    glow 10\n      modulation velocity', 4, /can't be modulated/],
++  ])('diagnoses %s on the offending line', (doc, line, message) => {
++    expect(parser.parse(doc).errors).toEqual([{ line, message: expect.stringMatching(message) }]);
++  });
++
++  it('uses the last setting when a literal replaces a linked control', () => {
++    const { errors, warnings } = parser.parse('variable dawn = 49\ninstrument mist\n  voice aurora\n    glow dawn\n    glow 71');
++    expect(errors).toEqual([]);
++    expect(warnings.map(w => w.line)).toEqual([5]);
++    expect(store.getInstrumentVoice('instrument_mist').attributes.glow.value).toBe(71);
++  });
++
++  it('resolves any valid variable name even if it shadows an object method', () => {
++    const doc = 'variable hasOwnProperty = 64\ninstrument keys\n  voice kalimba\n    mallet hasOwnProperty';
++    expect(parser.parse(doc).errors).toEqual([]);
++    const keys = store.getInstrumentVoice('instrument_keys');
++    expect(resolveNumeric(store, keys.attributes.mallet, keys.scopeKey)).toBe(64);
++  });
++
++  it('clamps literal controls and editor nudges to the model range', () => {
++    const { errors, warnings, sourceMap } = parser.parse('instrument keys\n  voice kalimba\n    mallet 102\n    linger -1');
++    expect(errors).toEqual([]);
++    expect(warnings.map(w => w.line)).toEqual([3, 4]);
++    const { attributes } = store.getInstrumentVoice('instrument_keys');
++    expect(attributes.mallet.value).toBe(100);
++    expect(attributes.linger.value).toBe(0);
++    expect(nudgeLine('    mallet 99', 12, sourceMap.lineToNode(3), 1, true).insert).toBe('100');
++    expect(nudgeLine('    linger 0', 11, sourceMap.lineToNode(4), -1).insert).toBe('0');
++  });
++});
++
++describe('Voice editing', () => {
++  it('indents a voice, styles the model literal and preserves macro nesting on format', () => {
++    const doc = 'instrument keys';
++    let state = EditorState.create({
++      doc, selection: { anchor: doc.length },
++      extensions: [clarityLanguage, indentUnit.of('  '), indentOnInput()],
++    });
++    for (const c of '\nvoice kalimba\nmallet 40\npan seat\nposition 10') {
++      if (c === '\n') insertNewlineAndIndent({ state, dispatch: tr => { state = tr.state; } });
++      else state = state.update(state.replaceSelection(c), { userEvent: 'input.type' }).state;
++    }
++    const expected = 'instrument keys\n  voice kalimba\n    mallet 40\n  pan seat\n    position 10';
++    expect(state.doc.toString()).toBe(expected);
++    expect(formatDocument(expected.replace('  voice', '\tvoice'))).toBe(expected + '\n');
++    const tokens = [];
++    highlightTree(syntaxTree(state), classHighlighter, (from, to, cls) => tokens.push([state.sliceDoc(from, to), cls]));
++    expect(tokens).toContainEqual(['voice', 'tok-keyword']);
++    expect(tokens).toContainEqual(['kalimba', 'tok-string']);
++  });
++
++  it.each(['Kalimba', 'Aurora'])('adds %s from the slash palette in one undoable edit', label => {
++    const model = label.toLowerCase();
++    const doc = `instrument ${model}\n  voice ${model}`;
++    new Parser(schemas, instanceStore).parse(doc);
++    const view = { state: EditorState.create({ doc, extensions: [history()] }), focus() {} };
++    view.dispatch = spec => { view.state = view.state.update(spec).state; };
++    buildCommands().find(c => c.name === 'New ' + label).run(view);
++    const text = view.state.doc.toString();
++    expect(text).toContain(`instrument ${model}2\n  voice ${model}\n`);
++    expect(parser.parse(text).errors).toEqual([]);
++    expect(Object.keys(store.getInstrumentVoice('instrument_' + model + '2').attributes))
++      .toEqual(Object.keys(schemas.VOICE_SCHEMAS[model].attributes));
++    expect(undo(view)).toBe(true);
++    expect(view.state.doc.toString()).toBe(doc);
++    instanceStore.reset();
++  });
++});
+diff --git a/test/voice-integration.test.js b/test/voice-integration.test.js
+new file mode 100644
+index 0000000..3df458f
+--- /dev/null
++++ b/test/voice-integration.test.js
+@@ -0,0 +1,130 @@
++import { describe, expect, it, vi } from 'vitest';
++import * as schemas from '../src/dsl/schemas.js';
++import { InstanceStore } from '../src/dsl/instance-store.js';
++import { Parser } from '../src/dsl/parser.js';
++import { AudioEngine } from '../src/engine/engine.js';
++import { TrackPlayer } from '../src/engine/track-player.js';
++import { Transport } from '../src/engine/transport.js';
++import { PRESETS } from '../src/presets.js';
++import { decodeShare, encodeShare } from '../src/share.js';
++import { keyboardInstrument } from '../src/track-instruments.js';
++import { fakeContext, fakeParam } from './helpers/fake-audio.js';
++
++// Observe exactly what reaches each worklet. h1-render.test exercises the
++// processor and actual WASM independently of the control graph.
++vi.mock('../src/engine/h1/index.js', () => ({
++  createH1: (ctx, options) => ({
++    ...options, output: ctx.createGain(), detune: fakeParam(), tail: 2.5,
++    release: vi.fn(), stop: vi.fn(), refresh: vi.fn(),
++  }),
++}));
++
++schemas.initializeChordValues();
++const daybreak = PRESETS.find(p => p.name === 'Daybreak').doc;
++function kit(text = daybreak, maxVoices) {
++  const store = new InstanceStore();
++  const parser = new Parser(schemas, store);
++  const ctx = fakeContext();
++  const engine = new AudioEngine(ctx, store, { maxVoices });
++  engine.setTransport(new Transport(ctx));
++  const update = doc => {
++    const result = parser.parse(doc);
++    expect(result.errors).toEqual([]);
++    engine.applySnapshot();
++    return result;
++  };
++  const score = update(text);
++  const player = new TrackPlayer(engine);
++  const notes = () => Array.from(engine.voices.values());
++  const play = (instrument, velocity = 127) => {
++    const handle = engine.noteOn(60, { instrument, velocity });
++    const voice = engine.voices.get(handle.voices[0].voiceId);
++    return { handle, voice, source: voice.oscillators[0].osc };
++  };
++  return { play, ctx, store, engine, player, notes, score, update };
++}
++
++describe('Daybreak in the editor engine', () => {
++  it('shares two eight-bar tracks, with the sky entering on beat three', async () => {
++    const { score, engine, player, notes, ctx } = kit(await decodeShare(await encodeShare(daybreak)));
++    expect(score.loop.tracks.map(t => t.length * t.step)).toEqual([8, 8]);
++    const beat = 60 / score.loopTempo;
++    player.start(score.loop, score.loopTempo);
++    expect(notes().map(n => n.instrument)).toEqual(['lantern']);
++    ctx.currentTime = 2 * beat - 0.05;
++    engine.transport._tick();
++    const sky = notes().filter(n => n.instrument === 'mist');
++    expect(sky).toHaveLength(3);
++    expect(sky[0].startTime).toBeCloseTo(2 * beat);
++    expect(sky[0].releaseAt).toBeCloseTo(8 * beat);
++    player.stop();
++    expect(notes()).toHaveLength(0);
++  });
++
++  it('keeps same-pitch loop and keyboard gates independent and updates both held timbres', () => {
++    const { play, player, update, score, ctx, notes } = kit(daybreak.replace('note d5', 'note c4'));
++    player.start(score.loop, score.loopTempo);
++    const scheduled = notes()[0].oscillators[0].osc;
++    const bells = play('lantern', 80);
++    const mist = play('mist');
++    expect(scheduled).toMatchObject({ midi: 60, model: 'kalimba', velocity: 100 / 127 });
++    expect(bells.source).toMatchObject({ midi: 60, velocity: 80 / 127, values: [49, 25, 57, 7] });
++    expect(bells.voice.voiceGain.gain.value).toBe(1);
++    expect(mist.source.values).toEqual([49, 37, 30, 43]);
++    ctx.currentTime = 0.12;
++    update(daybreak.replace('= 49', '= 72'));
++    for (const source of [scheduled, bells.source]) expect(source.refresh).toHaveBeenCalledWith([72, 25, 57, 7]);
++    expect(mist.source.refresh).toHaveBeenCalledWith([72, 37, 30, 43]);
++    bells.handle.off();
++    expect(bells.source.release).toHaveBeenCalledWith(0.12, 2.5);
++    expect(scheduled.release).toHaveBeenCalledTimes(1);
++    expect(mist.source.release).not.toHaveBeenCalled();
++    player.stop();
++    expect(mist.source.stop).not.toHaveBeenCalled();
++    mist.handle.off();
++    bells.source.onended();
++    mist.source.onended();
++    expect(notes()).toHaveLength(0);
++  });
++
++  it('restores a future release when withdrawing an edit and disconnects on steal', () => {
++    const { engine, play, notes } = kit(daybreak, 1);
++    const { voice, source } = play('mist');
++    voice.release(4);
++    const undo = voice.bookEarlierRelease(2);
++    expect(source.release).toHaveBeenLastCalledWith(2, 2.5);
++    undo();
++    expect(source.release).toHaveBeenLastCalledWith(4, 2.5);
++    expect(source.stop).toHaveBeenLastCalledWith(6.55);
++    play('lantern');
++    expect(source.stop).toHaveBeenLastCalledWith(0.01);
++    source.onended();
++    expect(source.output.disconnected).toBe(true);
++    expect(engine.bendSource.connections).not.toContain(source.detune);
++    expect(notes().map(v => v.instrument)).toEqual(['lantern']);
++  });
++
++  it('uses the native contour unless the instrument explicitly shapes it', () => {
++    const { play, update } = kit('master\n  attack 500\n  release 30\ninstrument toy\n  voice kalimba');
++    const { voice, source } = play('toy');
++    expect(voice.oscillators[0].tracker.valueAt(0)).toBe(1);
++    voice.release(1);
++    expect(source.release).toHaveBeenCalledWith(1, 2.5);
++    update('instrument toy\n  attack 500\n  release 100\n  voice aurora\n  pan stage\n    position 30');
++    const next = play('toy');
++    expect(next.voice.oscillators[0].tracker.valueAt(.25)).toBe(.5);
++    expect(next.voice._procs).toHaveLength(1);
++    expect(next.voice.release(1)).toBeCloseTo(1.15);
++    expect(next.source.model).toBe('aurora');
++    expect(source.model).toBe('kalimba');
++  });
++
++  it('auditions a standalone voice at the caret, preserving a written global patch', () => {
++    const doc = 'instrument toy\n  voice kalimba\n\ninstrument sky\n  voice aurora\n    glow 12';
++    const { store, score, update } = kit(doc);
++    expect(keyboardInstrument(store, null)).toBe('toy');
++    for (const line of [4, 5, 6]) expect(keyboardInstrument(store, score.sourceMap.lineToNode(line))).toBe('sky');
++    update(doc + '\noscillator free');
++    expect(keyboardInstrument(store, null)).toBeUndefined();
++  });
++});
+diff --git a/test/voice-panel.test.js b/test/voice-panel.test.js
+new file mode 100644
+index 0000000..8a19f1f
+--- /dev/null
++++ b/test/voice-panel.test.js
+@@ -0,0 +1,101 @@
++import { describe, expect, it } from 'vitest';
++import { InstanceStore } from '../src/dsl/instance-store.js';
++import { Parser } from '../src/dsl/parser.js';
++import * as schemas from '../src/dsl/schemas.js';
++import { voiceValues } from '../src/engine/resolve.js';
++import { sectionMatches } from '../src/ui/filter.js';
++import { sectionColors } from '../src/ui/section-colors.js';
++import { voiceDestinations, voicePrint } from '../src/ui/voice-panel.js';
++import { writeBackQuery, writeBackLine, writeBackChange, insertionPoint } from '../src/ui/write-back.js';
++
++function parse(lines) {
++  const store = new InstanceStore();
++  const parser = new Parser(schemas, store);
++  const result = parser.parse(lines.join('\n'));
++  expect(result.errors).toEqual([]);
++  const voice = name => store.getInstrumentVoice('instrument_' + name);
++  const settings = name => voiceValues(store, voice(name), voice(name).scopeKey);
++  const print = name => voicePrint(voice(name).model, settings(name));
++  return { store, voice, settings, print, sourceMap: result.sourceMap };
++}
++
++const triggers = Object.keys(schemas.TRIGGER_SCHEMAS);
++const morning = [
++  'variable dawn = 49 [25, 76]',
++  'instrument lantern',
++  '  color blue',
++  '  voice kalimba',
++  '    mallet dawn # shared with mist',
++  'instrument mist',
++  '  voice aurora',
++  '    glow dawn',
++];
++
++describe('named voice panel', () => {
++  it('uses one ink per instrument and matches the model in the panel filter', () => {
++    const { store, sourceMap } = parse(morning);
++    const colors = sectionColors(store, sourceMap);
++    expect([...colors.keys()]).toEqual(['trigger:instrument_lantern', 'trigger:instrument_mist']);
++    expect(colors.get('trigger:instrument_lantern').name).toBe('blue');
++    expect(sectionMatches(['aur'], 'mist', 'voice', 'aurora')).toBe(true);
++  });
++
++  it('shows linked destinations, including expressions, except scoped overrides', () => {
++    const { store, sourceMap, settings } = parse([...morning,
++      '    halo dawn + 1',
++      'instrument other',
++      '  variable dawn = 10',
++      '  voice aurora',
++      '    glow dawn',
++    ]);
++    const destinations = voiceDestinations(store).get('dawn');
++    expect(destinations.map(d => [d.instrument, d.attribute])).toEqual([
++      ['lantern', 'mallet'], ['mist', 'glow'], ['mist', 'halo'],
++    ]);
++    const query = writeBackQuery('variable', 'dawn', '', triggers);
++    expect(writeBackLine(sourceMap.lines, query)).toBe(1);
++    expect(settings('other').glow).toBe(10);
++  });
++
++  it('places a missing setting inside the chosen voice, even with repeated models', () => {
++    const lines = [...morning, 'instrument bell', '  voice kalimba', '    sink 10'];
++    const { voice, settings, sourceMap } = parse(lines);
++    expect(settings('lantern').sink).toBe(7);
++    const query = writeBackQuery('voice', voice('lantern').name, 'sink', triggers);
++    expect(writeBackLine(sourceMap.lines, query)).toBeNull();
++    const pos = insertionPoint(sourceMap.lines, query, n => lines[n - 1], lines.length);
++    expect(pos).toEqual({ after: 5, indent: '    ' });
++    lines.splice(pos.after, 0, pos.indent + 'sink 0');
++    const changed = parse(lines);
++    expect(changed.settings('lantern').sink).toBe(0);
++    expect(changed.settings('bell').sink).toBe(10);
++  });
++
++  it('unlinks a single setting at its latest resolved value without losing the comment', () => {
++    const lines = [...morning];
++    lines[0] = 'variable dawn = 70 [25, 76]';
++    const { settings, sourceMap, voice } = parse(lines);
++    const query = writeBackQuery('voice', voice('lantern').name, 'mallet', triggers);
++    const index = writeBackLine(sourceMap.lines, query) - 1;
++    const text = lines[index];
++    const edit = writeBackChange({ text, from: 0, to: text.length }, 'attribute', settings('lantern').mallet);
++    lines[index] = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
++    expect(lines[4]).toBe('    mallet 70 # shared with mist');
++    lines[0] = morning[0];
++    const changed = parse(lines);
++    expect(changed.settings('lantern').mallet).toBe(70);
++    expect(changed.settings('mist').glow).toBe(49);
++    expect(voiceDestinations(changed.store).get('dawn').map(d => d.instrument)).toEqual(['mist']);
++  });
++
++  it('prints both portraits from resolved settings, with no time or audio dependency', () => {
++    const first = parse(morning);
++    const moved = parse(['variable dawn = 76 [25, 76]', ...morning.slice(1)]);
++    for (const name of ['lantern', 'mist']) {
++      const print = first.print(name);
++      expect(print).not.toMatch(/NaN|undefined|Infinity/);
++      expect(print).toBe(first.print(name));
++      expect(print).not.toBe(moved.print(name));
++    }
++  });
++});
+diff --git a/vendor/h1/README.md b/vendor/h1/README.md
+new file mode 100644
+index 0000000..decc507
+--- /dev/null
++++ b/vendor/h1/README.md
+@@ -0,0 +1,21 @@
++# h1 voices for Clarity
++
++Kalimba and Aurora use Jake Handy’s [h1 at 144e131](https://github.com/jakehandy/h1/tree/144e131c909aeb47dbd3bfa72fbbc2de2a3383e9/core).
++Its [MIT notice](../../public/h1-LICENSE.txt) ships in every Clarity build.
++
++- `dsp.h` and `mathx.h` are the original headers.
++- `inst_koi.h` and `inst_tide.h` are the sound sections of `inst_koi.c` and `inst_tide.c`. The host supplies their includes. The graphics and instrument registry are omitted.
++- `voice.c` adapts the voice, envelope, keyboard pan, velocity, gain and knob smoothing from `synth.c` for one note per WebAssembly instance. Kalimba uses KOI algorithm 2 and Aurora uses TIDE algorithm 3. The host accepts only those two sounds.
++
++Each note owns one 64 KiB memory. Repeated pitches have independent gates, random variation and filter histories. Clarity provides note timing, pitch bend and the master chain. The worklet outputs stereo floats before h1’s shared effects and limiter. It tapers the end of the natural release to bound its duration at 2.5 seconds. Explicit instrument envelopes are handled in Clarity.
++
++## Rebuild
++
++The browser loads the checked-in `src/engine/h1/voices.wasm` only for a score that uses these sounds. Rebuilding is optional and uses a wasm32-capable Clang and wasm-ld. The script can also find the linker bundled with Rust. Run from the Clarity root.
++
++```sh
++sh vendor/h1/build.sh
++npm test -- test/h1-render.test.js
++```
++
++The tests exercise the shipped worklet offline. For reference measurements, h1 ran at the stated sample rate with default envelope settings and Clarity’s four controls set via MIDI CC 20–23. We rendered 9,010 startup frames, played middle C at velocity 127 and took the left channel from the first stereo stem. The test aligns the first complete block after h1’s lookahead and allows one signed 16-bit unit of rounding.
+diff --git a/vendor/h1/build.sh b/vendor/h1/build.sh
+new file mode 100644
+index 0000000..ba8b8c1
+--- /dev/null
++++ b/vendor/h1/build.sh
+@@ -0,0 +1,18 @@
++#!/bin/sh
++# Rebuild the checked-in DSP without an Emscripten runtime or a network fetch.
++set -eu
++cd "$(dirname "$0")"
++
++linker=${WASM_LD:-wasm-ld}
++if ! command -v "$linker" >/dev/null; then
++    host=$(rustc -vV | sed -n 's/^host: //p')
++    linker="$(rustc --print sysroot)/lib/rustlib/$host/bin/gcc-ld/wasm-ld"
++fi
++
++object=$(mktemp)
++trap 'rm -f "$object"' EXIT
++"${CLANG:-clang}" --target=wasm32 -std=c99 -O3 -ffreestanding -nostdlib -ffp-contract=off -c voice.c -o "$object"
++"$linker" --no-entry --strip-all --export-memory --export=boot --export=render \
++  --initial-memory=65536 --max-memory=65536 -z stack-size=8192 \
++  "$object" -o ../../src/engine/h1/voices.wasm
++chmod 644 ../../src/engine/h1/voices.wasm
+diff --git a/vendor/h1/dsp.h b/vendor/h1/dsp.h
+new file mode 100644
+index 0000000..412d6fd
+--- /dev/null
++++ b/vendor/h1/dsp.h
+@@ -0,0 +1,78 @@
++/* h1 - DSP bricks the instruments share. Header-only, single precision. */
++#pragma once
++#include "mathx.h"
++
++#define SIN_N 2048
++extern f32 sin_tab[SIN_N + 1];
++void dsp_init(void);
++
++/* sin(2*pi*t) from the table, t in turns, any value */
++static inline f32 tsin(f32 t)
++{
++    f32 x;
++    int32_t i;
++    t -= (f32)ifloor(t);
++    x = t * (f32)SIN_N;
++    i = (int32_t)x;
++    x -= (f32)i;
++    i &= SIN_N - 1;                              /* (a t just under a whole number rounds up to SIN_N; and whatever
++                                                  * a number that is not one turns into, it stays in the table) */
++    return sin_tab[i] + (sin_tab[i + 1] - sin_tab[i]) * x;
++}
++
++/* MIDI note to Hz (fractional notes fine) */
++static inline f32 mtof(f32 n) { return 440.0f * exp2fx((n - 69.0f) * (1.0f / 12.0f)); }
++
++/* the polynomial band-limited step: subtract at a saw's wrap, add/subtract at a pulse's edges */
++static inline f32 blep(f32 t, f32 dt)
++{
++    if (t < dt) {
++        t /= dt;
++        return t + t - t * t - 1.0f;
++    }
++    if (t > 1.0f - dt) {
++        t = (t - 1.0f) / dt;
++        return t * t + t + t + 1.0f;
++    }
++    return 0.0f;
++}
++static inline f32 saw_bl(f32 ph, f32 dt) { return 2.0f * ph - 1.0f - blep(ph, dt); }
++static inline f32 pulse_bl(f32 ph, f32 dt, f32 duty)
++{
++    f32 p2 = ph + 1.0f - duty;
++    if (p2 >= 1.0f) p2 -= 1.0f;
++    return (ph < duty ? 1.0f : -1.0f) + blep(ph, dt) - blep(p2, dt) - (2.0f * duty - 1.0f);
++}
++
++/* a state-variable filter (trapezoidal): stable at any cutoff, clean under modulation */
++typedef struct Svf { f32 g, k, a1, a2, a3; } Svf;
++static inline void svf_set(Svf *f, f32 fc, f32 q, f32 isr)
++{
++    f32 x = fc * isr;
++    if (x > 0.42f) x = 0.42f;
++    if (x < 0.0002f) x = 0.0002f;
++    f->g = tanfx(H1_PI * x);
++    f->k = 1.0f / q;
++    f->a1 = 1.0f / (1.0f + f->g * (f->g + f->k));
++    f->a2 = f->g * f->a1;
++    f->a3 = f->g * f->a2;
++}
++/* one sample; s = two state floats. lp is returned, *bp and *hp optional by the macro below */
++#define SVF_TICK(f, s, x, lp, bp) do { \
++        f32 v3_ = (x) - (s)[1]; \
++        f32 v1_ = (f).a1 * (s)[0] + (f).a2 * v3_; \
++        f32 v2_ = (s)[1] + (f).a2 * (s)[0] + (f).a3 * v3_; \
++        (s)[0] = 2.0f * v1_ - (s)[0]; \
++        (s)[1] = 2.0f * v2_ - (s)[1]; \
++        (lp) = v2_; (bp) = v1_; \
++    } while (0)
++
++/* white noise from a 32-bit state */
++static inline f32 noise_s(uint32_t *s) { return (f32)(int32_t)rng_next(s) * (1.0f / 2147483648.0f); }
++
++/* a one-pole coefficient for a time constant in seconds, used once per control block */
++static inline f32 onepole_k(f32 seconds, f32 rate)
++{
++    if (seconds <= 0.0f) return 1.0f;
++    return 1.0f - exp2fx(-1.442695f / (seconds * rate));
++}
+diff --git a/vendor/h1/inst_koi.h b/vendor/h1/inst_koi.h
+new file mode 100644
+index 0000000..43b9197
+--- /dev/null
++++ b/vendor/h1/inst_koi.h
+@@ -0,0 +1,150 @@
++/* h1 - KOI: struck metal and wood over still water. A handpan, a tongue drum, a kalimba, a marimba,
++ * drops, a gamelan bar, a singing bowl, rain. Every one is a handful of partials that ring and die.
++ * The picture is a pond from above: stones, lily pads, a lotus, and koi under them. Every note you
++ * strike lands in the water at its own place, and the fish come to it as if it were food.
++ *
++ *   K1 MALLET  soft felt to hard wood                    the lotus opens, the splash throws more drops
++ *   K2 RIPPLE  two bars a hair apart: beating            the water moves, rings spread from every pad
++ *   K3 LINGER  how long it rings                         the rings last, the fish trail a longer wake
++ *   K4 SINK    lowered into the water: it bends, dulls   the fish go deep, bubbles come up
++ */
++
++/* ---- sound ------------------------------------------------------------------------------ */
++typedef struct KAlgo {
++    f32 r[4];                    /* where the partials sit */
++    f32 a[4];                    /* how loud */
++    f32 d[4];                    /* seconds each takes to die, at middle C with LINGER half way */
++    f32 strike;                  /* the knock of the mallet itself */
++    f32 beat;                    /* Hz of beating it has even with RIPPLE at nothing */
++} KAlgo;
++static const KAlgo KA[NALGO] = {
++    /* PAN     */ {{1.0f, 2.0f, 3.0f, 5.04f}, {1.0f, 0.5f, 0.32f, 0.07f}, {1.5f, 1.0f, 0.7f, 0.12f}, 0.5f, 0.0f},
++    /* TONGUE  */ {{1.0f, 2.0f, 3.01f, 6.3f}, {1.0f, 0.22f, 0.1f, 0.05f}, {3.2f, 1.8f, 0.9f, 0.25f}, 0.25f, 0.4f},
++    /* KALIMBA */ {{1.0f, 2.0f, 5.8f, 12.3f}, {1.0f, 0.12f, 0.3f, 0.1f}, {1.1f, 0.5f, 0.09f, 0.03f}, 0.6f, 0.0f},
++    /* MARIMBA */ {{1.0f, 3.98f, 9.9f, 2.0f}, {1.0f, 0.32f, 0.1f, 0.04f}, {0.55f, 0.13f, 0.045f, 0.3f}, 0.7f, 0.0f},
++    /* DROPS   */ {{1.0f, 2.0f, 3.2f, 4.7f}, {1.0f, 0.15f, 0.06f, 0.0f}, {0.3f, 0.12f, 0.06f, 0.05f}, 0.08f, 0.0f},
++    /* GAMELAN */ {{1.0f, 2.76f, 5.4f, 8.93f}, {1.0f, 0.5f, 0.28f, 0.14f}, {2.4f, 1.5f, 0.7f, 0.3f}, 0.6f, 2.2f},
++    /* BOWL    */ {{1.0f, 2.71f, 5.15f, 8.4f}, {1.0f, 0.55f, 0.26f, 0.1f}, {7.0f, 5.0f, 2.6f, 1.2f}, 0.15f, 0.7f},
++    /* RAIN    */ {{1.0f, 3.0f, 6.2f, 10.1f}, {1.0f, 0.3f, 0.14f, 0.05f}, {0.35f, 0.16f, 0.07f, 0.03f}, 0.4f, 0.0f},
++};
++
++static struct {
++    int algo;
++    f32 mallet, ripple, linger, sink, lmul;
++} K;
++static f32 sink_l[2], sink_r[2];
++
++static void koi_block(const Blk *b)
++{
++    K.algo = b->algo;
++    K.mallet = b->k[0];
++    K.ripple = b->k[1];
++    K.linger = b->k[2];
++    K.sink = b->k[3];
++    K.lmul = exp2fx((K.linger - 0.5f) * 4.0f);
++}
++
++static void koi_note(Voice *v, const Blk *b)
++{
++    int i;
++    (void)b;
++    if (!v->u[0]) v->u[0] = 0x0C01F157u + v->idx * 7919u;
++    if (v->env < 0.001f)
++        for (i = 0; i < 6; i++)
++            v->ph[i] = 0.0f;
++    for (i = 0; i < 4; i++)
++        v->s[i] = 1.0f;                          /* every partial struck at once */
++    v->s[4] = 1.0f;                              /* the knock */
++    v->s[5] = 1.0f;                              /* DROPS: how far below the note it still is */
++    v->s[6] = 0.1f + 0.3f * rng_f(&v->u[0]);     /* RAIN: until the next drop */
++    v->s[7] = 0.0f;
++    v->s[8] = 1.0f;
++    v->s[9] = 0.0f;                              /* the soft mallet's way in */
++}
++
++static void koi_render(Voice *v, const Blk *b, f32 *out, int n)
++{
++    const KAlgo *a = &KA[K.algo];
++    f32 dt = (f32)n * b->isr, pitch = v->pitch + b->bend, m = K.mallet, ks, f, d0, d[4], g[4], d4, rd, inv, hit, hk, nlp = v->s[10], nk, att = v->s[9], da, atk, amp;
++    f32 p0 = v->ph[0], p1 = v->ph[1], p2 = v->ph[2], p3 = v->ph[3], p4 = v->ph[4], strike;
++    int algo = K.algo, i, k;
++    f32 trim = algo == 4 ? 0.8f : (algo == 7 || algo == 3 ? 0.68f : 0.55f);
++
++    if (algo == 7) {                             /* RAIN: while you hold it, it keeps landing, here and octaves up */
++        if (v->gate) {
++            v->s[6] -= dt;
++            if (v->s[6] <= 0.0f) {
++                static const f32 UP[6] = {0.0f, 12.0f, 12.0f, 24.0f, 19.0f, 0.0f};
++                v->s[7] = UP[(rng_next(&v->u[0]) >> 8) % 6u];
++                v->s[8] = 0.3f + 0.7f * rng_f(&v->u[0]);
++                for (k = 0; k < 4; k++) v->s[k] = 1.0f;
++                v->s[4] = 1.0f;
++                v->s[6] = 0.05f + rng_f(&v->u[0]) * (0.55f - 0.42f * K.ripple);
++            }
++        }
++    } else {
++        v->s[7] = 0.0f;
++        v->s[8] = 1.0f;
++    }
++    amp = v->s[8];
++    hit = v->s[4];
++    pitch += v->s[7];
++    pitch -= K.sink * K.sink * 5.0f * (1.0f - exp2fx(-v->age * 4.0f));          /* SINK: the note bends as it goes under */
++    if (algo == 4) {                             /* DROPS: it comes up to the note from below, fast */
++        pitch -= 15.0f * v->s[5];
++        v->s[5] *= exp2fx(-dt * 1.4427f / 0.028f);
++    }
++    ks = clampf(exp2fx((60.0f - pitch) * (1.0f / 30.0f)), 0.35f, 2.2f);       /* low bars ring longer */
++    f = mtof(pitch);
++    d0 = minf(f * b->isr, 0.45f);
++    g[0] = a->a[0];
++    g[1] = a->a[1] * (0.35f + 1.3f * m);
++    g[2] = a->a[2] * (0.12f + 1.8f * m);
++    g[3] = a->a[3] * (0.05f + 2.2f * m);
++    for (k = 0; k < 4; k++) {
++        d[k] = d0 * a->r[k];
++        if (d[k] > 0.42f) { d[k] = 0.0f; g[k] = 0.0f; }                          /* too high to be a pitch any more */
++        g[k] *= v->s[k];
++    }
++    /* RIPPLE: a second bar a few cycles a second away from the first */
++    d4 = d0 + (a->beat + K.ripple * (0.5f + 6.0f * K.ripple)) * b->isr;
++    rd = minf(0.85f, a->beat > 0.0f ? 0.3f + K.ripple : K.ripple * 1.5f);
++    inv = 1.0f / (1.0f + rd * 0.6f);
++    strike = a->strike * (0.12f + 1.5f * m * m);
++    nk = 0.06f + 0.7f * m;
++    hk = 1.0f - b->isr / (0.003f + 0.012f * (1.0f - m));
++    atk = 0.007f * (1.0f - m) * (1.0f - m) + (algo == 4 ? 0.004f : 0.0f) + (algo == 6 ? 0.012f : 0.0f);
++    da = atk > 0.0f ? b->isr / atk : 1.0f;
++
++    for (i = 0; i < n; i++) {
++        f32 x;
++        nlp += (noise_s(&v->u[0]) - nlp) * nk;
++        x = g[0] * (tsin(p0) + rd * tsin(p4)) * inv + g[1] * tsin(p1) + g[2] * tsin(p2) + g[3] * tsin(p3) + nlp * hit * strike;
++        out[i] = x * trim * att * amp;
++        p0 += d0; if (p0 >= 1.0f) p0 -= 1.0f;
++        p1 += d[1]; if (p1 >= 1.0f) p1 -= 1.0f;
++        p2 += d[2]; if (p2 >= 1.0f) p2 -= 1.0f;
++        p3 += d[3]; if (p3 >= 1.0f) p3 -= 1.0f;
++        p4 += d4; if (p4 >= 1.0f) p4 -= 1.0f;
++        hit *= hk;
++        att += da; if (att > 1.0f) att = 1.0f;
++    }
++    v->ph[0] = p0; v->ph[1] = p1; v->ph[2] = p2; v->ph[3] = p3; v->ph[4] = p4;
++    for (k = 0; k < 4; k++)
++        v->s[k] *= exp2fx(-dt * 1.4427f / (a->d[k] * K.lmul * ks));
++    v->s[4] = hit;
++    v->s[9] = att;
++    v->s[10] = nlp;
++}
++
++static void koi_post(const Blk *b, f32 *l, f32 *r, int n)
++{
++    f32 cut = 16000.0f * exp2fx(-K.sink * 4.6f), k = onepole_k(1.0f / (H1_TAU * cut), b->sr);
++    int i;
++    for (i = 0; i < n; i++) {                    /* SINK: heard through the water */
++        sink_l[0] += (l[i] - sink_l[0]) * k; sink_l[1] += (sink_l[0] - sink_l[1]) * k;
++        sink_r[0] += (r[i] - sink_r[0]) * k; sink_r[1] += (sink_r[0] - sink_r[1]) * k;
++        l[i] = sink_l[1];
++        r[i] = sink_r[1];
++    }
++}
+diff --git a/vendor/h1/inst_tide.h b/vendor/h1/inst_tide.h
+new file mode 100644
+index 0000000..25bd171
+--- /dev/null
++++ b/vendor/h1/inst_tide.h
+@@ -0,0 +1,96 @@
++/* h1 - TIDE: the pad. Detuned saws through a slow filter, and a night sea under whatever the
++ * algorithm hangs in the sky. The keyboard lies across the water: every note lifts a swell at its
++ * own place and lights a star above it.
++ *
++ *   K1 GLOW    filter cutoff                           the moon climbs and fills
++ *   K2 HALO    resonance                               rings around it
++ *   K3 DRIFT   detune and wander                       the sea gets choppy
++ *   K4 SURGE   slow swells of filter and level         the whole sea heaves
++ */
++
++/* ---- sound ------------------------------------------------------------------------------ */
++static struct {
++    int algo;
++    f32 cut, q, det, drift, surge;
++} D;
++
++static void tide_block(const Blk *b)
++{
++    D.algo = b->algo;
++    D.cut = 70.0f * exp2fx(b->k[0] * 7.3f);
++    D.q = 0.65f + b->k[1] * b->k[1] * 9.0f;
++    D.det = 0.03f + 0.42f * b->k[2] * b->k[2];           /* semitones */
++    D.drift = b->k[2];
++    D.surge = b->k[3];
++}
++
++static void tide_note(Voice *v, const Blk *b)
++{
++    (void)b;
++    if (!v->u[0]) v->u[0] = 0x51ED270Bu + v->idx * 3571u;
++    if (v->env < 0.001f) {
++        v->s[0] = v->s[1] = 0.0f;
++        v->ph[4] = v->r1;
++        v->ph[5] = v->r2;
++    }
++}
++
++static void tide_render(Voice *v, const Blk *b, f32 *out, int n)
++{
++    Svf f;
++    f32 pitch = v->pitch + b->bend, det = D.det, cut, oct = 0.0f, l1, l2, amp, bpmix = 0.0f, nz = 0.0f, sub = 0.0f, hi = 0.0f, duty = 0.5f;
++    f32 da, db, dc, dd, pa = v->ph[0], pb = v->ph[1], pc = v->ph[2], pd = v->ph[3], q = D.q, shim = 0.0f;
++    int i, algo = D.algo;
++
++    /* each voice wanders a little by itself, and breathes on its own slow clock */
++    v->s[3] += (rng_s(&v->u[0]) - v->s[3]) * 0.004f;
++    v->s[2] += (v->s[3] - v->s[2]) * 0.01f;
++    pitch += v->s[2] * D.drift * 2.2f;
++    v->ph[4] = fractf(v->ph[4] + (0.07f + 0.5f * D.surge * D.surge) * (0.8f + 0.4f * v->r2) * (f32)n * b->isr);
++    v->ph[5] = fractf(v->ph[5] + 0.31f * (f32)n * b->isr);
++    l1 = tsin(v->ph[4]);
++    l2 = tsin(v->ph[5]);
++    oct = D.surge * 1.8f * l1 - 1.3f * exp2fx(-v->age * 1.6f);       /* the filter blooms open after the note starts */
++    amp = 1.0f - 0.4f * D.surge * (0.5f - 0.5f * tsin(v->ph[4] + 0.2f));
++
++    switch (algo) {
++    default: sub = 0.5f; break;                                       /* MOON */
++    case 1: hi = 0.3f; oct += 1.0f; break;                            /* SUN */
++    case 2: bpmix = 0.6f; duty = 0.5f + 0.38f * l2; break;            /* ECLIPSE */
++    case 3: shim = sat(v->age * 0.6f) * (0.5f + 0.5f * l2); oct += 0.5f * l2; break;   /* AURORA */
++    case 4: nz = 0.3f; det *= 2.5f; q += 1.5f; v->s[5] += (rng_s(&v->u[0]) - v->s[5]) * 0.02f; oct += v->s[5] * 2.0f; break;   /* STORM */
++    case 5: nz = 0.9f; bpmix = 0.7f; sub = 0.45f; oct += (pitch - 60.0f) * (1.0f / 14.0f); break;   /* FOG */
++    case 6: pitch += 12.0f * exp2fx(-v->age * 8.0f); oct += 1.3f * exp2fx(-v->age * 1.6f) + 3.2f * exp2fx(-v->age * 2.6f); break;   /* COMET */
++    case 7: pitch -= 12.0f; sub = 0.9f; oct -= 0.8f; break;           /* ABYSS */
++    }
++    if (algo == 5) amp *= 2.2f;
++    cut = D.cut * exp2fx(oct + (pitch - 60.0f) * (1.0f / 30.0f));
++    v->s[4] += (cut - v->s[4]) * 0.25f;
++    svf_set(&f, v->s[4], q, b->isr);
++
++    da = minf(mtof(pitch) * b->isr, 0.45f);
++    db = minf(da * exp2fx(det * (1.0f / 12.0f)), 0.45f);
++    dc = da * exp2fx(-det * 0.8f * (1.0f / 12.0f));
++    dd = sub > 0.0f ? da * 0.5f : (shim > 0.0f ? minf(da * 3.0f, 0.45f) : minf(da * 2.0f, 0.45f));
++
++    for (i = 0; i < n; i++) {
++        f32 x, lo, bp;
++        switch (algo) {
++        case 2: x = 0.5f * (pulse_bl(pa, da, duty) + pulse_bl(pb, db, 1.0f - duty * 0.9f)); break;
++        case 5: x = 0.12f * saw_bl(pa, da); break;
++        default: x = 0.36f * (saw_bl(pa, da) + saw_bl(pb, db) + saw_bl(pc, dc)); break;
++        }
++        if (sub > 0.0f) x += sub * tsin(pd);
++        else if (hi > 0.0f) x += hi * saw_bl(pd, dd);
++        if (nz > 0.0f) x += nz * noise_s(&v->u[0]);
++        SVF_TICK(f, &v->s[0], x, lo, bp);
++        x = lo + (bp - lo) * bpmix;
++        if (shim > 0.0f) x += 0.16f * shim * (tsin(pd) + 0.6f * tsin(pd * 2.0f));
++        out[i] = x * amp;
++        pa += da; if (pa >= 1.0f) pa -= 1.0f;
++        pb += db; if (pb >= 1.0f) pb -= 1.0f;
++        pc += dc; if (pc >= 1.0f) pc -= 1.0f;
++        pd += dd; if (pd >= 1.0f) pd -= 1.0f;
++    }
++    v->ph[0] = pa; v->ph[1] = pb; v->ph[2] = pc; v->ph[3] = pd;
++}
+diff --git a/vendor/h1/mathx.h b/vendor/h1/mathx.h
+new file mode 100644
+index 0000000..a63b3ca
+--- /dev/null
++++ b/vendor/h1/mathx.h
+@@ -0,0 +1,138 @@
++/* h1 - small math kit. Single precision only: the FM-1's FPU has no doubles and
++ * the firmware links no libm, so everything the core needs lives here. */
++#pragma once
++#include <stdint.h>
++
++typedef float f32;
++
++#define H1_PI 3.14159265f
++#define H1_TAU 6.28318531f
++
++static inline f32 clampf(f32 x, f32 lo, f32 hi) { return x < lo ? lo : (x > hi ? hi : x); }
++static inline f32 sat(f32 x) { return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x); }
++static inline f32 lerpf(f32 a, f32 b, f32 t) { return a + (b - a) * t; }
++static inline f32 absf(f32 x) { return x < 0.0f ? -x : x; }
++static inline f32 minf(f32 a, f32 b) { return a < b ? a : b; }
++static inline f32 maxf(f32 a, f32 b) { return a > b ? a : b; }
++static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
++static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
++static inline int32_t iclamp(int32_t x, int32_t lo, int32_t hi) { return x < lo ? lo : (x > hi ? hi : x); }
++
++static inline int32_t ifloor(f32 x)
++{
++    int32_t i = (int32_t)x;
++    return (f32)i > x ? i - 1 : i;
++}
++static inline f32 fractf(f32 x) { return x - (f32)ifloor(x); }
++
++/* 1/sqrt(x), x > 0: the bit trick and two Newton steps (rel. error ~5e-6) */
++static inline f32 rsqrtf(f32 x)
++{
++    union { f32 f; uint32_t u; } v;
++    f32 y;
++    v.f = x;
++    v.u = 0x5f3759dfu - (v.u >> 1);
++    y = v.f;
++    y = y * (1.5f - 0.5f * x * y * y);
++    y = y * (1.5f - 0.5f * x * y * y);
++    return y;
++}
++static inline f32 sqrtfx(f32 x) { return x <= 1e-12f ? 0.0f : x * rsqrtf(x); }
++
++/* smooth curves */
++static inline f32 smooth01(f32 t) { t = sat(t); return t * t * (3.0f - 2.0f * t); }
++static inline f32 ease_out(f32 t) { t = 1.0f - sat(t); return 1.0f - t * t * t; }
++
++/* sin(2*pi*t), t in turns, any value. A degree-9 odd polynomial on a quarter
++ * turn: |error| < 4e-6. Used to build the lookup table and by the graphics. */
++static inline f32 sin_turns(f32 t)
++{
++    f32 x, x2;
++    t -= (f32)ifloor(t);                       /* 0..1 */
++    if (t > 0.5f) t -= 1.0f;                   /* -0.5..0.5 */
++    if (t > 0.25f) t = 0.5f - t;               /* fold to -0.25..0.25 */
++    else if (t < -0.25f) t = -0.5f - t;
++    x = t * H1_TAU;
++    x2 = x * x;
++    return x * (1.0f + x2 * (-0.16666667f + x2 * (0.0083333310f + x2 * (-0.00019840874f + x2 * 2.7525562e-06f))));
++}
++static inline f32 cos_turns(f32 t) { return sin_turns(t + 0.25f); }
++
++/* 2^x: integer part by exponent bits, fraction by a degree-5 polynomial (rel. error < 2e-6).
++ * Any x: below 2^-126 it is 0, above 2^126 it stays there, and not-a-number is 0. (It used to
++ * trust x to be small: a decay written as exp2fx(-age * 30) wrapped the exponent bits four
++ * seconds into a held note and came back as an enormous number.) */
++static inline f32 exp2fx(f32 x)
++{
++    union { f32 f; int32_t i; } v;
++    int32_t n;
++    f32 f, p;
++    if (!(x > -126.0f)) return 0.0f;
++    if (x > 126.0f) x = 126.0f;
++    n = ifloor(x + 0.5f);
++    f = x - (f32)n;
++    p = 1.3333558e-3f;
++    p = p * f + 9.6181291e-3f;
++    p = p * f + 5.5504109e-2f;
++    p = p * f + 2.4022651e-1f;
++    p = p * f + 6.9314718e-1f;
++    p = p * f + 1.0f;
++    v.f = p;
++    v.i += n * 8388608;                          /* (n << 23, for a negative n too) */
++    return v.f;
++}
++
++/* tan(x) for 0 <= x < ~1.3 (filter prewarp): Pade [3/2] */
++static inline f32 tanfx(f32 x)
++{
++    f32 x2 = x * x;
++    return x * (15.0f - x2) / (15.0f - 6.0f * x2);
++}
++
++/* soft clip, monotone, |y| < 1 */
++static inline f32 softclip(f32 x)
++{
++    if (x > 3.0f) return 1.0f;
++    if (x < -3.0f) return -1.0f;
++    if (x != x) return 0.0f;                     /* not a number: silence, not whatever the cast makes of it */
++    return x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
++}
++
++/* xorshift32 */
++static inline uint32_t rng_next(uint32_t *s)
++{
++    uint32_t x = *s;
++    x ^= x << 13;
++    x ^= x >> 17;
++    x ^= x << 5;
++    return *s = x;
++}
++static inline f32 rng_f(uint32_t *s) { return (f32)(rng_next(s) >> 8) * (1.0f / 16777216.0f); }   /* 0..1 */
++static inline f32 rng_s(uint32_t *s) { return rng_f(s) * 2.0f - 1.0f; }                            /* -1..1 */
++
++/* a critically damped spring: x chases target, v is its velocity */
++static inline void spring(f32 *x, f32 *v, f32 target, f32 omega, f32 dt)
++{
++    f32 f = 1.0f + 2.0f * dt * omega;
++    f32 oo = omega * omega;
++    f32 hoo = dt * oo;
++    f32 hhoo = dt * hoo;
++    f32 detInv = 1.0f / (f + hhoo);
++    f32 detX = f * *x + dt * *v + hhoo * target;
++    f32 detV = *v + hoo * (target - *x);
++    *x = detX * detInv;
++    *v = detV * detInv;
++}
++/* an underdamped one, for a bit of bounce: zeta < 1 */
++static inline void spring_z(f32 *x, f32 *v, f32 target, f32 omega, f32 zeta, f32 dt)
++{
++    f32 f = 1.0f + 2.0f * dt * zeta * omega;
++    f32 oo = omega * omega;
++    f32 hoo = dt * oo;
++    f32 hhoo = dt * hoo;
++    f32 detInv = 1.0f / (f + hhoo);
++    f32 detX = f * *x + dt * *v + hhoo * target;
++    f32 detV = *v + hoo * (target - *x);
++    *x = detX * detInv;
++    *v = detV * detInv;
++}
+diff --git a/vendor/h1/voice.c b/vendor/h1/voice.c
+new file mode 100644
+index 0000000..c2fc9c9
+--- /dev/null
++++ b/vendor/h1/voice.c
+@@ -0,0 +1,121 @@
++/*
++ * Clarity's single-note host for Jake Handy's h1 (MIT, see ../../public/h1-LICENSE.txt).
++ * The two instrument renderers are excerpts of h1. This adapts synth.c's
++ * control blocks and dry mix. Every note owns a fresh, fixed-size WASM
++ * memory, including its own oscillators, filters and release.
++ */
++#include "dsp.h"
++
++#define NALGO 9
++#define CTRL 32
++#define CAPACITY 512
++
++typedef struct Voice {
++    int gate, idx;
++    f32 pitch, env, age, r1, r2, ph[6], s[14];
++    uint32_t u[3];
++} Voice;
++
++typedef struct Blk {
++    f32 k[4], sr, isr, bend;
++    int algo;
++} Blk;
++
++#include "inst_koi.h"
++#include "inst_tide.h"
++
++f32 sin_tab[SIN_N + 1];
++static Voice voice;
++static Blk block;
++static f32 stereo[2][CAPACITY];
++static f32 left, right, vk, lp, lp2;
++static f32 attack, decay, sustain, release;
++static int attacking;
++
++/* The instrument defaults from inst_koi and inst_tide. The knobs themselves
++ * come from Clarity. Boot is called exactly once on a new instance. */
++uintptr_t boot(f32 rate, int aurora, f32 midi, f32 velocity, uint32_t seed)
++{
++    for (int i = 0; i <= SIN_N; i++)
++        sin_tab[i] = sin_turns((f32)i / (f32)SIN_N);
++    block.sr = rate;
++    block.isr = 1.0f / rate;
++    block.algo = aurora ? 3 : 2;
++    voice.pitch = midi;
++    voice.gate = 1;
++    voice.idx = seed & 7;
++    seed = 0x02f6e2b1u + seed * 0x9e3779b9u;
++    voice.r1 = rng_f(&seed);
++    voice.r2 = rng_f(&seed);
++    if (aurora) tide_note(&voice, &block);
++    else koi_note(&voice, &block);
++
++    attacking = 1;
++    attack = 0.0015f * exp2fx((aurora ? 55 : 0) * 0.114f);
++    decay = 0.02f * exp2fx(60 * 0.08f);
++    sustain = aurora ? 0.8f : 1.0f;
++    release = 0.015f * exp2fx((aurora ? 62 : 78) * 0.084f);
++
++    /* h1 velocity gain and two-pole brightness, algo_gain and keyboard pan. */
++    f32 x = sat(velocity);
++    f32 fc = 12000.0f * exp2fx((x - 1.0f) * 5.0f);
++    vk = x == 1.0f ? 1.0f : 1.0f - exp2fx(-H1_TAU * fc * block.isr * 1.442695f);
++    f32 gain = 0.3f * (aurora ? 1.259f : 1.189f) * (x > 0 ? 0.1f + 0.9f * x * x : 0);
++    f32 pan = clampf((midi - 64.0f) / 40.0f, -0.45f, 0.45f);
++    left = gain * (1.0f - maxf(0, pan) * 0.8f);
++    right = gain * (1.0f + minf(0, pan) * 0.8f);
++    return (uintptr_t)stereo;
++}
++
++static void step(int n, const f32 *knobs, f32 *l, f32 *r)
++{
++    const f32 dt = (f32)n * block.isr;
++    const f32 smooth = voice.age ? 0.06f : 1.0f;
++    for (int i = 0; i < 4; i++)
++        block.k[i] += (sat(knobs[i] * 0.01f) - block.k[i]) * smooth;
++
++    f32 sample[CTRL];
++    if (block.algo == 3) {
++        tide_block(&block);
++        tide_render(&voice, &block, sample, n);
++    } else {
++        koi_block(&block);
++        koi_render(&voice, &block, sample, n);
++    }
++    voice.age += dt;
++
++    f32 env = voice.env;
++    if (!voice.gate) {
++        voice.env -= env * onepole_k(release, block.sr / n) + 0.00002f;
++        if (voice.env <= 0.0003f) voice.env = 0;
++    } else if (attacking) {
++        voice.env = minf(1, env + dt / attack);
++        attacking = voice.env < 1;
++    } else {
++        voice.env += (sustain - env) * onepole_k(decay, block.sr / n);
++    }
++
++    const f32 delta = (voice.env - env) / n;
++    for (int i = 0; i < n; i++, env += delta) {
++        f32 value = sample[i] * env;
++        if (vk < 1) {
++            lp += (value - lp) * vk;
++            lp2 += (lp - lp2) * vk;
++            value = lp2;
++        }
++        l[i] = value * left;
++        r[i] = value * right;
++    }
++    if (block.algo == 2) koi_post(&block, l, r, n);
++}
++
++int render(unsigned frames, int held, f32 cents, f32 a, f32 b, f32 c, f32 d)
++{
++    if (frames > CAPACITY) return 0;
++    const f32 knobs[] = {a, b, c, d};
++    voice.gate = held;
++    block.bend = cents * 0.01f;
++    for (unsigned i = 0; i < frames; i += CTRL)
++        step(imin(CTRL, frames - i), knobs, stereo[0] + i, stereo[1] + i);
++    return 1;
++}
