@@ -1151,6 +1151,13 @@ function wireEngineSwitch() {
     button.textContent = isNew ? 'new engine' : 'classic engine';
     button.setAttribute('aria-pressed', String(isNew));
   };
+  // A pointer comparison must not blur the keyboard and release held notes.
+  // Keep ordinary Tab focus and keyboard activation on the button.
+  button.addEventListener('pointerdown', event => {
+    if (event.button === 0 && document.activeElement?.matches('#virtual-keyboard, input[type=range]')) {
+      event.preventDefault();
+    }
+  });
   button.addEventListener('click', () => {
     chooseEngine(chosenEngine() === 'new' ? 'classic' : 'new');
   });
