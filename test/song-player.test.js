@@ -240,20 +240,22 @@ song
     expect(voices().filter(v => v.noteName === 'f3')).toEqual([pad]);
   });
 
-  it('skips a missed long gate when an exit leaves less than one beat to play', () => {
+  it('skips a missed long gate when a repeat leaves less than one beat to play', () => {
     const { player, parse, tick, voices } = setup();
     player.start(parse(`loop dawn
   track sky
     note g4 for 2
     note e4 for 8
 song
-  2 beats sky`), 120);
+  2 beats intro: sky
+  4 beats verse: sky`), 120);
     tick(0.1);
+    player.toggleSectionHold();
     tick(0.375);
     tick(0.525);
     expect(voices().some(v => v.noteName === 'e4')).toBe(false);
-    tick(1);
-    expect(player.running).toBe(false);
+    tick(0.925);
+    expect(voices().filter(v => v.startTime === 1).map(v => v.noteName)).toEqual(['g4']);
   });
 
   it('does not expand long songs or run past the end after a stalled tab', () => {

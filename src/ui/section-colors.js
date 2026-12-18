@@ -45,7 +45,7 @@ function explicitColor(store, node) {
  * Colour of every section in the document, in document order.
  * Returns Map(sectionKey -> { name, css, explicit }).
  */
-export function sectionColors(store, sourceMap) {
+export function sectionColors(store, sourceMap, tracks = []) {
   const sections = [];
   const seen = new Set();
   const lines = sourceMap && sourceMap.lines ? [...sourceMap.lines.entries()] : [];
@@ -65,6 +65,17 @@ export function sectionColors(store, sourceMap) {
       result.set(key, { name, css: colorValue(name), explicit: true });
       if (uses.has(name)) uses.set(name, uses.get(name) + 1);
     }
+  }
+  // Reserve the part's ink before assigning unused sections. Several
+  // tracks may share one instrument. Its first assignment wins unless
+  // the document supplies a colour of its own.
+  for (const [index, track] of tracks.entries()) {
+    if (!track.instrument) continue;
+    const key = 'trigger:instrument_' + track.instrument;
+    if (!seen.has(key) || result.has(key)) continue;
+    const name = PALETTE[index % PALETTE.length];
+    result.set(key, { name, css: sectionInk(index), explicit: false });
+    uses.set(name, uses.get(name) + 1);
   }
   for (const { key } of sections) {
     if (result.has(key)) continue;
@@ -88,4 +99,11 @@ export function nextColor(colors) {
     if (uses.has(name)) uses.set(name, uses.get(name) + 1);
   }
   return leastUsed(uses);
+}
+
+/** Follow the actual assignment, even after swapping a sound during play. */
+export function trackInk(track, index, colors) {
+  const instrument = track?.instrument;
+  const ink = instrument && colors?.get('trigger:instrument_' + instrument)?.css;
+  return ink || sectionInk(index);
 }

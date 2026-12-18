@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Run at /test/playback.html on the Vite server. No speaker output. -->
+<!-- Run /test/playback.html?engine=new or ?engine=classic on Vite. No speaker output. -->
 <meta charset="utf-8">
 <title>Clarity playback checks</title>
 <pre></pre>
@@ -7,12 +7,51 @@
 import { initializeChordValues } from '../src/dsl/schemas.js';
 import { initializeParser, parser } from '../src/dsl/parser.js';
 import { instanceStore } from '../src/dsl/instance-store.js';
+import { PRESETS } from '../src/presets.js';
 import { AudioEngine } from '../src/engine/engine.js';
+import { ENGINES, engineProblem, loadNewEngine, usesNewEngine } from '../src/engine/dsp/next.js';
+import workletUrl from '../src/engine/dsp/worklet.js?url';
 import { Transport } from '../src/engine/transport.js';
 import { TrackPlayer } from '../src/engine/track-player.js';
 
 const log = line => document.querySelector('pre').textContent += line + '\n';
 const sampleRate = 48000;
+const query = new URLSearchParams(location.search);
+const engineName = query.get('engine') ?? 'classic';
+
+// Each offline context needs its own registration before building the graph.
+// Never let a request for the new engine pass on the classic fallback.
+async function offline(seconds, rate = sampleRate) {
+  const ctx = new OfflineAudioContext(1, Math.round(seconds * rate), rate);
+  if (engineName === 'new') {
+    if (!await loadNewEngine(ctx, workletUrl) || !usesNewEngine(ctx)) {
+      throw new Error(engineProblem() || 'New engine unavailable');
+    }
+  }
+  return ctx;
+}
+
+// Only sample-for-sample comparisons need repeatable oscillator drift.
+// Scope it to each synchronous voice start, including later transport ticks.
+class ComparisonEngine extends AudioEngine {
+  voiceOn(...args) {
+    const random = Math.random;
+    try {
+      Math.random = () => .725;
+      return super.voiceOn(...args);
+    } finally {
+      Math.random = random;
+    }
+  }
+}
+
+function rmsAt(audio, start, duration) {
+  const from = Math.round(start * sampleRate);
+  const count = Math.round(duration * sampleRate);
+  let sum = 0;
+  for (let i = from; i < from + count; i++) sum += audio[i] ** 2;
+  return Math.sqrt(sum / count);
+}
 
 // Each eighth lasts 250 ms. The short release leaves a clear gap between notes.
 const patch = `master
@@ -33,7 +72,7 @@ play
   gate 50`;
 
 async function render({ end = 1, advance = false, stop = false, stall = false }) {
-  const ctx = new OfflineAudioContext(1, 1.3 * sampleRate, sampleRate);
+  const ctx = await offline(1.3);
   const engine = new AudioEngine(ctx, instanceStore);
   const transport = new Transport(ctx);
   engine.setTransport(transport);
@@ -56,14 +95,7 @@ async function render({ end = 1, advance = false, stop = false, stall = false })
   const audio = (await ctx.startRendering()).getChannelData(0);
   await Promise.all(checkpoints);
 
-  function rms(start, duration) {
-    const from = Math.round(start * sampleRate);
-    const count = Math.round(duration * sampleRate);
-    let sum = 0;
-    for (let i = from; i < from + count; i++) sum += audio[i] ** 2;
-    return Math.sqrt(sum / count);
-  }
-  return rms;
+  return (start, duration) => rmsAt(audio, start, duration);
 }
 
 // A tempo change schedules fresh attacks at the next downbeat. Cancel it
@@ -84,8 +116,8 @@ oscillator felt
   wave triangle
   volume 24`);
   if (errors.length) throw new Error(JSON.stringify(errors));
-  const ctx = new OfflineAudioContext(1, 6.7 * sampleRate, sampleRate);
-  const engine = new AudioEngine(ctx, instanceStore);
+  const ctx = await offline(6.7);
+  const engine = new ComparisonEngine(ctx, instanceStore);
   const transport = new Transport(ctx);
   engine.setTransport(transport);
   engine.applySnapshot();
@@ -105,7 +137,156 @@ oscillator felt
   return audio;
 }
 
+// Two sine waves an octave apart make both a wrong sound and a phase
+// reset measurable. Each take has one gate longer than the entire render.
+async function audition(mode) {
+  const text = `loop light
+  track sky
+    instrument low
+    note a4 for 8
+instrument low
+  oscillator body
+    wave sine
+    sustain 100
+instrument high
+  oscillator bell
+    wave sine
+    octave 1
+    sustain 100`;
+  const read = score => {
+    const { errors, loop } = parser.parse(score);
+    if (errors.length) throw new Error(JSON.stringify(errors));
+    return loop;
+  };
+  const loop = read(text);
+  const ctx = await offline(1.2);
+  const engine = new ComparisonEngine(ctx, instanceStore);
+  engine._resumeIfNeeded = () => {};
+  engine.setTransport(new Transport(ctx));
+  const player = new TrackPlayer(engine);
+  player.start(loop, 120);
+  const preview = () => player.previewInstrument('sky', engine.instrumentFor('high'));
+  const steps = [
+    [.16, preview],
+    [.32, () => player.compareInstrument(true)],
+    [.48, () => player.compareInstrument(false)],
+    [.64, () => player.cancelInstrument()],
+    [.80, preview],
+    [.96, () => {
+      if (mode !== 'keep') return;
+      player.keepInstrument();
+      player.queue(read(text.replace('    instrument low', '    instrument high')), 120);
+    }],
+  ];
+  const checkpoints = steps.map(([time, action]) => ctx.suspend(time).then(() => {
+    try { if (mode !== 'written') action(); } finally { ctx.resume(); }
+  }));
+  const audio = (await ctx.startRendering()).getChannelData(0);
+  await Promise.all(checkpoints);
+  return audio;
+}
+
+async function checkAudition() {
+  const written = await audition('written');
+  const preview = await audition('preview');
+  const kept = await audition('keep');
+  const peak = (other, start) => {
+    const from = Math.round(start * sampleRate);
+    let max = 0;
+    for (let i = from; i < from + .08 * sampleRate; i++) max = Math.max(max, Math.abs(kept[i] - other[i]));
+    return max;
+  };
+  const restored = Math.max(peak(written, .36), peak(written, .68));
+  const changed = Math.min(...[.20, .52, .84, 1].map(t => peak(written, t)));
+  const keptError = peak(preview, 1);
+  // Cover all six transitions, even though the phase checks skip the fades.
+  const size = sampleRate / 100;
+  let floor = Infinity;
+  for (let i = 10 * size; i < kept.length; i += size) {
+    const energy = kept.subarray(i, i + size).reduce((sum, v) => sum + v * v, 0);
+    floor = Math.min(floor, Math.sqrt(energy / size));
+  }
+  const pass = restored < 1e-5 && changed > .03 && keptError < 1e-5 && floor > .01;
+  log(`${pass ? 'PASS' : 'FAIL'}  Compare, cancel and keep · phase error ${restored} / ${keptError} · change ${changed.toFixed(3)} · minimum RMS ${floor.toFixed(3)}`);
+}
+
+// The second beat is muted. Only the repeat can make the third beat
+// audible, and the fourth must go quiet after the player releases it.
+async function checkSection() {
+  const { loop, errors } = parser.parse(`song
+  1 beat intro: sky
+  1 beat verse: sky
+  1 beat outro: gap
+loop signal
+  track sky
+    note a4 for 16
+  track gap
+    rest for 16
+master
+  sustain 100
+  release 10
+oscillator body
+  wave sine
+  sustain 100
+  volume 40`);
+  if (errors.length) throw new Error(JSON.stringify(errors));
+  const ctx = await offline(2);
+  const engine = new AudioEngine(ctx, instanceStore);
+  const transport = new Transport(ctx);
+  engine.setTransport(transport);
+  const player = new TrackPlayer(engine);
+  player.start(loop, 120);
+  const actions = new Map([
+    [6, () => player.toggleMuteOnBeat('sky')],
+    [27, () => player.toggleSectionHold()],
+    [30, () => player.toggleMuteOnBeat('sky')],
+    [51, () => player.toggleSectionHold()],
+  ]);
+  const steps = Array.from({ length: 79 }, (_, index) => ctx.suspend((index + 1) / 40).then(() => {
+    try {
+      transport._tick();
+      actions.get(index + 1)?.();
+    } finally { ctx.resume(); }
+  }));
+  const audio = (await ctx.startRendering()).getChannelData(0);
+  await Promise.all(steps);
+  const hits = [.25, .48, .55, .95, 1.08, 1.45, 1.6, 1.9].map(t => {
+    const start = Math.round(t * sampleRate);
+    return audio.subarray(start, start + 480).some(v => Math.abs(v) > .02) ? '1' : '0';
+  }).join('');
+  log(`${hits === '11001100' ? 'PASS' : 'FAIL'}  Beat mutes across a repeated section · hits ${hits}`);
+}
+
+// Add the second voice only after the first has been released and reaped.
+// Scheduling both up front would keep the master filter connected throughout.
+async function checkPlainLead() {
+  const { errors } = parser.parse(PRESETS.find(p => p.name === 'Plain Lead').doc);
+  if (errors.length) throw new Error(JSON.stringify(errors));
+  const ctx = await offline(2.5);
+  const engine = new AudioEngine(ctx, instanceStore);
+  engine.applySnapshot();
+  const Filter = engineName === 'new' ? AudioWorkletNode : BiquadFilterNode;
+  if (!engine.busProcessors.some(({ processor }) => processor.input instanceof Filter)) {
+    throw new Error('Plain Lead missing the ' + engineName + ' master filter');
+  }
+  engine.noteOn(60).off({ when: .25 });
+  const rest = ctx.suspend(2);
+  const rendered = ctx.startRendering();
+  await rest;
+  try {
+    engine.noteOn(60).off({ when: 2.25 });
+  } finally {
+    await ctx.resume();
+  }
+  const audio = (await rendered).getChannelData(0);
+  const [first, gap, second] = [.1, 1.5, 2.1].map(t => rmsAt(audio, t, .1));
+  const pass = first > .02 && gap < 1e-5 && second > .02;
+  log(`${pass ? 'PASS' : 'FAIL'}  Plain Lead after a rest · RMS ${first.toFixed(3)} / ${gap.toFixed(6)} / ${second.toFixed(3)}`);
+}
+
 async function run() {
+  if (!ENGINES.includes(engineName)) throw new Error('Unknown engine ' + engineName);
+  log('Testing ' + engineName + ' engine');
   initializeChordValues();
   initializeParser();
   const { errors } = parser.parse(patch);
@@ -130,6 +311,13 @@ async function run() {
   const peakError = edited.reduce((max, v, i) => Math.max(max, Math.abs(v - reference[i])), 0);
   const audible = edited.slice(5.6 * sampleRate, 5.9 * sampleRate).some(v => Math.abs(v) > .01);
   log(`${audible && peakError < 1e-5 ? 'PASS' : 'FAIL'}  Cancel tempo change during hold · peak difference ${peakError}`);
+  await checkAudition();
+  await checkSection();
+  await checkPlainLead();
+  if (query.has('rehearsal')) {
+    const { rehearse } = await import('./rehearsal.js');
+    await rehearse(log, offline);
+  }
 }
 run().catch(error => log('FAIL  ' + error));
 </script>

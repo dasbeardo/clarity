@@ -1,0 +1,55 @@
+.topbar-links #record-take {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 8px;
+  min-height: 40px;
+  min-width: 40px;
+  touch-action: manipulation;
+  font-variant-numeric: tabular-nums;
+}
+#record-take span:empty { display: none; }
+#record-take::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border: 2px solid;
+  border-radius: 50%;
+}
+#record-take[aria-pressed="true"]::before {
+  background: var(--spray-red, var(--accent-warm));
+  border-radius: 0;
+  border-color: transparent;
+}
+#recorded-take:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 14px;
+  margin: 0 12px;
+  font-size: 14px;
+  border-top: 1px solid var(--border-strong);
+}
+#recorded-take a, #recorded-take button {
+  padding: 13px 2px;
+  font: inherit;
+  color: var(--text);
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+#recorded-take a { font-weight: 700; text-decoration: underline 2px var(--spot, var(--accent)); }
+#recorded-take span { margin-right: auto; }
+@media (max-width: 430px) {
+  .topbar-links #record-take, .topbar-links #silence { min-width: 34px; padding-inline: 4px; }
+  .topbar .topbar-links #silence { width: 34px; }
+  .topbar .topbar-links [data-action] { padding-inline: 1vw; }
+  .recording .topbar-links [data-action="share"] { display: none; }
+}
+@media (max-width: 359px) {
+  .topbar:has(#record-take) { padding-inline: 6px; }
+  .topbar .topbar-links [data-action] { padding-inline: 2px; }
+  .topbar #wordmark[data-wordmark] svg { height: 26px; }
+}

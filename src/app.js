@@ -15,16 +15,24 @@ import { InstanceStore, instanceStore } from './dsl/instance-store.js';
 import { parser, initializeParser } from './dsl/parser.js';
 import { uiGenerator, initializeUIGenerator } from './ui/panel.js';
 import { initializeVisualizer } from './ui/visualizer.js';
-import { isH1Ready, prepareH1, supportsH1 } from './engine/h1/index.js';
 import { audioEngine, initializeAudioEngine } from './engine/engine.js';
 import { Transport } from './engine/transport.js';
+import { isH1Ready, prepareH1, supportsH1 } from './engine/h1/index.js';
+import { keyToNote } from './ui/key-layout.js';
+import { loopSounds } from './editor/loop-edits.js';
+import { lightNotes } from './ui/voice-panel.js';
 import { loadNewEngine, usesNewEngine, chosenEngine, chooseEngine, onEngineChange } from './engine/dsp/next.js';
 import workletUrl from './engine/dsp/worklet.js?url';
 import { PRESETS } from './presets.js';
 import { createLibrary } from './instruments.js';
-import { encodeShare, decodeShare, sharePayload } from './share.js';
+import { encodeShare, decodeShare, sharePayload, starterName } from './share.js';
 import { showNotice, hideNotice } from './ui/notice.js';
+import { createHeldKeys } from './ui/held-keys.js';
+import { bindTakeRecorder } from './ui/take-recorder.js';
+import { createPerformanceScreen } from './ui/performance-screen.js';
+import { bindAudioControls } from './ui/audio-controls.js';
 import { createMidiKeys } from './ui/midi-keys.js';
+import { createMidiControls } from './ui/midi-controls.js';
 import { writeBackQuery, writeBackLine, writeBackChange, insertionPoint, formatWriteBackValue } from './ui/write-back.js';
 import { createEditor, uiEditAnnotation, setEditorDark } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
@@ -37,21 +45,23 @@ import { toggleCheatsheet } from './ui/cheatsheet.js';
 import { toggleHelp } from './ui/help.js';
 import { initClaudePanel } from './ui/claude-panel.js';
 import { readoutHTML } from './ui/readout.js';
-import { createHeldKeys } from './ui/held-keys.js';
 import { initTheme, themeCommands, themeIsDark, currentTheme, onThemeApplied } from './ui/themes.js';
 import { mountWordmarks } from './ui/wordmark.js';
 import { sectionColors } from './ui/section-colors.js';
 import { sectionColorHighlight, refreshSectionColors } from './editor/section-colors.js';
 import { initFilter, applyFilter } from './ui/filter.js';
-import { variableLinks, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
+import { variableLinks, goToText, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
 import { createSequencer } from './ui/sequencer.js';
-import { createMidiControls } from './ui/midi-controls.js';
 
 // ============================================================================
 // BOOTSTRAP
 // ============================================================================
 
 let audioContext;
+let takes;
+const performanceScreen = createPerformanceScreen(navigator.wakeLock, warning => {
+  document.getElementById('screen-notice').hidden = !warning;
+});
 let editorView = null;
 let panelFilter = null; // the top bar's panel filter (src/ui/filter.js)
 let sequencer = null;   // the loop sequencer under the panes (src/ui/sequencer.js)
@@ -60,10 +70,20 @@ function initializeNewArchitecture() {
   initializeChordValues();
   initializeParser();
   initializeUIGenerator();
-  uiGenerator.trackSliderDrags(document.getElementById('oscillators-container'));
   // Variable names in the panel link to their definitions in the editor
-  uiGenerator.onVariableLink = (name) => editorView && goToVariable(editorView, name);
   uiGenerator.onStructureChange = updateFocusedPanel;
+  uiGenerator.onVariableLink = (name) => editorView && goToVariable(editorView, name);
+  uiGenerator.onVoiceLink = (name, attribute) => {
+    flushSync();
+    const source = getSourceMap();
+    if (!editorView || !source) return;
+    const query = writeBackQuery('voice', name, attribute, Object.keys(TRIGGER_SCHEMAS));
+    const line = writeBackLine(source.lines, query);
+    if (line == null) return;
+    const target = editorView.state.doc.line(line);
+    const from = target.from + target.text.indexOf(attribute);
+    goToText(editorView, { line, from, to: from + attribute.length });
+  };
   const filterRoot = document.querySelector('.panel-filter');
   if (filterRoot) {
     panelFilter = initFilter({
@@ -76,6 +96,8 @@ function initializeNewArchitecture() {
   // own, so a half-typed score can't change the patch a loop is playing
   const engine = initializeAudioEngine(audioContext, new InstanceStore());
   engine.onVoiceError = reportVoiceError;
+  bindAudioControls(engine, silence);
+  takes = bindTakeRecorder(engine, performanceScreen.recording);
   // Arpeggios and bass rhythms schedule through the lookahead transport
   const transport = new Transport(audioContext);
   engine.setTransport(transport);
@@ -216,7 +238,10 @@ function reportVoiceError(error) {
 function loadVoices() {
   voicesRequested = true;
   voiceErrorShown = false;
-  prepareH1(audioContext).catch(reportVoiceError);
+  return prepareH1(audioContext).then(() => true, error => {
+    reportVoiceError(error);
+    return false;
+  });
 }
 
 // Apply a parse result to the UI and audio engine
@@ -227,7 +252,7 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
   updateParseStatus(result);
 
   // Each section's colour, for the panel, the editor and the keyboard
-  currentSectionColors = sectionColors(instanceStore, result.sourceMap);
+  currentSectionColors = sectionColors(instanceStore, result.sourceMap, result.loop?.tracks ?? []);
   if (uiGenerator) uiGenerator.sectionColors = currentSectionColors;
   if (editorView) editorView.dispatch({ effects: refreshSectionColors.of(null) });
 
@@ -240,10 +265,12 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
     // InstanceStore.reset replaces the registry objects on each parse
     Object.assign(audioEngine.store, instanceStore);
     const voices = instanceStore.getTriggersByType('instrument').some(key => instanceStore.getInstrumentVoice(key));
+    document.documentElement.toggleAttribute('data-voices', voices);
     if (voices && !voicesRequested) loadVoices();
     audioEngine.applySnapshot();
   }
-  sequencer?.sync(result);
+  sequencer?.sync(result, currentSectionColors);
+  syncKeyboardTarget();
 
   if (rebuildUI) {
     updateFocusedPanel();
@@ -257,8 +284,9 @@ function syncStoreFromText() {
   const text = getDocumentText();
   autosaveDocument(text);
   applyParseResult(parser.parse(text), { rebuildUI: false });
-  // A slider can keep focus long after the pointer lifts.
-  if (uiGenerator) uiGenerator.refreshValues();
+  // Other controls follow (a CC knob, a variable shown in an expression);
+  // the one being dragged is left to the hand on it
+  if (uiGenerator) uiGenerator.refreshValues(drag?.element);
 }
 
 // Full sync: store, audio engine, and instrument panel
@@ -360,12 +388,15 @@ function updateFocusedPanel() {
   lastFocusKey = focusKey;
 }
 
+// ============================================================================
+// PANEL -> TEXT WRITE-BACK
+// ============================================================================
 // A slider drag is one edit, even if the hand pauses long enough to
 // exceed CodeMirror's usual typing delay. Two drags undo separately.
 let drag = null;
 document.addEventListener('pointerdown', event => {
   if (!event.target.closest('#oscillators-container input[type="range"]')) return;
-  drag = { id: event.pointerId, time: Date.now(), changed: false };
+  drag = { element: event.target, id: event.pointerId, time: Date.now(), changed: false };
 }, true);
 function finishDrag(event) {
   if (!drag || (event.pointerId != null && event.pointerId !== drag.id)) return;
@@ -376,24 +407,6 @@ function finishDrag(event) {
 window.addEventListener('pointerup', finishDrag);
 window.addEventListener('pointercancel', finishDrag);
 window.addEventListener('blur', finishDrag);
-
-// ============================================================================
-// PANEL -> TEXT WRITE-BACK
-// ============================================================================
-const pendingCCWrites = createMidiControls({
-  snapshot() {
-    if (!editorView || editorView.composing || document.hidden) return;
-    flushSync();
-    if (!lastParseResult?.success) return;
-    return { doc: editorView.state.doc, sourceMap: getSourceMap(), store: instanceStore };
-  },
-  apply(changes) {
-    editorView.dispatch({
-      changes,
-      annotations: [uiEditAnnotation.of(true), Transaction.addToHistory.of(false)],
-    });
-  },
-});
 
 // Bridge for the UI generator: a control change becomes a text edit at the
 // line the source map points to. The transaction is annotated so the sync
@@ -454,7 +467,7 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
 // and modifier state are snapshotted by the engine at note-on, so editing
 // the document while holding notes can't strand voices.
 
-const noteHandles = new Map(); // 'kb-z' | 'midi-port-channel-pitch' -> NoteHandle
+const noteHandles = new Map(); // inputId -> NoteHandle
 const heldNotes = new Map();   // key-down patch and velocity for revoicing
 
 // Arpeggios, bass rhythms and release tails change the sounding notes
@@ -466,14 +479,49 @@ setInterval(() => {
   noteDisplayLive = !!sounding;
 }, 120);
 
+// Without a track the player chooses the keys' sound directly. Text
+// selection is free to move while playing, even in another instrument.
+const keySound = document.getElementById('key-sound');
+function keyboardTarget() {
+  return keySound.value || undefined;
+}
+function paintKeySound() {
+  const ink = currentSectionColors.get('trigger:instrument_' + keySound.value)?.css;
+  document.getElementById('virtual-keyboard').style.setProperty('--track-ink', ink || '');
+}
+keySound.addEventListener('change', paintKeySound);
+function syncKeyboardTarget() {
+  if (!audioEngine || sequencer?.hasLoop) {
+    keySound.parentElement.hidden = true;
+    return;
+  }
+  const { names, hasGlobal } = loopSounds(audioEngine.store);
+  const choices = hasGlobal ? ['', ...names] : names;
+  if (!names.length) {
+    keySound.parentElement.hidden = true;
+    keySound.replaceChildren();
+    paintKeySound();
+    return;
+  }
+  const previous = keySound.value;
+  if (choices.length !== keySound.length || choices.some((s, i) => keySound[i].value !== s)) {
+    keySound.replaceChildren(...choices.map(name => new Option(name || 'global patch', name)));
+    if (choices.includes(previous)) keySound.value = previous;
+  }
+  keySound.disabled = choices.length === 1;
+  paintKeySound();
+  keySound.parentElement.hidden = false;
+}
+
 // The keyboard plays the selected track's instrument. A re-voiced note
 // keeps the instrument it started with, and isn't written into the score
 function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope(), revoice = false, instrument, source } = {}) {
   if (!audioEngine) return;
   if (!revoice) {
     flushSync();
-    // A pad may revoice this key after the instrument was renamed.
-    instrument = audioEngine.instrumentFor(sequencer?.instrument);
+    const target = sequencer?.hasLoop ? sequencer.keyInstrument : keyboardTarget();
+    // A later pad can revoice this key even if its instrument was renamed.
+    instrument = typeof target === 'string' ? audioEngine.instrumentFor(target) : target;
   }
   stopNote(inputId);
   heldNotes.set(inputId, { midiNote, velocity, instrument, source });
@@ -492,13 +540,20 @@ function stopNote(inputId) {
   }
 }
 
+function silence() {
+  audioEngine?.panic();
+  stopAllNotes();
+}
+
 function stopAllNotes() {
-  clearMIDIState();
+  midiControls.reset();
+  midiKeys.clear();
+  activeModifierScopes.clear();
+  heldKeys.clear();
   sequencer?.stop();
   if (audioEngine) audioEngine.allOff();
   noteHandles.clear();
   heldNotes.clear();
-  releasePlayingKeys();
   updateNoteDisplay();
 }
 
@@ -519,6 +574,7 @@ function sequencerChordLabels() {
 function updateNoteDisplay() {
   const noteDisplayText = document.getElementById('note-display-text');
   if (!noteDisplayText || !audioEngine) return;
+  lightNotes(audioEngine);
   const html = readoutHTML({
     voices: audioEngine.activeVoiceInfo(),
     labels: [...sequencerChordLabels(), ...audioEngine.heldChordLabels()],
@@ -569,15 +625,29 @@ const midiKeys = createMidiKeys({
 // mapped variable across its [min, max] range, writing back into the text
 // like any panel edit
 function handleMIDIControlChange(port, channel, ccNumber, ccValue) {
-  if (ccNumber === 64) {
-    midiKeys.sustain(port, channel, ccValue >= 64);
-  } else if (midiKeys.channelMode(port, channel, ccNumber)) {
-    pendingCCWrites.reset(port, channel);
+  if (midiKeys.channelMode(port, channel, ccNumber)) {
+    midiControls.reset(port, channel);
     return;
   }
+  if (ccNumber === 64) midiKeys.sustain(port, channel, ccValue >= 64);
 
-  if (!document.hidden) pendingCCWrites.move(ccNumber, ccValue, port, channel);
+  midiControls.move(ccNumber, ccValue, port, channel);
 }
+
+const midiControls = createMidiControls({
+  snapshot() {
+    if (!editorView || editorView.composing || document.hidden || drag) return;
+    flushSync();
+    if (!lastParseResult?.success) return;
+    return { doc: editorView.state.doc, sourceMap: getSourceMap(), store: instanceStore };
+  },
+  apply(changes) {
+    editorView.dispatch({
+      changes,
+      annotations: [uiEditAnnotation.of(true), Transaction.addToHistory.of(false)],
+    });
+  },
+});
 
 // A pad with a `pad N` section is a modifier (like a chord key); a pad
 // without one just plays its note
@@ -595,7 +665,8 @@ function isChordScope(scope) {
 }
 
 function handleMIDIMessage(port, data) {
-  // A background tab must not play new notes or write controller changes.
+  // The page releases its gates on hide. Ignore further input until the
+  // player returns, including CC writes to the background document.
   if (document.hidden) return;
   const [status, data1 = 0, data2 = 0] = data;
   const kind = status & 0xf0;
@@ -631,15 +702,6 @@ function showMIDIActivity(text) {
   renderMIDIStatus();
 }
 
-// A hidden page can miss note-offs and pedal changes. Keep this reset
-// separate from the playing keyboard and discard any queued knob writes.
-function clearMIDIState() {
-  pendingCCWrites.reset();
-  midiKeys.clear();
-}
-window.addEventListener('pagehide', clearMIDIState);
-document.addEventListener('visibilitychange', () => { if (document.hidden) clearMIDIState(); });
-
 // Bind every input, and again whenever a device is plugged in or removed
 function bindMIDIInputs(midiAccess) {
   const names = [];
@@ -662,7 +724,7 @@ if (navigator.requestMIDIAccess) {
         if (port?.type === 'input' && port.state === 'disconnected') {
           port.onmidimessage = null;
           midiKeys.disconnect(port.id);
-          pendingCCWrites.reset(port.id);
+          midiControls.reset(port.id);
         }
         bindMIDIInputs(midiAccess);
       };
@@ -702,6 +764,9 @@ function markDefinedKeys() {
     const chord = instanceStore.getTriggerAttribute(scope, 'chord');
     const mode = instanceStore.getTriggerAttribute(scope, 'mode');
     const tag = chord ? (CHORD_ABBR[chord] || chord) : (mode || '');
+    if (chord) el.dataset.harmony = chord;
+    else delete el.dataset.harmony;
+    el.toggleAttribute('data-modifier', defined && (isChordScope(scope) || instanceStore.collectActions(scope).length > 0));
     if (tag) el.dataset.chord = tag;
     else delete el.dataset.chord;
     const midi = keyToNote[el.dataset.key];
@@ -733,14 +798,6 @@ function revoiceHeldNotes() {
     startNote(inputId, midiNote, { ...options, revoice: true });
   }
 }
-
-// Keyboard to MIDI note mapping - chromatic layout starting from C3
-const keyToNote = {
-  'z': 48,  'x': 49,  'c': 50,  'v': 51,  'b': 52,  'n': 53,  'm': 54,  ',': 55,  '.': 56,  '/': 57,
-  'a': 58,  's': 59,  'd': 60,  'f': 61,  'g': 62,  'h': 63,  'j': 64,  'k': 65,  'l': 66,  ';': 67,
-  'q': 68,  'w': 69,  'e': 70,  'r': 71,  't': 72,  'y': 73,  'u': 74,  'i': 75,  'o': 76,  'p': 77,
-  '1': 78,  '2': 79,  '3': 80,  '4': 81,  '5': 82,  '6': 83,  '7': 84,  '8': 85,  '9': 86,  '0': 87
-};
 
 document.addEventListener('click', (e) => {
   if (e.target.id === 'virtual-keyboard' || e.target.closest('#virtual-keyboard')) {
@@ -860,8 +917,8 @@ document.addEventListener('blur', e => {
   releasePlayingKeys();
 }, true);
 window.addEventListener('blur', releasePlayingKeys);
-window.addEventListener('pagehide', releasePlayingKeys);
-document.addEventListener('visibilitychange', () => { if (document.hidden) releasePlayingKeys(); });
+window.addEventListener('pagehide', stopAllNotes);
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopAllNotes(); });
 
 // ============================================================================
 // EDITOR INTEGRATION
@@ -870,7 +927,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) relea
 let cursorSyncTimer = null;
 
 function onDocChanged(update) {
-  pendingCCWrites.clear();
+  midiControls.clear();
+  // Reload should restore the player's edited score, never the original preset.
+  clearStarterLink();
   sequencer?.changed();
   const fromPanel = update.transactions.some(tr => tr.annotation(uiEditAnnotation));
   if (fromPanel) {
@@ -906,42 +965,6 @@ function focusVirtualKeyboard() {
 }
 
 // ============================================================================
-// RECORDING (master output -> webm download)
-// ============================================================================
-
-let recorder = null;
-let recordedChunks = [];
-
-function startRecording() {
-  if (recorder || !audioEngine || !audioEngine.recordDestination) return;
-  recordedChunks = [];
-  recorder = new MediaRecorder(audioEngine.recordDestination.stream);
-  recorder.ondataavailable = (e) => {
-    if (e.data.size > 0) recordedChunks.push(e.data);
-  };
-  recorder.onstop = () => {
-    const blob = new Blob(recordedChunks, { type: recorder.mimeType || 'audio/webm' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `clarity-${new Date().toISOString().replace(/[:.]/g, '-')}.webm`;
-    a.click();
-    URL.revokeObjectURL(url);
-    recorder = null;
-    recordedChunks = [];
-    document.body.classList.remove('recording');
-  };
-  recorder.start();
-  document.body.classList.add('recording');
-}
-
-function stopRecording() {
-  if (recorder && recorder.state !== 'inactive') {
-    recorder.stop();
-  }
-}
-
-// ============================================================================
 // INSTRUMENT LIBRARY (fast save and switch) + STARTERS
 // ============================================================================
 // "Save Instrument" (Mod-s) stores the document under a name; "Open
@@ -963,6 +986,7 @@ function showInstrumentName() {
 function replaceDocument(view, text) {
   stopAllNotes();
   sequencer?.reset();
+  keySound.replaceChildren();
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: text },
     annotations: Transaction.addToHistory.of(false),
@@ -980,6 +1004,7 @@ function saveInstrument(view, { askName = false } = {}) {
     showNotice(`Couldn't save "${name}": the browser's storage refused it.`);
     return true;
   }
+  clearStarterLink();
   library.setCurrent(name);
   showInstrumentName();
   refreshInstrumentCommands();
@@ -1052,18 +1077,31 @@ function goBack(view, kept, openedText) {
   refreshInstrumentCommands();
 }
 
-// A `#doc=` link: open it as its own unnamed instrument and take it out of
-// the address bar, so a reload or a later save can't bring it back over
-// the user's work
-async function openShareLink(view) {
-  // Starter links get the same document protection as shared scores.
+function clearStarterLink() {
   if (location.hash.startsWith('#starter=')) {
-    const id = new URLSearchParams(location.hash.slice(1)).get('starter');
-    const preset = PRESETS.find(p => p.name.toLowerCase() === id?.toLowerCase());
-    if (preset) {
-      history.replaceState(null, '', location.pathname + location.search);
-      switchTo(view, null, preset.doc, { opened: `the ${preset.name} starter` });
-    }
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
+}
+
+// A starter is a public preset name, so keep its link copyable until
+// the first edit. A private #doc payload is still removed immediately.
+function openStarter(view, preset) {
+  switchTo(view, null, preset.doc, { opened: `the ${preset.name} starter` });
+  // A failed save may have kept the previous instrument open.
+  if (view.state.doc.toString() !== preset.doc || library.current()) {
+    clearStarterLink();
+  } else {
+    const hash = new URLSearchParams({ starter: preset.name.toLowerCase() });
+    history.replaceState(history.state, '', '#' + hash);
+  }
+  return true;
+}
+
+async function openShareLink(view, initialDoc, preview) {
+  const name = starterName(location.hash, initialDoc, preview);
+  if (name) {
+    const preset = PRESETS.find(p => p.name.toLowerCase() === name.toLowerCase());
+    if (preset) openStarter(view, preset);
     return;
   }
   const payload = sharePayload(location.hash);
@@ -1124,7 +1162,7 @@ function libraryCommands() {
     ...PRESETS.map(preset => ({
       name: `Open Starter: ${preset.name}`,
       description: preset.description,
-      run: (view) => switchTo(view, null, preset.doc, { opened: `the ${preset.name} starter` }),
+      run: (view) => openStarter(view, preset),
     })),
   ];
 }
@@ -1222,6 +1260,11 @@ function createAppEditor(initialDoc) {
       run: () => sequencer.open(),
     },
     {
+      name: 'Silence All Sound',
+      description: 'Stop notes, loops and effects immediately (Esc twice)',
+      run: silence,
+    },
+    {
       name: 'Play or Stop Loop',
       description: 'Space when the keyboard is focused',
       run: () => sequencer.toggle(),
@@ -1260,13 +1303,13 @@ function createAppEditor(initialDoc) {
     },
     {
       name: 'Start Recording',
-      description: 'Record the master output (stop to download a .webm)',
-      run: () => startRecording(),
+      description: 'Record the master output',
+      run: () => takes.start(),
     },
     {
       name: 'Stop Recording & Download',
       description: 'Finish recording and download the audio file',
-      run: () => stopRecording(),
+      run: () => takes.stop(true),
     },
     {
       name: 'Increase Text Size',
@@ -1353,6 +1396,9 @@ document.addEventListener('DOMContentLoaded', () => {
     createAppEditor(saved !== null ? saved : SEED_DOCUMENT);
     sequencer = createSequencer({
       engine: audioEngine, view: editorView, flush: flushSync, updateDisplay: updateNoteDisplay,
+      getInstrument: keyboardTarget,
+      onPlaying: performanceScreen.playing,
+      prepareVoice: () => isH1Ready(audioContext) || loadVoices(),
     });
     window.clarityEditor = editorView; // debug/e2e handle
 
@@ -1366,7 +1412,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initClaudePanel({ getDoc: getDocumentText, setDoc: setDocumentText });
 
     // A link pasted into a tab that already has Clarity open
-    openShareLink(editorView);
+    openShareLink(editorView, saved, import.meta.env.VITE_CLARITY_STARTER);
     window.addEventListener('hashchange', () => openShareLink(editorView));
   } catch (error) {
     console.error('Error during initialization:', error);

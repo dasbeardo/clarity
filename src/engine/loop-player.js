@@ -69,7 +69,7 @@ function compileCycle(loop, tempo, origin, table, patch, shape = { voicing: 'clo
   }
   // Ignore changes to comments, source line numbers and other editor metadata.
   const velocity = velocityOf(loop);
-  const key = JSON.stringify([tempo, loop.step, loop.length, velocity, loop.instrument, shape, attacks]);
+  const key = JSON.stringify([tempo, loop.step, loop.length, velocity, shape, attacks]);
   return { loop, tempo, origin, seconds, period, attacks, velocity, patch, key };
 }
 
@@ -88,21 +88,41 @@ function compile(track, tempo, origin, engine, arranged) {
     phrases.set(name, cycle);
   }
   const key = JSON.stringify([...phrases.keys()].sort().map(name => [name, phrases.get(name).key]));
-  return { tempo, origin, phrases, key };
+  return { tempo, origin, phrases, key, patch };
+}
+
+// Keep instrument identity separate from the timing and harmony key. A
+// preview shares the compiled attacks, even across an already queued edit.
+function samePlan(a, b) {
+  return a.key === b.key && a.patch?.name === b.patch?.name;
+}
+
+function withInstrument(plan, patch) {
+  if (!plan) return null;
+  // A release undo belongs to the voices that booked it, never the copy.
+  const copy = { ...plan, patch, undoReleases: null };
+  if (plan.phrases) {
+    copy.phrases = new Map();
+    for (const [name, cycle] of plan.phrases) copy.phrases.set(name, withInstrument(cycle, patch));
+  } else {
+    copy.loop = { ...plan.loop, instrument: patch?.name };
+  }
+  return copy;
 }
 
 // A named phrase starts on its entrance. A queued edit within that span
 // picks up on the previous version's next wrap. Plain tracks have one clock
 // from the beginning of the song and continue counting through gaps.
-function cycleFor(plan, span) {
-  if (!plan.phrases) return plan;
+function cycleFor(plan, span, origin = span?.origin) {
+  if (!plan.phrases) return origin > plan.origin ? { ...plan, origin } : plan;
   const cycle = span && plan.phrases.get(span.phrase);
-  if (cycle) return { ...cycle, origin: Math.max(plan.origin, span.start) };
+  if (cycle) return { ...cycle, origin: Math.max(plan.origin, span.phase ?? span.start) };
 }
 
 // Adjacent bars can differ by a few ulps when calculated from different
 // subdivisions (e.g. three pulse steps versus a bar of sixteenths).
 const EPSILON = 1e-9;
+const LATE_GRACE = 0.003; // seconds
 
 function cycleAt(plan, now) {
   return Math.floor((now - plan.origin + EPSILON) / plan.period);
@@ -119,6 +139,11 @@ export class LoopPlayer {
     this._voices = new Set();
     this._preview = new Set();
     this._muted = false;
+    this._beat = null;
+    this._output = null;
+    this._audible = true;
+    this._needsRestore = false;
+    this._stolen = () => { if (!this._audible) this._needsRestore = true; };
   }
 
   get running() { return this._current !== null; }
@@ -132,6 +157,12 @@ export class LoopPlayer {
   // The transport runs ahead of the sound. UI and edits follow the audible
   // cycle, even when several short cycles already fit inside lookahead.
   _advance(now) {
+    this._advanceMute(now);
+    if (this._timeline && (!this._window || this._window.jumps[0]?.origin <= now + EPSILON)) {
+      this._window = this._timeline.window(this._sourceSpans, now, this.transport.lookahead, this._window);
+      this._spans = this._window.spans;
+      this._spanIndex = 0;
+    }
     if (this._next && now + EPSILON >= this._next.origin) {
       // A stalled tab can miss the entire lookahead window. Retire old
       // sustains even if the first attacks of the new plan were skipped.
@@ -144,13 +175,13 @@ export class LoopPlayer {
 
   // A coordinated downbeat can interrupt a long note. Keep the existing
   // oscillators alive if the tempo change is withdrawn during lookahead.
-  _trimSustains() {
-    const at = this._next.origin;
+  _trimSustains(change = this._next) {
+    const at = change.origin;
     for (const id of this._voices) {
       const voice = this.engine.voices.get(id);
       if (voice && voice.startTime < at - EPSILON && voice.releaseAt > at + EPSILON) {
         const undo = voice.bookEarlierRelease(at);
-        if (undo) (this._next.undoReleases ??= []).push(undo);
+        if (undo) (change.undoReleases ??= []).push(undo);
       }
     }
   }
@@ -164,7 +195,7 @@ export class LoopPlayer {
     if (!this.running) return null;
     this._advance(now);
     const span = this._current.phrases && this._nextSpan(now);
-    const cycle = cycleFor(this._current, span);
+    const cycle = cycleFor(this._current, span, this._window?.origin);
     if (!cycle) return null;
     const { loop, tempo, origin, seconds } = cycle;
     if (origin > now + EPSILON) return null;
@@ -189,10 +220,24 @@ export class LoopPlayer {
     this._advance(now);
     const span = this._current.phrases && this._nextSpan(now);
     if (span && span.start > now + EPSILON) return span.start;
-    const cycle = cycleFor(this._current, span);
+    const cycle = cycleFor(this._current, span, this._window?.origin);
     if (!cycle) return span?.end ?? now;
     const wrap = cycle.origin + (cycleAt(cycle, now) + 1) * cycle.period;
-    return Math.min(wrap, span?.end ?? Infinity);
+    return Math.min(wrap, span?.end ?? Infinity, this._window?.jumps[0]?.origin ?? Infinity);
+  }
+
+  // Keep this pass's sound in place. A hold or release changes only
+  // what follows the jump, including attacks already inside lookahead.
+  followSong(timeline, edge) {
+    this._sourceSpans ??= this._spans;
+    this._timeline = timeline;
+    for (const jump of this._window?.jumps ?? []) {
+      for (const undo of jump.undoReleases ?? []) undo();
+    }
+    this._window = null;
+    this._silence(this._voices, edge);
+    this.transport.cancel(this._wake);
+    this._fill(Math.max(this.clock.currentTime, Math.min(this._until ?? edge, edge)));
   }
 
   // Replace the pending cycle, or cancel it by queuing the current score again.
@@ -205,13 +250,13 @@ export class LoopPlayer {
     const plan = this._current;
     const previous = this._next;
     const edit = loop && compile(loop, tempo ?? plan.tempo, boundary, this.engine, this._spans);
-    if (!edit || edit.key === plan.key) {
+    if (!edit || samePlan(edit, plan)) {
       if (edit) this._current = { ...edit, origin: plan.origin };
       if (!previous) return;
       this._next = null;
     } else {
       if (boundary === previous?.origin) {
-        if (edit.key === previous.key) {
+        if (samePlan(edit, previous)) {
           this._next = { ...edit, undoReleases: previous.undoReleases };
           return;
         }
@@ -228,40 +273,140 @@ export class LoopPlayer {
     if (previous?.origin !== this._next?.origin) {
       for (const undo of previous?.undoReleases ?? []) undo();
     }
-    this._fill(Math.max(now - 0.003, Math.min(this._until, from)));
+    this._fill(Math.max(now - LATE_GRACE, Math.min(this._until, from)));
   }
 
-  setMuted(muted) {
-    if (this._muted === muted) return;
-    this._muted = muted;
-    if (!this.running) return;
-    if (muted) {
-      this.transport.cancel(this._wake);
-      this._wake = null;
-      this._silence(this._voices);
-      if (this._next) this._next.undoReleases = null;
+  // One extra take for the selected track. Share its clock and immutable
+  // spans but give the new sound its own voices, wake and release bookings.
+  previewInstrument(patch, now = this.clock.currentTime) {
+    this._advance(now);
+    const take = new LoopPlayer(this.engine);
+    take._current = withInstrument(this._current, patch);
+    take._next = withInstrument(this._next, patch);
+    take._spans = this._spans;
+    take._timeline = this._timeline;
+    take._sourceSpans = this._sourceSpans;
+    take._spanIndex = this._spanIndex;
+    take._muted = this._muted;
+    take._audible = false;
+    if (this._beat) take.toggleMuteAt(this._beat.at);
+    if (!take._muted) take._fill(now, true);
+    return take;
+  }
+
+  // Muting suspends the scheduler. Comparing must keep it running so that
+  // a held note is still in the same envelope when the player switches back.
+  setAudible(on, now = this.clock.currentTime) {
+    this._advanceMute(now);
+    if (this._audible === on) return;
+    // A live key can reclaim a silent slot at the polyphony cap. Only in
+    // that case restore the remaining gate, as when unmuting a track.
+    if (on && this._needsRestore && (!this._muted || this._beat)) {
+      this._clearVoices();
+      this._fill(now, true);
+    }
+    this._audible = on;
+    for (const id of this._voices) this.engine.voices.get(id)?.setAudible(on, now);
+  }
+
+  get muted() {
+    this._advanceMute(this.clock.currentTime);
+    return this._muted;
+  }
+
+  get muteTime() {
+    this._advanceMute(this.clock.currentTime);
+    return this._beat?.at;
+  }
+
+  // The audio clock owns the transition. The later transport callback
+  // only retires silent voices, even if the main thread missed the beat.
+  toggleMuteAt(at) {
+    this._advanceMute(this.clock.currentTime);
+    const wake = this.transport.schedule(at + this.transport.lookahead, () => this._advanceMute(this.clock.currentTime));
+    this._beat = { at, wake };
+    if (this._muted) {
+      this._fill(at, true); // prebook only the first window on the far side
     } else {
-      // Rejoin at the current step, including the remainder of held notes.
-      this._fill(this.clock.currentTime, true);
+      const gain = this._bus().gain;
+      gain.setValueAtTime(1, at);
+      gain.linearRampToValueAtTime(0, at + 0.008);
+      this._silence(this._voices, at);
+      if (this._until > at) this._until = at;
     }
   }
 
+  _advanceMute(now) {
+    if (!this._beat || now + EPSILON < this._beat.at) return;
+    this.transport.cancel(this._beat.wake);
+    this._beat = null;
+    this._muted = !this._muted;
+    if (this._muted) {
+      this._clearVoices();
+      this._output = null;
+    }
+  }
+
+  // One gain per playing part, upstream of the room and independent of
+  // the per-voice fades used to compare instruments.
+  _bus() {
+    if (!this._output) {
+      this._output = this.clock.createGain();
+      this._output.connect(this.engine.busIn);
+    }
+    return this._output;
+  }
+
+  _clearVoices() {
+    this.transport.cancel(this._wake);
+    this._wake = null;
+    this._needsRestore = false;
+    this._silence(this._voices);
+    if (this._next) this._next.undoReleases = null;
+    for (const jump of this._window?.jumps ?? []) jump.undoReleases = null;
+  }
+
+  setMuted(muted) {
+    const at = this.muteTime;
+    if (this._beat) {
+      this.transport.cancel(this._beat.wake);
+      this._beat = null;
+      if (this._muted) this._clearVoices();
+      else {
+        this._output.gain.cancelScheduledValues(at);
+        if (!muted && this._until >= at - EPSILON) {
+          this.transport.cancel(this._wake);
+          this._fill(at); // rebook any attacks withdrawn inside lookahead
+        }
+      }
+    }
+    if (this._muted === muted) return;
+    this._muted = muted;
+    if (!this.running) return;
+    if (muted) this._clearVoices();
+    else this._fill(this.clock.currentTime, true);
+  }
+
   stop({ letRing = false } = {}) {
+    if (this._beat) this.transport.cancel(this._beat.wake);
+    this._beat = this._output = null;
     if (this._wake) this.transport.cancel(this._wake);
     this._wake = this._current = this._next = null;
     this._spans = null;
+    this._window = this._timeline = this._sourceSpans = null;
+    this._needsRestore = false;
     if (letRing) this._voices.clear();
     else this._silence(this._voices);
     this.stopAudition();
   }
 
-  audition(loop, event, tempo = 100) {
+  audition(loop, event, tempo = 100, patch) {
     if (this.running) return;
     this.stopAudition();
     if (event?.midi == null) return;
     const when = this.clock.currentTime;
     const duration = Math.min(0.6, event.duration * loop.step * 240 / tempo);
-    const patch = this.engine.instrumentFor(loop.instrument);
+    if (patch === undefined) patch = this.engine.instrumentFor(loop.instrument);
     for (const midi of pitches(event, this.engine.chordTable, shapeOf(this.engine))) {
       this._sound(this._preview, event.midi, midi, when, when + duration, velocityOf(loop), patch);
     }
@@ -290,8 +435,14 @@ export class LoopPlayer {
     const name = midiToNoteName(root);
     for (const playGroup of this.engine._playGroups(name, null, patch)) {
       const id = this.engine.voiceOn(name, midiToFrequency(midi), {
-        when, velocity, patch, playGroup, isSynthetic: (midi - root) % 12 !== 0,
+        when, velocity, patch, playGroup, audible: this._audible, onSteal: this._stolen,
+        destination: this.running ? this._bus() : this.engine.busIn,
+        isSynthetic: (midi - root) % 12 !== 0,
       });
+      if (id == null) {
+        this._needsRestore = true;
+        continue;
+      }
       this.engine.voiceOff(id, { when: end });
       ids.add(id);
     }
@@ -300,14 +451,16 @@ export class LoopPlayer {
   // Book each half-open window exactly once. One transport callback keeps
   // the window moving without allocating a queue for the whole composition.
   _fill(from, restore = false) {
-    if (this._muted) return;
     const now = this.clock.currentTime;
     this._advance(now);
+    if (this._muted && !this._beat) return;
     for (const id of this._voices) {
       if (!this.engine.voices.has(id)) this._voices.delete(id);
     }
     const scheduled = this._until;
-    this._until = now + this.transport.lookahead;
+    const enter = this._muted ? this._beat.at : now;
+    const exit = this._muted ? Infinity : this._beat?.at ?? Infinity;
+    this._until = Math.min(enter + this.transport.lookahead, exit);
     // Advance with the audible clock, so late edits can still replace
     // attacks already scheduled in the lookahead window.
     const spans = this._spans;
@@ -328,19 +481,24 @@ export class LoopPlayer {
     // cycle can still have bars left. Only consider previously unbooked
     // attacks on the same plan. Already sounding tones keep their phase.
     const boundary = this._next?.origin ?? Infinity;
-    const earliest = now - 0.003; // same tolerance as a live edit
     let gap = null;
-    if (from == null && scheduled < earliest && scheduled >= this._current.origin) {
+    if (from == null && scheduled < now - LATE_GRACE && scheduled >= this._current.origin) {
+      const limit = Math.min(boundary, exit, this._window?.jumps[0]?.origin ?? Infinity);
       const minimumEnd = now + 60 / this._current.tempo;
-      if (boundary >= minimumEnd - EPSILON) gap = { start: scheduled, end: now, minimumEnd };
+      if (limit >= minimumEnd - EPSILON) gap = { start: scheduled, end: now, minimumEnd };
     }
-    from ??= Math.max(scheduled, earliest);
-    this._render(this._current, from, Math.min(boundary, this._until), restore, gap);
+    from ??= Math.max(scheduled, now - LATE_GRACE);
+    if (this._muted && from <= enter + EPSILON) {
+      from = enter;
+      restore = true;
+    }
+    if (from < boundary - EPSILON) this._render(this._current, from, Math.min(boundary, this._until), restore, gap);
     if (boundary < this._until - EPSILON) {
       if (from <= boundary + EPSILON) this._trimSustains();
-      this._render(this._next, Math.max(from, boundary), this._until);
+      this._render(this._next, Math.max(from, boundary), this._until, restore && from > boundary);
     }
-    if (spans && this._until >= spans.at(-1).end - EPSILON) {
+    for (const jump of this._window?.jumps ?? []) this._trimSustains(jump);
+    if (this._until >= exit - EPSILON || (spans && this._until >= spans.at(-1).end - EPSILON)) {
       this._wake = null;
       return;
     }
@@ -361,7 +519,7 @@ export class LoopPlayer {
       if (start >= until - EPSILON) break;
       if (end <= from + EPSILON) continue;
       const cycle = cycleFor(plan, span);
-      if (cycle) this._renderNotes(cycle, Math.max(from, start), Math.min(until, end), restore || start >= from - EPSILON, end, gap);
+      if (cycle) this._renderNotes(cycle, Math.max(from, start), Math.min(until, end), restore || start >= from - EPSILON, span.exit ?? end, gap);
     }
   }
 
@@ -381,7 +539,7 @@ export class LoopPlayer {
           const release = Math.min(at + end * seconds, exit);
           if (release <= from + EPSILON) continue;
           // Skip late percussive hits. Restore a sustain only with at
-          // least a beat left before its release or the next edit.
+          // least a beat left before its release, mute, edit or repeat.
           if (missed && release < gap.minimumEnd - EPSILON) continue;
           const start = missed ? gap.end : restore ? Math.max(when, from) : when;
           this._sound(this._voices, attack.root, midi, start, release, velocity, patch);

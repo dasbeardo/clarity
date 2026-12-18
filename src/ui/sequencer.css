@@ -23,8 +23,6 @@
 [data-theme="riso"] #loop-song-time { font-family: 'JetBrains Mono', monospace; }
 [data-theme="riso"] #sequencer #loop-write[aria-pressed="true"] { --mark: var(--spray-red); }
 [data-theme="riso"] :is(.track-row, .loop-score) { --mark: var(--track-ink, var(--spray-orange)); }
-[data-theme="riso"] .track-preview svg { stroke: var(--mark); stroke-width: 7; }
-[data-theme="riso"] .track-preview i { background: var(--text); }
 [data-theme="riso"] :is(.track-row, .loop-viewport) { --accent-soft: color-mix(in srgb, var(--mark) 26%, transparent); }
 [data-theme="riso"] .loop-event.current:not(.is-rest) .loop-pitch {
   border-color: var(--mark);
@@ -58,7 +56,7 @@
 #sequencer #loop-play:disabled, .loop-tools button:disabled { opacity: .45; }
 #sequencer #loop-name {
   position: relative;
-  font: 700 28px/1.15 var(--score-font);
+  font: 700 23px/1.15 var(--score-font);
   max-width: 24vw;
   overflow: hidden;
   white-space: nowrap;
@@ -78,7 +76,7 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.loop-metrics label { display: flex; align-items: baseline; gap: 4px; }
+.loop-tempo, .loop-metrics label { display: flex; align-items: baseline; gap: 4px; }
 #loop-bpm, #loop-volume, #loop-unit {
   padding: 4px 0;
   width: 3ch;
@@ -86,7 +84,7 @@
   font-weight: 700;
   appearance: textfield;
 }
-.loop-metrics input::-webkit-inner-spin-button, .loop-metrics input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.loop-toolbar input::-webkit-inner-spin-button, .loop-toolbar input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 #loop-bpm:not([readonly]), #loop-volume { cursor: text; }
 #loop-level { gap: 1px; }
 #sequencer :is(#loop-add, #loop-add-phrase, #loop-arrange) { font-weight: 700; padding: 6px 2px; white-space: nowrap; }
@@ -107,7 +105,7 @@
 #sequencer #loop-edit {
   padding: 5px 1px;
   font-size: var(--text-md);
-  text-decoration: underline 2px var(--mark);
+  text-decoration: underline 2px var(--track-ink, var(--mark));
   text-underline-offset: 3px;
 }
 #sequencer #loop-edit:hover { text-decoration-thickness: 4px; }
@@ -126,7 +124,7 @@
   background: var(--text);
 }
 #sequencer #loop-write[aria-pressed="true"] { box-shadow: inset 0 -4px var(--mark); }
-#loop-play:hover:not(:disabled), #loop-add:hover:not(:disabled), #loop-add-phrase:hover:not(:disabled), #loop-arrange:hover:not(:disabled), .loop-metrics input:hover, .loop-tools > button:hover:not(:disabled),
+#loop-play:hover:not(:disabled), #loop-add:hover:not(:disabled), #loop-add-phrase:hover:not(:disabled), #loop-arrange:hover:not(:disabled), .loop-toolbar input:hover, .loop-tools > button:hover:not(:disabled),
 #loop-example { text-decoration: underline 3px var(--mark); text-underline-offset: 3px; }
 #loop-empty { display: flex; align-items: baseline; gap: 16px; margin: 8px 0; }
 #loop-example { font-weight: 700; }
@@ -146,16 +144,23 @@
 #sequencer #loop-song-name { padding: 4px 0; font-weight: 700; }
 #loop-song-name:hover { text-decoration: underline 2px var(--mark); text-underline-offset: 3px; }
 #loop-song-count { min-width: 10ch; }
-#loop-song-label {
-  max-width: 14ch;
-  min-width: 7ch;
+#sequencer #loop-song-label:where(:not([hidden])) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 16ch;
+  min-width: 8ch;
+  padding: 6px;
   font-weight: 700;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  text-decoration: underline 2px var(--mark);
-  text-underline-offset: 2px;
-  padding-bottom: 2px;
+  touch-action: manipulation;
 }
+#loop-song-label svg { flex: none; }
+#loop-song-label span { overflow: hidden; text-overflow: ellipsis; }
+#sequencer #loop-song-label[aria-pressed=true] {
+  background: var(--mark);
+  color: var(--bg-deep);
+}
+[data-theme="riso"] #sequencer #loop-song-label[aria-pressed=true] { color: var(--ink); }
 #loop-song-time { text-align: right; min-width: 5ch; }
 #sequencer #loop-song-map {
   position: relative;
@@ -169,72 +174,13 @@
 #loop-song-map path + path { stroke: var(--bg-deep); stroke-width: 3px; vector-effect: non-scaling-stroke; }
 #loop-song-map :is(span,i) { position: absolute; inset-block: 0; background: var(--mark); }
 #loop-song-map span { opacity: .2; }
+#loop-song-map span.repeating {
+  opacity: 1;
+  background: color-mix(in srgb, var(--mark) 35%, transparent);
+  border-block: 2px solid var(--mark);
+}
 #loop-song-map i { width: 3px; margin-left: -1px; }
 .loop-score { display: flex; align-items: center; }
-#loop-parts {
-  flex: 0 0 clamp(163px, 17vw, 238px);
-  max-height: 161px;
-  margin: 6px 0 3px;
-  padding: 2px 16px 2px 2px;
-  border-right: 1px solid var(--border-strong);
-  overflow: auto;
-  scrollbar-width: thin;
-}
-.track-row { display: flex; align-items: center; gap: 4px; }
-.track-sound { display: none; }
-@media (min-width: 1050px) {
-  #loop-parts.has-sounds { flex-basis: clamp(242px, 20vw, 315px); }
-  #loop-parts.has-sounds .track-select { grid-template-columns: 31% 26% 1fr; }
-  .has-sounds .track-sound {
-    display: block;
-    font-size: var(--text-md);
-    color: var(--text-muted);
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-}
-#sequencer .track-mute { display: grid; place-items: center; height: 31px; width: 28px; padding: 0; }
-.track-mute[aria-pressed="true"] .speaker-on,
-.track-mute[aria-pressed="false"] .speaker-off { display: none; }
-.track-mute:hover { color: var(--accent-warm); }
-#sequencer .track-select {
-  display: grid;
-  grid-template-columns: 41% 1fr;
-  font-size: 15px;
-  line-height: 23px;
-  gap: 8px;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  padding: 4px;
-  text-align: left;
-}
-.track-select > span:first-child {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.track-select[aria-pressed="true"] > span:first-child {
-  font-weight: 700;
-  text-decoration: underline 3px var(--mark);
-  text-underline-offset: 2px;
-  text-decoration-skip-ink: none;
-}
-.track-select:hover { background-color: var(--accent-soft); }
-.track-preview { display: block; position: relative; min-width: 0; }
-.track-preview svg { display: block; width: 100%; height: 16px; stroke: currentColor; stroke-width: 5; }
-.track-preview i {
-  position: absolute;
-  top: 1px;
-  height: 14px;
-  width: 3px;
-  margin-left: -1px;
-  background: var(--mark);
-  pointer-events: none;
-}
-:is(.is-muted,.sitting-out) .track-preview { opacity: .27; }
-:is(.is-muted,.sitting-out) .track-select > span:first-child { color: var(--text-muted); }
 #loop-parts:not([hidden]) ~ #loop-empty { margin-inline: 2%; }
 .loop-viewport {
   flex: 1;
@@ -353,7 +299,7 @@
 }
 #virtual-keyboard .key-label.loop-key { box-shadow: inset 0 -5px var(--spot, var(--accent)); }
 #virtual-keyboard:focus-visible { outline: 1px solid var(--text); outline-offset: 3px; }
-#sequencer:not([hidden]) + .keyboard-strip { border-color: var(--ink, var(--border-strong)); }
+#sequencer:not([hidden]) ~ .keyboard-strip { border-color: var(--ink, var(--border-strong)); }
 @media (max-width: 1080px) {
   .loop-toolbar, .loop-metrics { gap: 10px; }
 }
@@ -362,22 +308,71 @@
   #loop-status:empty { display: none; }
   .loop-toolbar { flex-wrap: wrap; gap: 5px 12px; }
   #sequencer .loop-mode button { padding-inline: 10px; }
-  #sequencer #loop-name { font-size: 24px; }
   .loop-viewport { margin: 0; }
-  #loop-parts { margin-right: 10px; padding-right: 9px; }
 }
 @media (any-pointer: coarse), (max-width: 760px) {
   /* Leave space for the caret after three digits. */
   #loop-bpm, #loop-volume { width: calc(3ch + 4px); }
 }
+/* Keep composition actions one gesture away from the playing surface. */
+#sequencer #loop-more {
+  padding: 8px 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+#loop-more::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: translateY(-2px) rotate(45deg);
+}
+#loop-more[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg); }
+#loop-more[aria-expanded=false] + #loop-actions { display: none; }
+#loop-actions { display: flex; gap: 10px; align-items: center; }
+#loop-more span:first-child { display: none; }
+#sequencer .loop-pitch { font-weight: 550; }
+@media (min-width: 761px) {
+  .loop-event .loop-pitch { font-size: 17px; border-bottom-width: 4px; }
+  .loop-event.is-rest .loop-pitch { font-size: 12px; border-bottom-width: 1px; }
+  #sequencer .loop-event { grid-template-rows: 33px 23px; }
+  #loop-head { top: 33px; }
+}
+#loop-play svg { color: var(--mark); }
+#sequencer #loop-instrument { font-weight: 600; }
+@media (min-width: 761px) {
+  #sequencer #loop-more:not(:has(+ #loop-actions > :not([hidden]))) { display: none; }
+  .loop-tools { margin-left: auto; }
+  #loop-status:empty { display: none; }
+  .loop-mode button { min-height: 34px; }
+}
 @media (max-width: 760px) {
-  #sequencer { margin: 0 12px; padding: 4px 0; font-size: 13px; }
-  .loop-toolbar { gap: 1px 6px; }
-  #sequencer #loop-name { max-width: 36vw; }
-  #loop-status { font-size: 12px; order: 3; }
-  #loop-status.is-playing { order: 0; }
-  #loop-sound { gap: 4px; }
-  #loop-sound label { display: none; }
+  #sequencer { margin: 0 12px; padding: 4px 0; font-size: 14px; }
+  .loop-toolbar { gap: 2px 10px; }
+  #sequencer #loop-name { max-width: 31vw; font-size: 19px; }
+  #sequencer #loop-play { min-height: 40px; }
+  #loop-more { margin-left: auto; min-height: 40px; }
+  #loop-more span:last-child { display: none; }
+  #loop-more span:first-child { display: inline; }
+  .loop-toolbar::after { content: ""; flex-basis: 100%; height: 0; }
+  #loop-sound { gap: 7px; align-items: center; order: 1; min-height: 38px; }
+  #loop-instrument { max-width: 11ch; }
+  #sequencer #loop-edit { padding: 10px 3px; }
+  .loop-tools { order: 2; gap: 9px; flex: 1; justify-content: flex-end; }
+  #sequencer .loop-mode button { min-height: 34px; min-width: 48px; padding-inline: 6px; }
+  #loop-status { font-size: 12px; order: 3; max-width: 100%; overflow-wrap: anywhere; }
+  #loop-status:empty { display: none; }
+  #loop-status.is-playing { position: absolute; clip-path: inset(50%); }
+  #loop-actions { order: 5; width: 100%; gap: 18px; }
+  .loop-metrics { order: 4; gap: 8px; flex: 1 1 100%; justify-content: space-between; }
+  #sequencer:has(#loop-more[aria-expanded=false]) .loop-metrics,
+  #sequencer:has(#loop-more[aria-expanded=false]):has(#loop-try[aria-pressed=true]) #loop-parts:not([hidden]) ~ .loop-viewport {
+    display: none;
+  }
+  #sequencer:has(#loop-write[aria-pressed=true]) #loop-parts { --rows: 1; }
+  #sequencer:has(#loop-write[aria-pressed=true]) ~ .keyboard-strip .keyboard-layout { height: 66px; }
   #loop-phrase, #loop-unit, #loop-instrument {
     appearance: none;
     padding-right: 12px;
@@ -386,66 +381,19 @@
     background-size: 4px 4px;
     background-repeat: no-repeat;
   }
-  #loop-instrument { max-width: 9ch; }
-  .loop-toolbar:has(#loop-sound:not([hidden])) #loop-status.is-playing {
-    position: absolute;
-    clip-path: inset(50%);
-  }
-  #sequencer .loop-toolbar:has(#loop-sound:not([hidden])) #loop-name {
-    font-size: 19px;
-    max-width: 31vw;
-  }
-  #sequencer .loop-toolbar:has(#loop-sound:not([hidden])) .loop-mode button {
-    padding-inline: 6px;
-  }
-  #loop-add { order: 2; margin-left: auto; }
-  #loop-arrange, #loop-add-phrase { order: 2; }
   #loop-phrase { min-width: 0; max-width: 9ch; }
-  .loop-toolbar:has(#loop-phrase:not([hidden])) .loop-metrics { gap: 5px; }
   #loop-phrase:not([hidden]) + #loop-count { display: none; }
-  #loop-song-label { min-width: 5ch; max-width: 7ch; }
+  #sequencer #loop-song-label { max-width: 12ch; min-width: 8ch; padding: 4px; }
+  #sequencer #loop-song-name, #sequencer #loop-song-label { min-height: 42px; }
   #loop-song { font-size: 12px; gap: 6px; margin-top: 1px; padding-block: 0; }
   #loop-song-map path + path { stroke-width: 1.5px; }
   #loop-song-count { min-width: 8ch; }
-  .loop-metrics { order: 1; gap: 8px; flex: 1 0 65%; max-width: 100%; }
-  .loop-toolbar:has(#loop-write[aria-pressed="true"]) .loop-tools { order: 4; }
   .loop-score { display: block; }
-  #loop-parts {
-    display: flex;
-    border: 0;
-    gap: 6px;
-    margin: 0;
-    padding: 2px;
-    scrollbar-width: none;
-  }
-  .track-row { flex: 1 0 83px; gap: 0; min-width: 0; }
-  #sequencer .track-mute { width: 28px; height: 40px; }
-  #sequencer .track-select {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    font-size: 13px;
-    gap: 2px;
-    padding: 1px 2px;
-    min-width: 0;
-    max-width: 110px;
-  }
-  .track-preview { width: 100%; }
-  #loop-parts:has(> :nth-child(5)) {
-    gap: 2px;
-    margin-right: 0;
-  }
-  #loop-parts:has(> :nth-child(5)) .track-row { flex-basis: max(68px, 19%); }
-  #loop-parts:has(> :nth-child(5)) .track-mute { width: 23px; }
-  #loop-parts:has(> :nth-child(5)) .track-select { font-size: 12px; padding-inline: 1px; }
-  .track-preview svg { height: 12px; }
-  .track-preview i { height: 10px; width: 2px; }
-  .loop-tools { gap: 8px; }
   .loop-viewport { padding-top: 3px; }
   .loop-track { min-width: calc(var(--steps) * var(--compact-step)); }
   #sequencer .loop-event { grid-template-rows: 30px 22px; }
   .loop-pitch, .loop-chord { padding-left: 0; margin-right: 3px; }
-  .loop-pitch { font-size: 19px; line-height: 22px; border-width: 7px; }
+  .loop-pitch { font-size: 17px; line-height: 22px; border-width: 7px; }
   .is-rest .loop-pitch { font-size: 10px; line-height: 22px; }
   .chord-name { display: none; }
   .chord-short { display: inline; }
@@ -456,4 +404,32 @@
   }
   #loop-head { top: 30px; }
   #loop-ruler { margin-top: 15px; }
+}
+
+@media (max-width: 359px) {
+  #sequencer .loop-toolbar { column-gap: 6px; }
+  #loop-play span { display: none; }
+  #sequencer #loop-play { min-width: 34px; }
+  #sequencer .loop-toolbar #loop-instrument { max-width: 9ch; }
+}
+
+/* Timing is a performance choice. The solid speaker remains the current
+   state until the clock crosses the beat. */
+#loop-actions { flex-wrap: wrap; }
+#loop-mute-mode {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  min-height: 34px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#loop-beat-mutes { accent-color: var(--text); width: 16px; height: 16px; margin: 0; }
+#sequencer .mute-pending .track-mute {
+  background: color-mix(in srgb, var(--track-ink) 20%, transparent);
+  box-shadow: inset 0 -3px var(--track-ink);
+}
+@media (max-width: 760px) {
+  #loop-actions { gap: 0 14px; }
+  #loop-status.mute-queued { position: absolute; clip-path: inset(50%); }
 }

@@ -1,4 +1,5 @@
 import { MAX_LOOP_TRACKS } from '../dsl/loop.js';
+import { newInstrument } from '../track-instruments.js';
 
 // Write through the editor. These helpers only touch the relevant tokens so
 // comments, accidentals, indentation and the rest of the patch survive.
@@ -7,11 +8,33 @@ function sectionGap(text) {
   return text.endsWith('\n') ? '\n' : '\n\n';
 }
 
-export function addLoop(doc) {
+// A loop can use the main oscillators and note triggers, but never a
+// keyboard-only trigger, a bass-only oscillator or another patch's sources.
+export function loopSounds(store) {
+  const playable = scope => Object.values(scope.oscillators ?? {}).some(({ attributes }) =>
+    (attributes.plays?.value ?? attributes.plays) !== 'bass');
+  const hasGlobal = playable(store.components.global)
+    || store.getTriggersByType('note').some(key => playable(store.getTriggerScopedComponents(key)));
+  const names = store.getTriggersByType('instrument').map(key => key.slice('instrument_'.length));
+  return { hasGlobal, names };
+}
+
+export function addLoop(doc, { store, instrument } = {}) {
   const text = doc.toString();
-  const empty = text.split('\n').every(line => !line.trim() || line.trimStart().startsWith('#'));
-  const starter = empty ? 'oscillator lead\n  wave triangle\n  volume 25\n\n' : '';
-  return { from: doc.length, insert: sectionGap(text) + starter + 'loop phrase\n  step 1/8' };
+  const { hasGlobal, names } = store ? loopSounds(store) : {
+    hasGlobal: text.split('\n').some(line => line.trim() && !line.trimStart().startsWith('#')),
+    names: [],
+  };
+  const sound = names.includes(instrument) ? instrument : !hasGlobal && names[0];
+  let insert = sectionGap(text);
+  if (!sound && !hasGlobal) {
+    let name = 'lead', n = 2;
+    while (store?.nameRegistry.has(name)) name = 'lead' + n++;
+    insert += 'oscillator ' + name + '\n  wave triangle\n  volume 25\n\n';
+  }
+  insert += 'loop phrase\n  step 1/8';
+  if (sound) insert += '\n  track main\n    instrument ' + sound;
+  return { from: doc.length, insert };
 }
 
 // Begin with one part, then bring in the others. Leave empty tracks out of
@@ -41,20 +64,26 @@ function indent(doc, loop) {
   return leading(doc, loop.line).repeat(2) || '  ';
 }
 
-export function addTrack(doc, score) {
+export function addTrack(doc, score, { store, instrument } = {}) {
   const { tracks, events, stepLine, line, endLine } = score;
+  if (tracks ? tracks.length >= MAX_LOOP_TRACKS : !events.length) return null;
   const pad = indent(doc, score);
   const to = doc.line(endLine).to;
+  // Keep the usual global default when it exists. In a score made only
+  // of named patches, start on the selected sound and write it down.
+  const { hasGlobal, names } = store ? loopSounds(store) : { hasGlobal: true };
+  const sound = !hasGlobal && (names.includes(instrument) ? instrument : names[0]);
+  const starter = !hasGlobal && !sound ? newInstrument('felt', store) : null;
+  const assignment = hasGlobal ? '' : '\n' + pad + pad + 'instrument ' + (sound || starter.name);
   if (tracks) {
-    if (tracks.length >= MAX_LOOP_TRACKS) return null;
     let n = tracks.length + 1;
     while (tracks.some(t => t.name === 'part' + n)) n++;
-    return { from: to, insert: '\n' + pad + 'track part' + n };
+    const change = { from: to, insert: '\n' + pad + 'track part' + n + assignment };
+    return withDefinition(doc, change, starter?.definition);
   }
 
   // Promote the flat phrase in one undoable change. The step still belongs
   // to the whole loop, even if the author set it after the first note.
-  if (!events.length) return null;
   const first = events[0].groupLine ?? events[0].line;
   const keepThrough = stepLine && stepLine < first ? stepLine : line;
   const rows = [pad + 'track main'];
@@ -63,8 +92,9 @@ export function addTrack(doc, score) {
     if (i === stepLine) rows.unshift(text);
     else rows.push(text.trim() ? pad + text : text);
   }
-  rows.push(pad + 'track part2');
-  return { from: doc.line(keepThrough).to, to, insert: '\n' + rows.join('\n') };
+  rows.push(pad + 'track part2' + assignment);
+  const change = { from: doc.line(keepThrough).to, to, insert: '\n' + rows.join('\n') };
+  return withDefinition(doc, change, starter?.definition);
 }
 
 function nextPhraseName(phrases) {
@@ -179,6 +209,11 @@ export function changeTrackVolume(doc, track, value) {
 
 // The first change always targets the track, so the cursor can stay there
 // while a new instrument definition joins the same undoable transaction.
+function withDefinition(doc, assignment, definition) {
+  if (!definition) return assignment;
+  return [assignment, { from: doc.length, insert: sectionGap(doc.toString()) + definition }];
+}
+
 export function changeTrackInstrument(doc, track, name, definition = null) {
   if ((track.instrument ?? '') === name) return null;
   let assignment;
@@ -196,8 +231,7 @@ export function changeTrackInstrument(doc, track, name, definition = null) {
     const from = doc.line(track.line).to;
     assignment = { from, insert: '\n' + indent(doc, track) + 'instrument ' + name };
   }
-  if (!definition) return assignment;
-  return [assignment, { from: doc.length, insert: sectionGap(doc.toString()) + definition }];
+  return withDefinition(doc, assignment, definition);
 }
 
 // Never overwrite a tempo bound to a variable or expression.

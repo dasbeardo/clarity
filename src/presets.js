@@ -99,7 +99,7 @@ reverb room
   decay 2100
 
 loop daybreak
-  track bells
+  track melody
     instrument lantern
     volume 79
     step 1/16
@@ -143,7 +143,7 @@ loop daybreak
     note d5 for 6
     note a4 for 4
     rest for 6
-  track sky
+  track chords
     instrument mist
     volume 42
     step 1/4

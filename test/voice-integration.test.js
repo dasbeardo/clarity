@@ -7,7 +7,7 @@ import { TrackPlayer } from '../src/engine/track-player.js';
 import { Transport } from '../src/engine/transport.js';
 import { PRESETS } from '../src/presets.js';
 import { decodeShare, encodeShare } from '../src/share.js';
-import { keyboardInstrument } from '../src/track-instruments.js';
+import { loopSounds } from '../src/editor/loop-edits.js';
 import { fakeContext, fakeParam } from './helpers/fake-audio.js';
 
 // Observe exactly what reaches each worklet. h1-render.test exercises the
@@ -119,12 +119,11 @@ describe('Daybreak in the editor engine', () => {
     expect(source.model).toBe('kalimba');
   });
 
-  it('auditions a standalone voice at the caret, preserving a written global patch', () => {
+  it('offers standalone voices in document order and preserves an optional global patch', () => {
     const doc = 'instrument toy\n  voice kalimba\n\ninstrument sky\n  voice aurora\n    glow 12';
-    const { store, score, update } = kit(doc);
-    expect(keyboardInstrument(store, null)).toBe('toy');
-    for (const line of [4, 5, 6]) expect(keyboardInstrument(store, score.sourceMap.lineToNode(line))).toBe('sky');
+    const { store, update } = kit(doc);
+    expect(loopSounds(store)).toEqual({ names: ['toy', 'sky'], hasGlobal: false });
     update(doc + '\noscillator free');
-    expect(keyboardInstrument(store, null)).toBeUndefined();
+    expect(loopSounds(store)).toEqual({ names: ['toy', 'sky'], hasGlobal: true });
   });
 });

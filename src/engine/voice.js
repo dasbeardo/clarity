@@ -10,7 +10,7 @@
  *       -> levelGain (osc volume x held-key volume; follows the document live)
  *   sum -> [note/key-scope processors] -> voiceGain (velocity x balance)
  *       -> [note/key-scope delay/reverb: after the envelope, ringing out]
- *       -> outGain (only moves when the voice is stolen) -> bus
+ *       -> outGain (stealing and instrument comparison) -> bus
  *
  * Everything that follows the document re-reads its component from the
  * store by name, so typed numbers move held notes as variables do.
@@ -28,7 +28,7 @@ import { usesNewEngine } from './dsp/next.js';
 const DRIFT_CENTS = 3;
 import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, ComponentRole } from '../dsl/schemas.js';
 
-const STEAL_FADE = 0.008;
+const OUTPUT_FADE = 0.008;
 const ENVELOPE_STAGES = ['attack', 'decay', 'sustain', 'release'];
 
 /** Which play an oscillator follows: '' for the main play, else its name */
@@ -90,9 +90,12 @@ export class Voice {
     this.ctx = ctx;
     this.store = store;
     this.id = opts.id;
+    this.source = opts.source;
     this.noteName = opts.noteName;
     this.frequency = opts.frequency;
     this.velocity = opts.velocity ?? 127;
+    this.audible = opts.audible ?? true;
+    this.onSteal = opts.onSteal;
     this.noteScope = opts.noteScope;
     this.keyScope = opts.keyScope || null;
     // A loop track's named instrument: its scope holds the oscillators
@@ -143,8 +146,9 @@ export class Voice {
     this.startTime = when;
     this._model = this.instrumentScope && this.store.getInstrumentVoice(this.instrumentScope);
 
-    // Output: steal fade only
+    // Fade after per-note effects, before the shared master chain.
     this.outGain = ctx.createGain();
+    this.outGain.gain.value = this.audible ? 1 : 0;
     this.outGain.connect(destination);
     this._outTracker = new EnvelopeTracker(this.outGain.gain);
     this._nodes.push(this.outGain);
@@ -420,8 +424,7 @@ export class Voice {
     this._tail = tail;
 
     this.endTime = endTime + tail + 0.05;
-    // An earlier release also replaces the stop booked for the original gate.
-    this._scheduleStop(this.endTime, { force: true });
+    this._scheduleStop(this.endTime);
     return this.endTime;
   }
 
@@ -446,8 +449,17 @@ export class Voice {
       }
       this.releaseAt = releaseAt;
       this.endTime = endTime;
-      this._scheduleStop(endTime, { force: true });
+      this._scheduleStop(endTime);
     };
+  }
+
+  // Comparing two instruments leaves both envelopes and gates running.
+  // The same tracker also handles rapid reversals and stopping mid-fade.
+  setAudible(on, when = this.ctx.currentTime) {
+    if (this.audible === on || this._hardStopped) return;
+    this.audible = on;
+    this._outTracker.holdAt(when);
+    this._outTracker.rampTo(on ? 1 : 0, when + OUTPUT_FADE);
   }
 
   /**
@@ -459,9 +471,11 @@ export class Voice {
     this._released = true;
     this.releaseAt = Math.min(this.releaseAt, when);
     this._outTracker.holdAt(when);
-    this._outTracker.rampTo(0, when + STEAL_FADE);
-    this.endTime = when + STEAL_FADE + 0.002;
-    this._scheduleStop(this.endTime, { force: true });
+    // A withdrawn attack within the fade window must never start.
+    if (this.startTime > when) this._outTracker.setValueAt(0, when);
+    else this._outTracker.rampTo(0, when + OUTPUT_FADE);
+    this.endTime = when + OUTPUT_FADE + 0.002;
+    this._scheduleStop(this.endTime);
   }
 
   /**
@@ -476,11 +490,12 @@ export class Voice {
     this.outGain.gain.cancelScheduledValues(now);
     this.outGain.gain.setValueAtTime(0, now);
     this.endTime = Math.max(now, this.startTime);
-    this._scheduleStop(this.endTime, { force: true });
+    this._scheduleStop(this.endTime);
   }
 
-  _scheduleStop(at, { force = false } = {}) {
-    if (this._stopped && !force) return;
+  // Moving a booked release must move the source's stop as well. Otherwise
+  // every pass of a short section can leave a silent oscillator running.
+  _scheduleStop(at) {
     const first = this.oscillators[0];
     if (!this._stopped && first) {
       first.osc.onended = () => this._reap();

@@ -605,7 +605,7 @@ body {
 
 /* What just happened to the document (src/ui/notice.js): a ruled line
    under the editor with text actions, never a dialog */
-#doc-notice {
+#doc-notice, #screen-notice {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -618,7 +618,10 @@ body {
   line-height: 1.5;
   color: var(--text);
 }
-#doc-notice[hidden] { display: none; }
+/* The sleep warning yields the line to document actions and errors. */
+#doc-notice[hidden], #screen-notice[hidden],
+#doc-notice:not([hidden]) + #screen-notice,
+#parse-status:not(.hidden) ~ #screen-notice { display: none; }
 #doc-notice .doc-notice-text { margin-right: auto; }
 #doc-notice button {
   background: none;

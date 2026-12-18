@@ -239,15 +239,3 @@ export function newInstrument(template, store) {
     .replace(/modulation (\w+)/g, (_, id) => 'modulation ' + components.get(id));
   return { name, definition };
 }
-
-// A score always owns the keyboard target, including its global tracks.
-// With no score you can play a voice right where you write it. An ordinary
-// patch keeps the global keyboard sound everywhere else.
-export function keyboardInstrument(store, node) {
-  const owner = node?.owner ?? node;
-  const scope = owner?.scopeKey ?? (owner?.kind === 'component' && store.getComponent(owner.name)?.scopeKey);
-  if (scope && store.getInstrumentVoice(scope)) return scope.slice('instrument_'.length);
-  if (Object.keys(store.components.global.oscillators ?? {}).length) return;
-  return store.getTriggersByType('instrument')
-    .find(key => store.getInstrumentVoice(key))?.slice('instrument_'.length);
-}

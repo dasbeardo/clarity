@@ -1,0 +1,123 @@
+/* One repeat per row. The label, instrument and graph are a single
+   selection target. Mute has its own target outside that button. */
+#loop-parts {
+  --row-height: 40px;
+  --rows: 4;
+  --label-width: clamp(90px, 7vw, 102px);
+  flex: 0 0 clamp(224px, 22vw, 326px);
+  max-height: calc(var(--row-height) * var(--rows));
+  padding-right: 14px;
+  border-right: 1px solid var(--border-strong);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+
+.track-row {
+  display: flex;
+  align-items: center;
+  height: var(--row-height);
+}
+.track-row + .track-row { border-top: 1px solid var(--border); }
+
+#sequencer .track-mute {
+  flex: 0 0 36px;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 0;
+}
+.track-mute[aria-pressed="true"] .speaker-on,
+.track-mute[aria-pressed="false"] .speaker-off { display: none; }
+#sequencer .track-mute:hover { color: var(--accent-warm); }
+
+#sequencer .track-select {
+  display: grid;
+  grid-template-columns: var(--label-width) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  gap: 3px 8px;
+  align-content: center;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 3px;
+  text-align: left;
+  font-size: 14px;
+  line-height: 16px;
+}
+
+#sequencer :is(.track-select, .track-mute):focus-visible { outline-offset: -2px; }
+.track-name, .track-sound {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  min-width: 0;
+}
+.track-name { font-weight: 550; }
+.track-sound {
+  grid-column: 1;
+  font: 400 12px/14px var(--font-mono);
+  color: var(--text-muted);
+}
+.track-select[aria-pressed="true"] .track-name {
+  font-weight: 700;
+  text-decoration: underline 3px var(--mark);
+  text-underline-offset: 1px;
+  text-decoration-skip-ink: none;
+}
+@media (hover: hover) {
+  #sequencer .track-select:hover { background: var(--accent-soft); }
+}
+
+.track-preview {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1 / 3;
+  min-width: 0;
+}
+.track-preview svg {
+  display: block;
+  width: 100%;
+  height: 30px;
+  fill: none;
+}
+.track-bars {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1;
+  stroke: var(--border);
+}
+.track-notes {
+  stroke: var(--mark);
+  stroke-width: 4;
+}
+.track-select[aria-pressed="true"] .track-notes { stroke-width: 5; }
+.track-active {
+  stroke: color-mix(in srgb, var(--mark) 52%, var(--text));
+  stroke-width: 6;
+}
+.track-attacks { stroke: var(--bg-deep); }
+.track-preview i {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  pointer-events: none;
+}
+:is(.is-muted, .sitting-out) .track-preview { opacity: .32; }
+:is(.is-muted, .sitting-out) .track-name { color: var(--text-muted); }
+
+@media (max-width: 760px) {
+  #loop-parts {
+    --rows: 3;
+    --row-height: 44px;
+    --label-width: clamp(90px, 22vw, 108px);
+    border: 0;
+    padding-right: 0;
+  }
+  #sequencer .track-mute { flex-basis: 40px; }
+}
+@media (max-height: 740px) {
+  #loop-parts { --rows: 2; }
+}

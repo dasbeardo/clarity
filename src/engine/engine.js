@@ -13,12 +13,13 @@
  * Node topology:
  *   voices -> busIn -> [compressor?] -> [filter?] -> [effect?] -> [limiter?]
  *          -> [tremolo?] -> chainOut -> masterGain -> destination
- * busIn and masterGain are permanent (voices connect to busIn; the
+ * busIn and masterGain persist across edits (voices connect to busIn; the
  * visualizer taps masterGain). When the chain's structure changes (a
  * processor added, removed, retyped or rewired), a new chain is built
  * beside the old one and they crossfade; the old one is then torn down.
  */
 import { CHORD_DEFINITIONS } from '../dsl/chords.js';
+import { createAudioRecovery } from './audio-recovery.js';
 import { InstanceStore } from '../dsl/instance-store.js';
 import { Voice, playGroupOf } from './voice.js';
 import { onEngineChange } from './dsp/next.js';
@@ -49,6 +50,13 @@ export function midiToFrequency(midiNote) {
 export class AudioEngine {
   constructor(audioContext, store, { maxVoices = 64 } = {}) {
     this.audioContext = audioContext;
+    // Offline renders own their suspend checkpoints.
+    if (!audioContext.startRendering) {
+      this.recovery = createAudioRecovery(audioContext, {
+        onBlocked: () => this.onAudioBlocked?.(true),
+        onReady: () => this.onAudioBlocked?.(false),
+      });
+    }
     this.store = store;
     this.maxVoices = maxVoices;
 
@@ -64,7 +72,7 @@ export class AudioEngine {
       this.masterGain.connect(this.recordDestination);
     }
 
-    // Permanent bus input; the chain behind it is rebuilt on structure change
+    // Only an emergency stop retires the input with its entire signal path.
     this.busIn = audioContext.createGain();
     this._chain = null; // { out, processors: [{ name, processor }], modulators, signature }
 
@@ -178,7 +186,7 @@ export class AudioEngine {
     const ctx = this.audioContext;
     const t = ctx.currentTime;
     const refs = this._masterRefs();
-    const chain = { processors: [], modulators: [], signature: this._chainSignature() };
+    const chain = { input: this.busIn, processors: [], modulators: [], signature: this._chainSignature() };
 
     // busIn -> [compressor] -> [filter] -> [effect] -> [limiter] -> [tremolo] -> out
     let tail = this.busIn;
@@ -235,7 +243,7 @@ export class AudioEngine {
 
   _disposeChain(chain) {
     const first = chain.processors[0]?.processor.input || chain.tremolo || chain.out;
-    try { this.busIn.disconnect(first); } catch (e) { /* fine */ }
+    try { chain.input.disconnect(first); } catch (e) { /* fine */ }
     for (const { processor } of chain.processors) processor.dispose();
     for (const modulator of chain.modulators) modulator.dispose();
     for (const node of [chain.tremolo, chain.out]) {
@@ -354,8 +362,6 @@ export class AudioEngine {
    */
   instrumentFor(name) {
     if (!name) return null;
-    // A held key reuses its original patch through later document edits.
-    if (typeof name === 'object') return name;
     const store = Object.assign(new InstanceStore(), this.store);
     return { name, scopeKey: `instrument_${name}`, store };
   }
@@ -461,9 +467,7 @@ export class AudioEngine {
   }
 
   _resumeIfNeeded() {
-    if (this.audioContext.state === 'suspended') {
-      this.audioContext.resume().catch(() => {});
-    }
+    this.recovery?.resume();
   }
 
   /**
@@ -476,8 +480,8 @@ export class AudioEngine {
     this._resumeIfNeeded();
     const t = this._time(when);
     const noteName = midiToNoteName(midiNote);
-    // The keyboard can play a loop track's instrument
-    const patch = this.instrumentFor(instrument);
+    // A keyboard can play a written name or a temporary patch from the picker.
+    const patch = typeof instrument === 'string' ? this.instrumentFor(instrument) : instrument;
     const { notes, label } = this.chordNotes(midiNote, keyScope);
     const rootPc = ((midiNote % 12) + 12) % 12;
 
@@ -500,13 +504,10 @@ export class AudioEngine {
     const sound = (m, at, part = 'chord', playGroup = '', chordSize = 1) => {
       const frequency = midiToFrequency(m);
       const voiceId = this.voiceOn(noteName, frequency, {
-        velocity, keyScope, patch, when: at, part, playGroup, chordSize,
+        velocity, keyScope, patch, source, when: at, part, playGroup, chordSize,
         isSynthetic: ((m % 12) + 12) % 12 !== rootPc,
         origin: t, seed: handleInfo.seed,
       });
-      // A release can outlive the handle that scheduled it.
-      const voice = this.voices.get(voiceId);
-      if (voice) voice.source = source;
       handle.voices.push({ voiceId, frequency, isRoot: m === midiNote, repeating: handle.repeating });
       return voiceId;
     };
@@ -666,16 +667,18 @@ export class AudioEngine {
    */
   voiceOn(noteName, frequency, {
     velocity = 127, keyScope = null, when = 0, isSynthetic = false, part = 'chord', playGroup = '', chordSize = 1,
-    origin = null, seed = 0, patch = null,
+    origin = null, seed = 0, patch = null, source = null, audible = true, onSteal = null, destination = this.busIn,
   } = {}) {
     this._resumeIfNeeded();
     const t = this._time(when);
 
-    // Polyphony cap. A voice counts until it is reaped; released notes are
-    // stolen first (the one closest to its end), then the oldest held
+    // An inaudible comparison must never steal an audible note. Among
+    // audible voices, steal the nearest release first, then the oldest held.
     if (this.voices.size >= this.maxVoices) {
       const victim = this._stealCandidate();
+      if (!audible && victim?.audible) return null;
       if (victim) {
+        if (victim.releaseAt > this.audioContext.currentTime) victim.onSteal?.();
         victim.stop(this.audioContext.currentTime);
         this.voices.delete(victim.id);
       }
@@ -687,6 +690,9 @@ export class AudioEngine {
     const voice = new Voice(this.audioContext, patch?.store ?? this.store, {
       id: `v${this._voiceSeq++}`,
       instrument: patch?.name,
+      source,
+      audible,
+      onSteal,
       noteName,
       frequency,
       velocity,
@@ -712,7 +718,7 @@ export class AudioEngine {
       onVoiceError: this.onVoiceError,
     });
 
-    voice.start(this.busIn, t);
+    voice.start(destination, t);
     this.voices.set(voice.id, voice);
     return voice.id;
   }
@@ -721,6 +727,7 @@ export class AudioEngine {
     let released = null;
     let held = null;
     for (const voice of this.voices.values()) {
+      if (!voice.audible) return voice;
       if (voice.released) {
         if (!released || (voice.endTime ?? Infinity) < (released.endTime ?? Infinity)) released = voice;
       } else if (!held || voice.startTime < held.startTime) {
@@ -737,17 +744,36 @@ export class AudioEngine {
     // The voice deletes itself from the map when it actually ends
   }
 
-  // After the caller releases the keys, cut only this input's tails and
-  // scheduled attacks. Other controllers and the shared bus stay live.
+  // After the caller lifts the keys, silence the source's remaining
+  // envelopes and future attacks. Leave the shared effects bus intact.
   cutSource(source) {
     if (source == null) return;
     const now = this.audioContext.currentTime;
     for (const voice of this.voices.values()) {
-      if (voice.source !== source) continue;
+      if (voice.source === source) voice.stop(now);
+    }
+  }
+
+  // Emergency silence also retires delay and reverb. Isolate the next
+  // note from the old voices' short fades without disconnecting the
+  // visualizer, recorder or output. The sequencer owns its own clocks.
+  panic() {
+    const now = this.audioContext.currentTime;
+    for (const handle of this.handles.values()) {
+      handle.stopped = true;
+      for (const event of handle.events) this.transport?.cancel(event);
+      handle.events = [];
+    }
+    this.handles.clear();
+    for (const voice of this.voices.values()) {
       if (voice.startTime > now) voice.cancel();
       else voice.stop(now);
-      this.voices.delete(voice.id);
     }
+    this.voices.clear();
+    this._lastChord = null;
+    this.setBend(0);
+    this.busIn = this.audioContext.createGain();
+    this._rebuildBus();
   }
 
   allOff({ when = 0 } = {}) {
@@ -766,7 +792,7 @@ export class AudioEngine {
     const info = [];
     for (const voice of this.voices.values()) {
       const now = this.audioContext.currentTime;
-      const sounding = voice.startTime <= now + 0.02 &&
+      const sounding = voice.audible && voice.startTime <= now + 0.02 &&
         (!voice._released || (voice.releaseAt ?? 0) > now);
       if (sounding) {
         info.push({ frequency: voice.frequency, isSynthetic: voice.isSynthetic });

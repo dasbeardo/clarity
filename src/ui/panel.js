@@ -1,10 +1,10 @@
 import { AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils } from '../dsl/schemas.js';
 import { instanceStore } from '../dsl/instance-store.js';
-import { voiceValues } from '../engine/resolve.js';
-import { instrumentName, voiceDestinations, voicePrint } from './voice-panel.js';
-import './voice-panel.css';
 import { ExpressionEvaluator } from '../dsl/expression.js';
 import { variableSliderRange } from './write-back.js';
+import { voiceValues } from '../engine/resolve.js';
+import { horizonPrint, instrumentName, linkedPair, voiceDestinations, voicePrint } from './voice-panel.js';
+import './voice-panel.css';
 import { expressionReadout, sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables, isInherited, inheritedValue, shownAttributes } from './panel-layout.js';
 /**
  * ============================================================================
@@ -27,33 +27,16 @@ class UIGenerator {
     // Each drawn control's way of re-reading its value from the store, so
     // a CC knob or another control's edit shows without a rebuild
     this._refreshers = [];
-    this._drags = new Map(); // pointer ID -> range input
   }
 
-  // Bind once to the panel so a rebuild needs no new listeners. On release
-  // catch up with any MIDI edit that arrived while the thumb was held.
-  trackSliderDrags(panel, host = window) {
-    if (!panel) return;
-    panel.addEventListener('pointerdown', ({ target, pointerId }) => {
-      if (target.type === 'range') this._drags.set(pointerId, target);
-    }, true);
-    const release = ({ pointerId }) => {
-      if (this._drags.delete(pointerId)) this.refreshValues();
-    };
-    host.addEventListener('pointerup', release, true);
-    host.addEventListener('pointercancel', release, true);
-    host.addEventListener('blur', () => {
-      if (!this._drags.size) return;
-      this._drags.clear();
-      this.refreshValues();
-    });
-  }
-
-  /** Refresh in place, leaving sliders under the hand alone. */
+  /**
+   * Bring every drawn control up to date with the store, in place. The
+   * control being dragged (`except`, usually the focused element) is left
+   * alone so its drag isn't fought.
+   */
   refreshValues(except = null) {
-    const held = this._drags.size ? new Set(this._drags.values()) : null;
     for (const { element, refresh } of this._refreshers) {
-      if (element === except || held?.has(element) || !element.isConnected) continue;
+      if (element === except || !element.isConnected) continue;
       try { refresh(); } catch (e) { /* a control whose source went away */ }
     }
   }
@@ -482,7 +465,11 @@ class UIGenerator {
       slider.setAttribute('aria-describedby', list.id);
       const inks = new Set();
       for (const { scopeKey, instrument, attribute } of destinations) {
-        const destination = document.createElement('span');
+        const destination = document.createElement('button');
+        destination.type = 'button';
+        destination.title = `Show ${instrument} ${attribute} in the editor`;
+        const voice = this.store.getInstrumentVoice(scopeKey);
+        destination.addEventListener('click', () => this.onVoiceLink?.(voice.name, attribute));
         this._paint(destination, `trigger:${scopeKey}`);
         const ink = this.sectionColors.get(`trigger:${scopeKey}`)?.css;
         if (ink) inks.add(ink);
@@ -597,6 +584,14 @@ class UIGenerator {
         voices.appendChild(this._createTriggerSection(scopeKey, 'instrument'));
       }
     }
+    // When filtering hides the shared control, show the solo portraits again.
+    const field = container.querySelector('.voice-landscape');
+    if (field) {
+      for (const card of voices.children) {
+        const name = card.dataset.voiceScope.slice('instrument_'.length);
+        if ([field.dataset.air, field.dataset.tines].includes(name)) card.classList.add('pictured');
+      }
+    }
     if (voices.childElementCount) container.appendChild(voices);
   }
 
@@ -606,8 +601,54 @@ class UIGenerator {
     section.className = 'controls-section module-card module-variable voice-variable';
     section.dataset.sectionName = name;
     section.dataset.componentType = 'variable';
-    section.appendChild(this._createVariableSlider(name, value, min, max));
+    const control = this._createVariableSlider(name, value, min, max);
+    section.appendChild(control);
+    const pair = linkedPair(this.store, this._voiceLinks.get(name));
+    if (pair && !container.querySelector('.voice-landscape')) {
+      this._addLandscape(section, control, pair);
+    }
     container.appendChild(section);
+  }
+
+  _addLandscape(section, control, { tines, air }) {
+    section.classList.add('voice-pair');
+    const slider = control.querySelector('input');
+    // Size for the range, so the thumb never jumps during a drag.
+    const wide = [slider.min, slider.max].some(n => n.length > 3) || Number(slider.step) < 1;
+    section.classList.toggle('long-readout', wide || section.dataset.sectionName.length > 6);
+    const endpoints = document.createElement('div');
+    endpoints.className = 'voice-limits';
+    endpoints.setAttribute('aria-hidden', 'true');
+    const low = document.createElement('span');
+    const high = document.createElement('span');
+    endpoints.append(low, high);
+    control.appendChild(endpoints);
+
+    const field = document.createElement('div');
+    field.className = 'voice-landscape';
+    for (const [key, voice] of Object.entries({ tines, air })) {
+      field.dataset[key] = instrumentName(voice);
+      const ink = this.sectionColors.get(`trigger:${voice.scopeKey}`)?.css;
+      if (ink) field.style.setProperty('--' + key, ink);
+    }
+    section.appendChild(field);
+    let last;
+    const refresh = () => {
+      const a = this.store.getInstrumentVoice(tines.scopeKey);
+      const b = this.store.getInstrumentVoice(air.scopeKey);
+      if (a?.model !== 'kalimba' || b?.model !== 'aurora') return;
+      const left = voiceValues(this.store, a, a.scopeKey);
+      const right = voiceValues(this.store, b, b.scopeKey);
+      const key = [slider.min, slider.max, slider.value, ...Object.values(left), ...Object.values(right)].join(',');
+      if (last === key) return;
+      low.textContent = slider.min;
+      high.textContent = slider.max;
+      const fraction = (slider.value - slider.min) / (slider.max - slider.min || 1);
+      field.innerHTML = horizonPrint(fraction, left, right);
+      last = key;
+    };
+    refresh();
+    this._refreshers.push({ element: field, refresh });
   }
 
   /** A direct link reads from its variable. Unlink writes only this
@@ -621,7 +662,9 @@ class UIGenerator {
     unlink.type = 'button';
     unlink.textContent = 'unlink';
     unlink.setAttribute('aria-label', `Unlink ${instrumentName(voice)} ${attribute} from ${variable}`);
-    row.append(label, this._linkVariables(variable), unlink);
+    const number = document.createElement('span');
+    number.className = 'linked-number';
+    row.append(label, number, this._linkVariables(variable), unlink);
 
     // Track the destination's 0–100 value, even when the variable's
     // own range is narrower. There is still just one movable slider.
@@ -634,6 +677,7 @@ class UIGenerator {
     const refresh = () => {
       const value = read();
       if (value === null) return;
+      number.textContent = value;
       row.style.setProperty('--linked-value', `${value}%`);
       unlink.title = `Keep ${attribute} at ${value} and stop following ${variable}`;
     };
@@ -653,6 +697,7 @@ class UIGenerator {
   _addVoicePrint(section, voice) {
     const element = document.createElement('div');
     element.className = 'voice-print';
+    element.dataset[voice.model === 'kalimba' ? 'tines' : 'air'] = instrumentName(voice);
     section.appendChild(element);
     let last;
     const refresh = () => {

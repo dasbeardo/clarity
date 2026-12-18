@@ -34,9 +34,26 @@ export function content() {
     <p>Choose <em>+ loop</em> to write a phrase one key press at a time, then add tracks and arrange them into a song.
     Open the Dusk or First Light starters to hear one.</p>
     <p>Try the <em>Daybreak</em> starter for Kalimba and Aurora. Press play, then move <em>dawn</em>
-    to change both sounds together. Select a track to play its instrument. Dots on the keyboard mark the notes in its phrase across octaves. Choose <em>unlink</em>
-    beside a control to give it a value of its own.
-    Kalimba and Aurora use <a href="./h1-LICENSE.txt" target="_blank" rel="noopener">h1 by Jake Handy</a>.</p>
+    to change both sounds. Select <em>lantern mallet</em> or <em>mist glow</em> to find its line in the text.
+    Choose <em>unlink</em> to keep that setting at its current value.</p>
+    <p>The keys play the selected track. Dots mark the notes in its phrase across octaves.
+    <em>Try</em> plays freely. <em>Write</em> appends each note to the phrase.
+    Open <em>arrange</em> (<em>steps</em> on a phone) to add tracks.</p>
+    <p>Choose a <em>sound</em> to try it on the selected track and the keys. Hold the original to compare.
+    A plus sign adds a new instrument when you choose <em>keep</em>. Other sounds share an existing definition.
+    <em>Cancel</em>, switching tracks or editing the text brings back the original.
+    With the piano focused, browse with the arrow keys, hold <kbd>Shift</kbd> to compare,
+    press <kbd>Enter</kbd> to keep or <kbd>Esc</kbd> to cancel.</p>
+    <p>Tap the name beside the song map to repeat a passage. Adjacent rows with the same
+    name play together. Tap again to finish the pass and continue. For an unnamed section,
+    use <em>repeat</em> to stay on that row.</p>
+    <p>Speaker buttons mute individual tracks. Turn on <em>mute on beat</em> under
+    <em>arrange</em> or <em>steps</em> to time changes to the next beat.
+    Tap the same speaker again before the beat to cancel.</p>
+    <p>Tap the circle to record the master output. Tap the square beside the timer to finish,
+    then <em>save take</em> before leaving Clarity. Switching apps ends the recording.</p>
+    <p>For an immediate stop, tap the crossed speaker or press <kbd>Esc</kbd> twice.
+    This clears held notes, the pedal, loops and effect tails. Play again whenever you’re ready.</p>
     <p>Tap the visualizer to switch between Terrain and Trace.</p>
 
     <h3>commands</h3>
@@ -48,6 +65,7 @@ export function content() {
 
     <p class="help-foot">Built in 2026 by Nick Pyati · <a href="${REPO_URL}" target="_blank" rel="noopener">source</a>.
     The sequencer, the First Light starters and the Terrain and Trace displays are by Corey (dasbeardo).
+    Kalimba and Aurora in this fork use <a href="./h1-LICENSE.txt" target="_blank" rel="noopener">h1 by Jake Handy</a>.
     Set in <a href="https://github.com/Omnibus-Type/Archivo" target="_blank" rel="noopener">Archivo</a> by Omnibus-Type,
     <a href="https://github.com/hafontia/Fredoka-One" target="_blank" rel="noopener">Fredoka</a> by the Fredoka Project Authors,
     and <a href="https://www.jetbrains.com/lp/mono/" target="_blank" rel="noopener">JetBrains Mono</a> by JetBrains, all under the SIL Open Font License.</p>`;

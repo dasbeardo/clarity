@@ -16,42 +16,138 @@
   .middle-pane .panel-filter { margin-block: 10px 0; }
   .right-pane { padding-block: 0 16px; }
   #command-modal { max-width: calc(100vw - 24px); max-height: 60dvh; }
-  #sequencer .loop-toolbar .loop-metrics { flex: 1 1 100%; justify-content: space-between; }
-  #sequencer .loop-toolbar #loop-add { margin-left: 0; }
-  #sequencer .loop-toolbar :is(#loop-add, #loop-add-phrase, #loop-arrange) { margin-right: 8px; }
 
-  /* Step across the register without sounding or recording notes on a swipe. */
+}
+
+/* One piano, played on the existing shortcuts. Its black keys sit across
+   the joins between white keys, including when the register changes. */
+:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .keyboard-layout {
+  display: grid;
+  grid-template-columns: repeat(var(--naturals, 8), minmax(0, 1fr));
+  grid-template-rows: 100%;
+  min-width: 0;
+  height: var(--piano-height, 84px);
+  gap: 0;
+  border: 1px solid var(--text);
+  border-left: 0;
+  isolation: isolate;
+}
+:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano] {
+  grid-area: 1 / var(--key-column);
+  height: 100%;
+  margin: 0;
+  border: 0;
+  border-left: 1px solid var(--text);
+  border-radius: 0;
+  padding: 0 0 7px;
+  justify-content: flex-end;
+  gap: 2px;
+  background: var(--bg-deep);
+  color: var(--text);
+  font-size: var(--key-size, 13px);
+  line-height: 1.1;
+  text-align: center;
+  -webkit-touch-callout: none;
+}
+:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano]:not([data-piano="natural"]) {
+  justify-self: end;
+  width: clamp(24px, 66%, 46px);
+  max-width: 80%;
+  height: 55%;
+  z-index: 1;
+  transform: translateX(var(--key-offset, 50%));
+  padding-bottom: 6px;
+  border-left: 0;
+  background: var(--text);
+  color: var(--bg-deep);
+}
+.key-label[data-piano="inset"] { --key-offset: 15%; }
+.key-label[data-piano="edge"] { --key-offset: 0%; }
+:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano].has-definition {
+  font-size: 11px;
+  box-shadow: inset 0 3px var(--sec, var(--spot, var(--accent)));
+}
+:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-chord]::after {
+  font-size: 10px;
+  font-weight: 700;
+  font-stretch: 75%;
+  opacity: 1;
+}
+:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label.phrase-key:not(.active)::before {
+  top: var(--sharp-dot, 20%);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 5px;
+  height: 5px;
+}
+:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano="natural"].phrase-key:not(.active)::before {
+  top: calc(55% + 4px);
+}
+:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano].loop-key {
+  box-shadow: inset 0 -4px var(--sec, var(--track-ink, var(--accent)));
+}
+:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano].active {
+  background: var(--sec, var(--track-ink, var(--spot, var(--accent))));
+  color: var(--text);
+}
+:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label.active::before { content: none; }
+
+@media (min-width: 761px) {
+  .key-page { display: none; }
+  :root[data-voices] #virtual-keyboard .key-label:not([data-chord])::after { content: none; }
+  :root[data-voices] #virtual-keyboard .key-label[data-piano="natural"][data-note^="c"]:not([data-chord], [data-modifier])::after {
+    content: attr(data-note);
+    position: absolute;
+    top: 5px;
+    left: var(--octave-inset, 4px);
+    font-size: var(--octave-size, 11px);
+    font-stretch: var(--octave-width, 100%);
+    font-weight: 600;
+  }
+}
+@media (min-width: 761px) and (max-width: 1040px) {
+  :root[data-voices] #virtual-keyboard .keyboard-hint { display: none; }
+  :root[data-voices] #virtual-keyboard {
+    --octave-inset: 2px;
+    --octave-size: 10px;
+    --octave-width: 80%;
+  }
+  :root[data-voices] #virtual-keyboard .keyboard-layout .key-label[data-piano="inset"] { max-width: 68%; }
+}
+@media (max-width: 760px) {
   .keyboard-strip {
     display: flex;
-    gap: 4px;
-    padding: 7px 6px max(8px, env(safe-area-inset-bottom));
+    padding: 7px 0 max(8px, env(safe-area-inset-bottom));
+    --piano-height: clamp(72px, 9dvh, 90px);
+    --key-size: 0; /* pitch on the naturals, shortcuts only on defined keys */
+    --sharp-dot: calc(50% - 2.5px);
   }
   #virtual-keyboard { flex: 1; min-width: 0; }
-  #virtual-keyboard .keyboard-hint { display: none; }
-  #virtual-keyboard .keyboard-layout {
-    flex-wrap: nowrap;
-    min-width: 0;
-    overflow: hidden;
-    gap: 4px;
+  #virtual-keyboard:focus:not(:focus-visible) { outline: none; }
+  #virtual-keyboard .keyboard-hint, #virtual-keyboard .key-label:not([data-piano]) { display: none; }
+  #virtual-keyboard .keyboard-layout .key-label[data-piano="natural"]:not([data-chord])::after {
+    font: 600 12px/1.1 var(--font-ui);
+    font-stretch: 85%;
+    opacity: 1;
   }
-  #virtual-keyboard .key-label {
-    flex: 0 0 calc((100% - 28px) / 8);
-    height: 54px;
-    font-size: 11px;
+  #virtual-keyboard .key-label[data-modifier]:not([data-chord])::after { content: none; }
+  #virtual-keyboard .key-label:not([data-piano="natural"], [data-chord])::after {
+    position: absolute;
+    clip-path: inset(50%);
   }
-  #virtual-keyboard .key-label::after { font-size: 13px; font-weight: 600; }
   .key-page {
     display: grid;
     place-items: center;
-    flex: 0 0 32px;
+    flex: 0 0 44px;
+    padding: 0;
     background: transparent;
     color: var(--text);
     border: 0;
     touch-action: manipulation;
+    -webkit-touch-callout: none;
   }
   .key-page:disabled { opacity: .25; }
 }
-@media (min-width: 761px) { .key-page { display: none; } }
 @media (max-height: 520px) {
   body { height: 100dvh; overflow-y: auto; }
   .container { min-height: max(215px, 52dvh); }

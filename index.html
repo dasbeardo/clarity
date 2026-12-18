@@ -22,6 +22,13 @@
   <header class="topbar">
     <button id="wordmark" class="wordmark overprint" data-t="clarity" data-wordmark title="About Clarity, help and shortcuts">clarity</button>
     <nav class="topbar-links" aria-label="Clarity">
+      <button id="record-take" type="button" aria-pressed="false" aria-label="Record master output" title="Record master output"><span aria-hidden="true"></span></button>
+      <button id="silence" type="button" aria-label="Silence all sound" title="Silence all sound (Esc twice)">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" stroke-linejoin="round"/>
+          <path d="m16 9 6 6m0-6-6 6"/>
+        </svg>
+      </button>
       <button data-action="loop" title="Add a loop to this instrument">+ loop</button>
       <button data-action="share" title="Copy a link that opens this exact instrument">share</button>
       <button data-action="starters" title="Open a starter instrument">starters</button>
@@ -36,6 +43,7 @@
       <div id="parameters"></div>
       <div id="parse-status" class="hidden"></div>
       <div id="doc-notice" role="status" aria-live="polite" hidden></div>
+      <div id="screen-notice" role="status" hidden>Screen may dim or lock.</div>
     </div>
 
     <!-- Middle Pane: Instrument Controls -->
@@ -43,7 +51,7 @@
       <div class="pane-header">instrument panel</div>
       <div class="panel-filter" role="search">
         <span class="panel-filter-ghost" aria-hidden="true"></span>
-        <input type="text" placeholder="filter: osc, lfo, lead…" aria-label="Filter the panel by section name or type" autocomplete="off" spellcheck="false" title="Filter the panel by name or type. Tab completes. Cmd/Ctrl-Shift-F or / to jump here.">
+        <input type="text" placeholder="filter controls" aria-label="Filter the panel by section name or type" autocomplete="off" spellcheck="false" title="Filter the panel by name or type. Tab completes. Cmd/Ctrl-Shift-F or / to jump here.">
         <ul class="panel-filter-list" hidden></ul>
       </div>
       <!-- Dynamic oscillator/component sections generated from text; the
@@ -74,6 +82,10 @@
     </div>
   </div>
 
+  <div id="recorded-take" role="status" hidden>
+    <span></span><a hidden>save take</a><button type="button">dismiss</button>
+  </div>
+  <button type="button" id="resume-audio" hidden>audio paused · tap to resume</button>
   <section id="sequencer" hidden aria-label="Loop sequencer">
     <div class="loop-toolbar">
       <button type="button" id="loop-play" aria-label="Play loop">
@@ -81,24 +93,28 @@
         <span>play</span>
       </button>
       <button id="loop-name" title="Go to the loop in the editor"></button>
+      <label class="loop-tempo"><input type="number" inputmode="numeric" min="40" max="240" id="loop-bpm" aria-label="Tempo in beats per minute"> bpm</label>
       <div class="loop-metrics">
-        <label><input type="number" inputmode="numeric" min="40" max="240" id="loop-bpm" aria-label="Tempo in beats per minute"> bpm</label>
         <select id="loop-phrase" hidden aria-label="Track phrase" title="Choose a phrase or add one"></select>
         <span id="loop-count"></span>
         <label><select id="loop-unit" aria-label="Step size">
           <option>1/1</option><option>1/2</option><option>1/4</option>
           <option>1/8</option><option>1/16</option><option>1/32</option>
         </select> step</label>
-        <label id="loop-level" hidden><input type="number" inputmode="numeric" min="0" max="100" id="loop-volume" aria-label="Track volume in percent"> % vol</label>
+        <label id="loop-level" hidden><input type="number" inputmode="numeric" min="0" max="100" id="loop-volume" aria-label="Track volume in percent"> % track</label>
       </div>
       <div id="loop-sound" hidden>
         <label for="loop-instrument">sound</label>
-        <select id="loop-instrument" aria-label="Track instrument"></select>
+        <select id="loop-instrument" aria-label="Instrument for this track and the keys" title="Try a sound on this track and the keys"></select>
         <button type="button" id="loop-edit" title="Go to the instrument definition in the score">edit</button>
       </div>
-      <button id="loop-add" title="Add a track to the loop and start writing">+ track</button>
-      <button id="loop-add-phrase" title="Keep these notes as a verse and write another phrase" hidden>+ phrase</button>
-      <button id="loop-arrange" title="Arrange these tracks in the score" hidden>+ song</button>
+      <button type="button" id="loop-more" aria-expanded="false" aria-controls="loop-actions"><span>steps</span><span>arrange</span></button>
+      <div id="loop-actions">
+        <button id="loop-add" title="Add a track to the loop and start writing">+ track</button>
+        <button id="loop-add-phrase" title="Keep these notes as a verse and write another phrase" hidden>+ phrase</button>
+        <label id="loop-mute-mode" hidden><input type="checkbox" id="loop-beat-mutes">mute on beat</label>
+        <button id="loop-arrange" title="Arrange these tracks in the score" hidden>+ song</button>
+      </div>
       <span id="loop-status" role="status"></span>
       <div class="loop-tools">
         <button id="loop-undo" title="Undo the last loop edit" hidden>undo</button>
@@ -112,7 +128,12 @@
     </div>
     <div id="loop-song" hidden>
       <button id="loop-song-name" title="Go to the song in the editor">song</button>
-      <span id="loop-song-label" hidden></span>
+      <button type="button" id="loop-song-label" aria-pressed="false" hidden>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M2 10V8q0-4 4-4h10m-3-3 3 3-3 3M18 10v2q0 4-4 4H4m3 3-3-3 3-3"/>
+        </svg>
+        <span></span>
+      </button>
       <span id="loop-song-count"></span>
       <button id="loop-song-map" aria-label="Find a song section in the score">
         <svg aria-hidden="true" preserveAspectRatio="none"><path></path><path></path></svg>
@@ -134,9 +155,20 @@
         <button id="loop-example">insert Dusk</button>
       </div>
     </div>
+    <div id="loop-audition" role="group" aria-label="Try a track sound" hidden>
+      <div class="audition-sounds" role="group" aria-label="Sounds"></div>
+      <div class="audition-summary" role="status">
+        <strong class="audition-caption"></strong>
+        <span class="audition-detail"></span>
+      </div>
+      <button type="button" class="audition-hold" title="Hold to hear the original sound"></button>
+      <button type="button" class="audition-cancel">cancel</button>
+      <button type="button" class="audition-keep">keep</button>
+    </div>
   </section>
 
   <!-- Keyboard strip: chord keys first, then every note key low to high -->
+  <label class="key-target" hidden>keys <select id="key-sound" aria-label="Keyboard instrument"></select></label>
   <footer class="keyboard-strip">
     <button class="key-page" type="button" id="keys-lower" aria-label="Previous keys">
       <svg width="16" height="20" viewBox="0 0 16 20" aria-hidden="true"><path d="M11 3L5 10l6 7" stroke="currentColor" stroke-width="2" fill="none"/></svg>

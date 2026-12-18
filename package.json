@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run --passWithNoTests",
+    "check": "npm test && npm run build && node scripts/check-voices.mjs",
     "test:watch": "vitest"
   },
   "devDependencies": {

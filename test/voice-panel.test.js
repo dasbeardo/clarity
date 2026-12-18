@@ -5,7 +5,7 @@ import * as schemas from '../src/dsl/schemas.js';
 import { voiceValues } from '../src/engine/resolve.js';
 import { sectionMatches } from '../src/ui/filter.js';
 import { sectionColors } from '../src/ui/section-colors.js';
-import { voiceDestinations, voicePrint } from '../src/ui/voice-panel.js';
+import { horizonPrint, linkedPair, playingNotes, voiceDestinations, voicePrint } from '../src/ui/voice-panel.js';
 import { writeBackQuery, writeBackLine, writeBackChange, insertionPoint } from '../src/ui/write-back.js';
 
 function parse(lines) {
@@ -97,5 +97,33 @@ describe('named voice panel', () => {
       expect(print).toBe(first.print(name));
       expect(print).not.toBe(moved.print(name));
     }
+  });
+});
+
+describe('The linked picture', () => {
+  it('depends on shared settings, with one tine per pitch class, regardless of names or declaration order', () => {
+    const { store, settings } = parse(morning.map(line => line.replace('dawn', 'rise')));
+    const destinations = voiceDestinations(store).get('rise').reverse();
+    const pair = linkedPair(store, destinations);
+    expect(pair.tines.model).toBe('kalimba');
+    expect(pair.air.model).toBe('aurora');
+    expect(linkedPair(store, destinations.slice(1))).toBeUndefined();
+    const a = settings('lantern'), b = settings('mist');
+    const picture = horizonPrint(.5, a, b);
+    expect(picture.match(/class="tine"/g)).toHaveLength(12);
+    expect(picture).not.toMatch(/NaN|Infinity|undefined/);
+    expect(horizonPrint(.6, a, b)).not.toBe(picture);
+    for (const key of Object.keys(a)) expect(horizonPrint(.5, { ...a, [key]: 91 }, b)).not.toBe(picture);
+    for (const key of Object.keys(b)) expect(horizonPrint(.5, a, { ...b, [key]: 91 })).not.toBe(picture);
+  });
+
+  it('lights real voices only within their scheduled window and folds octaves together', () => {
+    const strike = { instrument: 'toy', env: { midi: 60 }, startTime: 1, released: true, releaseAt: 2 };
+    const notes = [strike, { ...strike, audible: false, instrument: 'hidden' }, { ...strike, env: { midi: 72 } }, { ...strike, env: { midi: 64 } },
+      { ...strike, instrument: 'pad', startTime: 2, releaseAt: 4 }];
+    expect(playingNotes(notes, .99).size).toBe(0);
+    expect(playingNotes(notes, 1)).toEqual(new Map([['toy', new Set([0, 4])]]));
+    expect(playingNotes(notes, 2)).toEqual(new Map([['pad', new Set([0])]]));
+    expect(playingNotes(notes, 4).size).toBe(0);
   });
 });

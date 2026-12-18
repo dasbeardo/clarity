@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createLibrary, untitledName } from '../src/instruments.js';
-import { encodeShare, decodeShare, sharePayload } from '../src/share.js';
+import { encodeShare, decodeShare, sharePayload, starterName } from '../src/share.js';
 
 function memoryStorage() {
   const data = new Map();
@@ -116,6 +116,17 @@ describe('Share links', () => {
   it('rejects a link cut short', async () => {
     const payload = await encodeShare(doc);
     await expect(decodeShare(payload.slice(0, payload.length / 2))).rejects.toThrow();
+  });
+
+  it('opens a preview starter only on a fresh visit without a saved draft or link', () => {
+    expect(starterName('', null, 'daybreak')).toBe('daybreak');
+    expect(starterName('', null)).toBeUndefined();
+    for (const saved of ['', 'oscillator mine']) {
+      expect(starterName('', saved, 'daybreak')).toBeUndefined();
+      expect(starterName('#starter=first+light', saved, 'daybreak')).toBe('first light');
+    }
+    expect(starterName('#doc=z.abc', null, 'daybreak')).toBeUndefined();
+    expect(starterName('#other', null, 'daybreak')).toBeUndefined();
   });
 
   it('reads the payload from the address bar hash', () => {

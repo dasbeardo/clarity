@@ -1,29 +1,69 @@
+import { keyToNote } from './key-layout.js';
 import './compact.css';
 
-// A single playable row on phones. The same keys and note handlers are
-// used at every size. Moving the window never sends a note to the score.
+// Three C-to-C octaves. The top page overlaps the third so the entire
+// number row fits together and ends exactly on the last mapped D#6.
+const starts = [48, 60, 72, 76];
+const sharps = new Set([1, 3, 6, 8, 10]);
+const pitches = Object.entries(keyToNote).sort((a, b) => a[1] - b[1]);
+
+function piano(notes) {
+  let column = 0;
+  const keys = notes.map(([key, midi]) => {
+    const sharp = sharps.has(midi % 12);
+    if (!sharp) column++;
+    return { key, column, shape: sharp ? 'sharp' : 'natural' };
+  });
+  // With no E6 to overlap, D#6 sits inside the last white key. Give
+  // its neighbour a little extra space so the two remain distinct.
+  if (keys.at(-1).shape === 'sharp') {
+    keys.at(-1).shape = 'edge';
+    keys.at(-3).shape = 'inset';
+  }
+  return keys;
+}
+
+export function pianoPages() {
+  return starts.map(start => piano(pitches.filter(([, midi]) => midi >= start && midi <= start + 12)));
+}
+
+// Reuse the original nodes and their live markings. Changing the register
+// never adds a note or moves an element away from a held pointer.
 function wireCompactKeys() {
   const layout = document.querySelector('.keyboard-layout');
   const lower = document.getElementById('keys-lower');
   const higher = document.getElementById('keys-higher');
   if (!layout || !lower || !higher) return;
   const compact = matchMedia('(max-width: 760px)');
-  let first = [...layout.children].findIndex(key => key.dataset.key === 'd'); // C4
-  const pageSize = 8;
-  function show(start) {
-    if (!compact.matches || !layout.clientWidth) return;
-    const stride = layout.children[1].offsetLeft - layout.children[0].offsetLeft;
-    if (!stride) return;
-    const last = layout.children.length - pageSize;
-    first = Math.max(0, Math.min(last, start));
-    layout.scrollLeft = layout.children[first].offsetLeft - layout.children[0].offsetLeft;
-    lower.disabled = first === 0;
-    higher.disabled = first === last;
+  const keys = new Map([...layout.children].map(el => [el.dataset.key, el]));
+  const pages = pianoPages();
+  const full = piano(pitches);
+  let page = starts.indexOf(60);
+  // The key under a finger can leave the page while held. Route its
+  // release through the piano, which remains visible across page turns.
+  layout.addEventListener('pointerdown', event => {
+    if (compact.matches && event.pointerType === 'touch' && event.isTrusted) {
+      layout.setPointerCapture(event.pointerId);
+    }
+  });
+  function show() {
+    const notes = compact.matches ? pages[page] : full;
+    layout.closest('.keyboard-strip').toggleAttribute('data-paged', compact.matches);
+    for (const el of keys.values()) delete el.dataset.piano;
+    for (const { key, column, shape } of notes) {
+      const el = keys.get(key);
+      el.dataset.piano = shape;
+      el.style.setProperty('--key-column', column);
+    }
+    layout.style.setProperty('--naturals', notes.at(-1).column);
+    lower.disabled = page === 0;
+    higher.disabled = page === pages.length - 1;
   }
   function pageButton(button, delta) {
     const move = () => {
       if (button.disabled) return;
-      show(first + delta * pageSize);
+      page += delta;
+      show();
     };
     // A second finger in Safari may never produce a click. Use the
     // pointer press directly and leave focus with the held chord.
@@ -38,7 +78,8 @@ function wireCompactKeys() {
   }
   pageButton(lower, -1);
   pageButton(higher, 1);
-  new ResizeObserver(() => show(first)).observe(layout);
+  compact.addEventListener('change', show);
+  show();
 }
 
 globalThis.document?.addEventListener('DOMContentLoaded', wireCompactKeys);

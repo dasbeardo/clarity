@@ -5,7 +5,7 @@ import {
 } from '../src/dsl/schemas.js';
 import { InstanceStore } from '../src/dsl/instance-store.js';
 import { Parser } from '../src/dsl/parser.js';
-import { sectionColors, nextColor, PALETTE } from '../src/ui/section-colors.js';
+import { sectionColors, trackInk, nextColor, PALETTE } from '../src/ui/section-colors.js';
 
 initializeChordValues();
 
@@ -48,5 +48,19 @@ describe('Section colours', () => {
   it('offers the least used colour for a new section', () => {
     const { colors } = colorsOf(['oscillator a', '  color yellow', 'oscillator b', '  color blue']);
     expect(['yellow', 'blue']).not.toContain(nextColor(colors));
+  });
+});
+
+describe('Part ink', () => {
+  it('keeps the colour of the first assignment, including shared instruments and explicit ink', () => {
+    const { result } = colorsOf(['oscillator old', 'instrument sky', '  voice aurora', 'instrument toy',
+      '  voice kalimba', 'instrument other', '  color #26c', '  voice kalimba']);
+    const tracks = ['toy', 'sky', 'sky', 'other'].map(instrument => ({ instrument }));
+    const colors = sectionColors(store, result.sourceMap, tracks);
+    expect(tracks.map((t, i) => trackInk(t, i, colors))).toEqual([
+      'var(--spray-yellow)', 'var(--spray-blue)', 'var(--spray-blue)', '#26c',
+    ]);
+    expect(colors.get('trigger:instrument_sky').name).toBe('blue');
+    expect(trackInk({}, 1, colors)).toBe('var(--spray-blue)');
   });
 });

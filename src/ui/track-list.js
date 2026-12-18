@@ -1,29 +1,69 @@
-import { sectionInk } from './section-colors.js';
+import { trackInk } from './section-colors.js';
+import './track-list.css';
 
-// The small scores each span one repeat of their own track. The selected
-// track alone gets a full ruler, so an eight-step phrase stays easy to read
-// even beside a sixteen-bar hold.
-const svgNS = 'http://www.w3.org/2000/svg';
+// One repeat per track. Use the score's exact step units for x, including
+// the silences. The y axis follows the written roots within each phrase.
+// A minimum octave keeps tiny intervals from looking like giant leaps.
+export function trackContour({ length, step = 1, events }) {
+  const pitches = events.filter(e => e.midi != null).map(e => e.midi);
+  const low = pitches.length ? Math.min(...pitches) : 0;
+  const high = pitches.length ? Math.max(...pitches) : 0;
+  const center = (low + high) / 2;
+  const scale = 22 / Math.max(12, high - low);
+  const strokes = new Map();
+  let attacks = '', bars = '';
+  let previous;
+  for (const event of events) {
+    if (event.midi == null) {
+      previous = null;
+      continue;
+    }
+    const y = 16 - Math.round((event.midi - center) * scale);
+    strokes.set(event, `M${event.start} ${y}h${event.duration}`);
+    // A thin paper cut separates attacks without moving either endpoint.
+    // Chord changes on the same held note leave an uninterrupted stroke.
+    if (previous && (event.groupLine == null || previous.groupLine !== event.groupLine)) {
+      attacks += `M${event.start} ${y - 3}v6`;
+    }
+    previous = event;
+  }
 
-function miniature() {
-  const svg = document.createElementNS(svgNS, 'svg');
-  svg.setAttribute('viewBox', '0 0 120 16');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('preserveAspectRatio', 'none');
-  svg.append(document.createElementNS(svgNS, 'path'));
-  return svg;
+  // Subdivide only at whole bars. Use wider intervals for long phrases.
+  let stride = 1 / step;
+  while (length > 8 * stride) stride *= 2;
+  for (let x = stride; x < length; x += stride) bars += `M${x} 1v30`;
+  return { notes: [...strokes.values()].join(''), strokes, attacks, bars };
 }
 
-function rhythm(track) {
-  const scale = 120 / track.length;
-  let path = '';
-  for (const event of track.events) {
-    if (!event.pitch) continue;
-    const width = event.duration * scale;
-    const gap = Math.min(2, width * .22);
-    path += 'M' + (event.start * scale) + ' 8h' + (width - gap);
+function miniature() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  const line = name => {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('class', name);
+    svg.append(path);
+    return path;
+  };
+  const bars = line('track-bars'), notes = line('track-notes');
+  const active = line('track-active'), attacks = line('track-attacks');
+  let strokes, playing;
+  function draw(track) {
+    const paths = trackContour(track);
+    strokes = paths.strokes;
+    svg.setAttribute('viewBox', `0 0 ${track.length || 1} 32`);
+    bars.setAttribute('d', paths.bars);
+    notes.setAttribute('d', paths.notes);
+    attacks.setAttribute('d', paths.attacks);
+    attacks.setAttribute('stroke-width', Math.min(track.length * 0.006, 0.23));
   }
-  return path;
+  function light(event) {
+    if (playing === event) return;
+    playing = event;
+    active.setAttribute('d', strokes.get(event) ?? '');
+  }
+  return { svg, draw, light };
 }
 
 function makeRow(name, select, mute) {
@@ -44,64 +84,89 @@ function makeRow(name, select, mute) {
   button.setAttribute('aria-label', 'Select track ' + name);
   button.onclick = () => select(name);
   const label = document.createElement('span');
+  label.className = 'track-name';
   label.textContent = name;
   const instrument = document.createElement('span');
   instrument.className = 'track-sound';
   const preview = document.createElement('span');
   preview.className = 'track-preview';
-  const svg = miniature();
+  const { svg, draw, light } = miniature();
   const marker = document.createElement('i');
   marker.hidden = true;
   preview.append(svg, marker);
   button.append(label, instrument, preview);
   row.append(sound, button);
-  return { name, row, button, sound, svg, marker, instrument };
+  return { name, row, button, sound, draw, light, marker, instrument };
 }
 
 export function createTrackList(container, player, select, mute) {
   let rows = [];
+  let selectedRow, lastHeight = 0;
+  function revealSelection() {
+    selectedRow?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
 
-  function sync(tracks = [], active, valid) {
+  // Write can collapse three tracks to one without changing the selected
+  // track. Reveal it on shrink, but leave scrolling alone during playback.
+  new ResizeObserver(([entry]) => {
+    const { height } = entry.contentRect;
+    if (height && height < lastHeight) revealSelection();
+    lastHeight = height;
+  }).observe(container);
+
+  function sync(tracks = [], active, valid, hasGlobal = true, colors) {
     container.hidden = !tracks.length;
-    container.classList.toggle('has-sounds', tracks.some(t => t.instrument));
     if (rows.length !== tracks.length || rows.some((row, i) => row.name !== tracks[i].name)) {
-      rows = tracks.map((t, index) => {
-        const item = makeRow(t.name, select, mute);
-        item.row.style.setProperty('--track-ink', sectionInk(index));
-        return item;
-      });
+      rows = tracks.map(t => makeRow(t.name, select, mute));
       container.replaceChildren(...rows.map(item => item.row));
     }
     const selectedIndex = tracks.findIndex(t => t.name === active);
-    container.parentElement.style.setProperty('--track-ink', selectedIndex < 0 ? '' : sectionInk(selectedIndex));
+    container.parentElement.style.setProperty('--track-ink', selectedIndex < 0 ? '' : trackInk(tracks[selectedIndex], selectedIndex, colors));
     for (const [i, item] of rows.entries()) {
       const { name, row, button, sound } = item;
+      row.style.setProperty('--track-ink', trackInk(tracks[i], i, colors));
       const selected = name === active;
       const muted = player.isMuted(name);
-      item.instrument.textContent = tracks[i].instrument ?? 'global';
+      const instrument = tracks[i].instrument ?? (hasGlobal ? 'global' : 'choose sound');
+      item.instrument.textContent = instrument;
+      button.setAttribute('aria-description', instrument);
       button.disabled = !valid;
-      sound.title = (muted ? 'Unmute ' : 'Mute ') + name;
+      const pending = player.mutePending(name);
+      const action = muted ? 'unmute ' : 'mute ';
+      sound.title = pending ? 'Tap to cancel ' + action + name + ' on the next beat' : action + name;
+      sound.setAttribute('aria-description', pending ? 'Changes next beat. Press again to cancel.' : '');
+      row.classList.toggle('mute-pending', pending);
       sound.setAttribute('aria-pressed', muted);
       row.classList.toggle('is-muted', muted);
-      const newlySelected = selected && button.getAttribute('aria-pressed') !== 'true';
       button.setAttribute('aria-pressed', selected);
-      if (newlySelected) row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       item.track = tracks[i];
+    }
+    if (selectedRow !== rows[selectedIndex]?.row) {
+      selectedRow = rows[selectedIndex]?.row;
+      revealSelection();
     }
   }
 
   function paint(reducedMotion, section) {
     for (const item of rows) {
-      item.row.classList.toggle('sitting-out', !!section && !section.tracks.includes(item.name));
+      const present = !section || section.tracks.includes(item.name);
+      item.row.classList.toggle('sitting-out', !present);
       const pos = player.position(item.name);
-      const track = pos?.loop ?? item.track;
+      let track = pos?.loop ?? item.track;
+      // An empty named phrase has no running clock. Clear its miniature
+      // instead of leaving the previously selected phrase on display.
+      if (!pos && section?.phrases?.[item.name] && !player.songPending) {
+        const phrase = track.phrases?.find(p => p.name === section.phrases[item.name]);
+        if (phrase && !phrase.length) track = phrase;
+      }
       if (track !== item.shown) {
         item.shown = track;
-        item.svg.firstChild.setAttribute('d', rhythm(track));
-        item.button.title = [track.name, track.instrument, track.length + ' steps', '1/' + 1 / track.step].filter(Boolean).join(' · ');
+        item.draw(track);
+        item.button.title = [item.name, item.track.instrument, track.length + ' steps', '1/' + 1 / item.track.step].filter(Boolean).join(' · ');
       }
-      item.marker.hidden = !pos;
-      if (pos) {
+      item.light(present && !player.isMuted(item.name) && track.volume !== 0 ? pos?.event : null);
+      item.marker.hidden = !pos || !present;
+      if (pos && present) {
         const at = reducedMotion ? pos.event.start : pos.step;
         item.marker.style.left = at / track.length * 100 + '%';
       }

@@ -77,6 +77,12 @@ let flashTimer = null;
 export function goToVariable(view, name) {
   const def = findDefinitions(view.state.doc).get(name);
   if (!def) return false;
+  return goToText(view, def);
+}
+
+// A panel destination points to the line that consumes the variable.
+// Keep the mobile keyboard closed until the player taps into the text.
+export function goToText(view, def) {
   view.dispatch({
     selection: { anchor: def.from, head: def.to },
     effects: [
@@ -85,10 +91,12 @@ export function goToVariable(view, name) {
     ],
   });
   // Re-add on the next frame so the animation restarts on repeat jumps
-  requestAnimationFrame(() => view.dispatch({ effects: flashEffect.of(def.line) }));
+  requestAnimationFrame(() => {
+    if (def.line <= view.state.doc.lines) view.dispatch({ effects: flashEffect.of(def.line) });
+  });
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => view.dispatch({ effects: flashEffect.of(null) }), 1600);
-  view.focus();
+  if (!matchMedia('(pointer: coarse)').matches) view.focus();
   return true;
 }
 

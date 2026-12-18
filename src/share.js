@@ -54,6 +54,13 @@ export async function decodeShare(payload) {
   return fatal.decode(base64ToBytes(text));
 }
 
+/** A preview may suggest a starter for a new browser. Only an explicit
+ * link may open one over an existing document, even an empty draft. */
+export function starterName(hash, saved, preview) {
+  if (hash.startsWith('#starter=')) return new URLSearchParams(hash.slice(1)).get('starter');
+  if (!hash && saved === null) return preview;
+}
+
 /** The `#doc=` payload in a location hash, or null if there is none */
 export function sharePayload(hash) {
   const match = /^#doc=(.*)$/s.exec(hash || '');

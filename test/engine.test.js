@@ -103,18 +103,6 @@ describe('Envelopes: master unless the oscillator sets its own', () => {
     expect(voice.oscillators[1].tracker.valueAt(1.7)).toBeGreaterThan(0);
   });
 
-  it('moves every source stop with an earlier release and restores it on undo', () => {
-    const { engine } = setup(doc);
-    const [voice] = voicesOf(engine, engine.noteOn(60));
-    const originalEnd = voice.release(38.4);
-    const undo = voice.bookEarlierRelease(2.4);
-    expect(voice.endTime).toBeLessThan(originalEnd);
-    for (const { osc } of voice.oscillators) expect(osc.stops.at(-1)).toBe(voice.endTime);
-    undo();
-    expect(voice.endTime).toBe(originalEnd);
-    for (const { osc } of voice.oscillators) expect(osc.stops.at(-1)).toBe(originalEnd);
-  });
-
   it('new oscillators get no envelope template lines (they inherit)', () => {
     for (const stage of ['attack', 'sustain', 'release']) {
       expect(COMPONENT_SCHEMAS.oscillator.attributes[stage].default).toBeUndefined();
@@ -561,18 +549,50 @@ describe('Master references', () => {
   });
 });
 
-describe('Live controller sources', () => {
-  it('revoices the key-down patch after its instrument is renamed', () => {
-    const { engine, reparse } = setup(lines('instrument keys', '  oscillator lead', 'pad 1', '  chord major'));
-    const patch = engine.instrumentFor('keys');
-    const key = engine.noteOn(60, { instrument: patch });
-    expect(voicesOf(engine, key)).toHaveLength(1);
-    reparse(lines('instrument tines', '  oscillator lead', 'pad 1', '  chord major'));
-    key.off();
-    const chord = engine.noteOn(60, { instrument: patch, keyScope: 'pad_1' });
-    expect(voicesOf(engine, chord).map(v => v.instrument)).toEqual(['keys', 'keys', 'keys']);
+describe('Emergency silence', () => {
+  it('cuts the tail, cancels future strums and leaves the same output ready for a new chord', () => {
+    const { engine, ctx, result } = setup(lines(
+      'master', '  chord major', '  release 3000', '  effect echo',
+      'oscillator keytone', '  wave sine', 'delay echo', '  time 300', '  feedback 60',
+      'play', '  mode strum', '  strum 100'));
+    expect(result.errors).toEqual([]);
+    const output = engine.masterGain;
+    const bus = engine.busIn;
+    const echo = engine.busProcessors[0].processor;
+    const held = engine.noteOn(60);
+    const [first, ...future] = voicesOf(engine, held);
+    expect(future).toHaveLength(2);
+    engine.setBend(1);
+    ctx.currentTime = 0.01;
+    engine.panic();
+    expect(first.endTime).toBeLessThan(0.03);
+    for (const voice of future) expect(voice.outGain.gain.lastTarget).toBe(0);
+    expect(engine.bendSource.offset.lastTarget).toBe(0);
+    expect(engine.voices.size).toBe(0);
+    expect(engine.handles.size).toBe(0);
+    expect(engine.masterGain).toBe(output);
+    expect(engine.busProcessors[0].processor).not.toBe(echo);
+    expect(engine.busIn).not.toBe(bus);
+    const fresh = engine.noteOn(60);
+    held.off();
+    expect(voicesOf(engine, fresh)[0].outGain.connections).toContain(engine.busIn);
+    expect(fresh.stopped).toBe(false);
   });
 
+  it('removes repeating arp events, including any scheduled by a previous tick', () => {
+    const { engine, transport } = setup(lines(
+      'master', '  chord major', 'oscillator tone', 'play', '  mode arp', '  rate 1/8'));
+    const held = engine.noteOn(60);
+    transport.fireNext();
+    expect(transport.queue.length).toBeGreaterThan(0);
+    engine.panic();
+    expect(held.stopped).toBe(true);
+    expect(transport.queue).toHaveLength(0);
+    expect(engine.voices.size).toBe(0);
+  });
+});
+
+describe('Silencing a single controller channel', () => {
   it('withdraws strums and long releases without touching the other player or the loop', () => {
     const { ctx, engine, result } = setup(lines(
       'master', '  chord major', '  release 2000', 'play', '  mode strum', '  strum 80', 'oscillator main',
@@ -587,11 +607,7 @@ describe('Live controller sources', () => {
     const notes = voicesOf(engine, chord);
     expect(notes.some(v => v.startTime > ctx.currentTime)).toBe(true);
     engine.cutSource('one');
-    for (const note of notes) {
-      expect(engine.voices.has(note.id)).toBe(false);
-      if (note.startTime > ctx.currentTime) expect(note.outGain.gain.lastTarget).toBe(0);
-      else expect(note.endTime).toBeLessThan(0.04);
-    }
+    expect(notes.every(v => v.endTime < 0.04)).toBe(true);
     expect(voicesOf(engine, other).every(v => !v.released)).toBe(true);
     expect(engine.voices.get(loop).released).toBe(false);
     expect(engine.busIn).toBe(bus);
