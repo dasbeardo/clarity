@@ -354,6 +354,8 @@ export class AudioEngine {
    */
   instrumentFor(name) {
     if (!name) return null;
+    // A held key reuses its original patch through later document edits.
+    if (typeof name === 'object') return name;
     const store = Object.assign(new InstanceStore(), this.store);
     return { name, scopeKey: `instrument_${name}`, store };
   }
@@ -469,7 +471,7 @@ export class AudioEngine {
    * every scheduled event, so off() always silences everything.
    * @param {number} midiNote - MIDI note number of the root
    */
-  noteOn(midiNote, { velocity = 127, keyScope = null, instrument = null, when = 0 } = {}) {
+  noteOn(midiNote, { velocity = 127, keyScope = null, instrument = null, source = null, when = 0 } = {}) {
     this._resumeIfNeeded();
     const t = this._time(when);
     const noteName = midiToNoteName(midiNote);
@@ -501,6 +503,9 @@ export class AudioEngine {
         isSynthetic: ((m % 12) + 12) % 12 !== rootPc,
         origin: t, seed: handleInfo.seed,
       });
+      // A release can outlive the handle that scheduled it.
+      const voice = this.voices.get(voiceId);
+      if (voice) voice.source = source;
       handle.voices.push({ voiceId, frequency, isRoot: m === midiNote, repeating: handle.repeating });
       return voiceId;
     };
@@ -719,6 +724,19 @@ export class AudioEngine {
     if (!voice) return;
     voice.release(this._time(when), { maxRelease });
     // The voice deletes itself from the map when it actually ends
+  }
+
+  // After the caller releases the keys, cut only this input's tails and
+  // scheduled attacks. Other controllers and the shared bus stay live.
+  cutSource(source) {
+    if (source == null) return;
+    const now = this.audioContext.currentTime;
+    for (const voice of this.voices.values()) {
+      if (voice.source !== source) continue;
+      if (voice.startTime > now) voice.cancel();
+      else voice.stop(now);
+      this.voices.delete(voice.id);
+    }
   }
 
   allOff({ when = 0 } = {}) {

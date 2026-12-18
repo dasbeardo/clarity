@@ -548,3 +548,40 @@ describe('Master references', () => {
     expect(engine.busProcessors.map(p => p.name)).toEqual(['tone']);
   });
 });
+
+describe('Live controller sources', () => {
+  it('revoices the key-down patch after its instrument is renamed', () => {
+    const { engine, reparse } = setup(lines('instrument keys', '  oscillator lead', 'pad 1', '  chord major'));
+    const patch = engine.instrumentFor('keys');
+    const key = engine.noteOn(60, { instrument: patch });
+    expect(voicesOf(engine, key)).toHaveLength(1);
+    reparse(lines('instrument tines', '  oscillator lead', 'pad 1', '  chord major'));
+    key.off();
+    const chord = engine.noteOn(60, { instrument: patch, keyScope: 'pad_1' });
+    expect(voicesOf(engine, chord).map(v => v.instrument)).toEqual(['keys', 'keys', 'keys']);
+  });
+
+  it('withdraws strums and long releases without touching the other player or the loop', () => {
+    const { ctx, engine, result } = setup(lines(
+      'master', '  chord major', '  release 2000', 'play', '  mode strum', '  strum 80', 'oscillator main',
+    ));
+    expect(result.errors).toEqual([]);
+    const chord = engine.noteOn(60, { source: 'one' });
+    const other = engine.noteOn(60, { source: 'two' });
+    const loop = engine.voiceOn('e4', 330);
+    const bus = engine.busIn;
+    ctx.currentTime = 0.01;
+    chord.off();
+    const notes = voicesOf(engine, chord);
+    expect(notes.some(v => v.startTime > ctx.currentTime)).toBe(true);
+    engine.cutSource('one');
+    for (const note of notes) {
+      expect(engine.voices.has(note.id)).toBe(false);
+      if (note.startTime > ctx.currentTime) expect(note.outGain.gain.lastTarget).toBe(0);
+      else expect(note.endTime).toBeLessThan(0.04);
+    }
+    expect(voicesOf(engine, other).every(v => !v.released)).toBe(true);
+    expect(engine.voices.get(loop).released).toBe(false);
+    expect(engine.busIn).toBe(bus);
+  });
+});

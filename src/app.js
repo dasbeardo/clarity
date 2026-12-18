@@ -22,6 +22,7 @@ import { PRESETS } from './presets.js';
 import { createLibrary } from './instruments.js';
 import { encodeShare, decodeShare, sharePayload } from './share.js';
 import { showNotice, hideNotice } from './ui/notice.js';
+import { createMidiKeys } from './ui/midi-keys.js';
 import { writeBackQuery, writeBackLine, writeBackChange, insertionPoint, formatWriteBackValue } from './ui/write-back.js';
 import { createEditor, uiEditAnnotation, setEditorDark } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
@@ -395,8 +396,8 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
 // and modifier state are snapshotted by the engine at note-on, so editing
 // the document while holding notes can't strand voices.
 
-const noteHandles = new Map(); // 'kb-z' | 'midi-60' -> NoteHandle
-const heldNotes = new Map();   // inputId -> { midiNote, velocity } (for re-voicing)
+const noteHandles = new Map(); // 'kb-z' | 'midi-port-channel-pitch' -> NoteHandle
+const heldNotes = new Map();   // key-down patch and velocity for revoicing
 
 // Arpeggios, bass rhythms and release tails change the sounding notes
 // between key events: the readout follows the engine until it falls silent
@@ -409,15 +410,16 @@ setInterval(() => {
 
 // The keyboard plays the selected track's instrument. A re-voiced note
 // keeps the instrument it started with, and isn't written into the score
-function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope(), revoice = false, instrument } = {}) {
+function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope(), revoice = false, instrument, source } = {}) {
   if (!audioEngine) return;
   if (!revoice) {
     flushSync();
-    instrument = sequencer?.instrument;
+    // A pad may revoice this key after the instrument was renamed.
+    instrument = audioEngine.instrumentFor(sequencer?.instrument);
   }
   stopNote(inputId);
-  heldNotes.set(inputId, { midiNote, velocity, instrument });
-  noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope, instrument }));
+  heldNotes.set(inputId, { midiNote, velocity, instrument, source });
+  noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope, instrument, source }));
   if (!revoice) sequencer?.record(midiNote, keyScope);
   updateNoteDisplay();
 }
@@ -433,7 +435,7 @@ function stopNote(inputId) {
 }
 
 function stopAllNotes() {
-  sustainedNotes.clear();
+  clearMIDIState();
   sequencer?.stop();
   if (audioEngine) audioEngine.allOff();
   noteHandles.clear();
@@ -485,35 +487,36 @@ function updateNoteDisplay() {
 const PAD_CHANNEL = 9; // MIDI channel 10, zero-based
 const PAD_BASE_NOTE = 36; // pad 1
 
-let sustainDown = false;
-const sustainedNotes = new Set(); // inputIds released while the pedal is down
+const midiKeys = createMidiKeys({
+  start: startNote,
+  stop: stopNote,
+  padFor: padScope,
+  setBend: value => audioEngine?.setBend(value),
+  cutSource: source => audioEngine?.cutSource(source),
+  holdPad(scope) {
+    const wasChord = isChordScope(scope);
+    activeModifierScopes.add(scope);
+    if (wasChord) revoiceHeldNotes();
+    showMIDIActivity(scope.replace('_', ' '));
+    return ({ reset }) => {
+      activeModifierScopes.delete(scope);
+      // An edit can remove the chord while it still shapes held keys.
+      if (!reset && (wasChord || isChordScope(scope))) revoiceHeldNotes();
+    };
+  },
+});
 
 // CC mappings come from `cc <number>` triggers: the controller sweeps the
 // mapped variable across its [min, max] range, writing back into the text
 // like any panel edit
-function handleMIDIControlChange(ccNumber, ccValue) {
+function handleMIDIControlChange(port, channel, ccNumber, ccValue) {
   if (ccNumber === 64) {
-    setSustain(ccValue >= 64);
-  } else if (ccNumber === 120 || ccNumber === 123) {
-    stopAllNotes();
+    midiKeys.sustain(port, channel, ccValue >= 64);
+  } else if (midiKeys.channelMode(port, channel, ccNumber)) {
     return;
   }
 
   if (!document.hidden) pendingCCWrites.move(ccNumber, ccValue);
-}
-
-function setSustain(down) {
-  if (down === sustainDown) return;
-  sustainDown = down;
-  if (!down) {
-    for (const inputId of sustainedNotes) stopNote(inputId);
-    sustainedNotes.clear();
-  }
-}
-
-function midiNoteOff(inputId) {
-  if (sustainDown && noteHandles.has(inputId)) sustainedNotes.add(inputId);
-  else stopNote(inputId);
 }
 
 // A pad with a `pad N` section is a modifier (like a chord key); a pad
@@ -531,35 +534,23 @@ function isChordScope(scope) {
   return !!((chord && chord !== 'none') || instanceStore.getTriggerAttribute(scope, 'mode'));
 }
 
-function handleMIDIMessage(message) {
-  const [status, data1 = 0, data2 = 0] = message.data;
+function handleMIDIMessage(port, data) {
+  // A background tab must not play new notes or write controller changes.
+  if (document.hidden) return;
+  const [status, data1 = 0, data2 = 0] = data;
   const kind = status & 0xf0;
   const channel = status & 0x0f;
-  const noteOn = kind === 0x90 && data2 > 0;
-  const noteOff = kind === 0x80 || (kind === 0x90 && data2 === 0);
 
-  if (noteOn || noteOff) {
-    const scope = padScope(channel, data1);
-    if (scope) {
-      if (noteOn) activeModifierScopes.add(scope);
-      else activeModifierScopes.delete(scope);
-      if (isChordScope(scope)) revoiceHeldNotes();
-      showMIDIActivity(`pad ${data1 - PAD_BASE_NOTE + 1}`);
-      return;
-    }
-    const inputId = `midi-${channel}-${data1}`;
-    if (noteOn) {
-      sustainedNotes.delete(inputId);
-      startNote(inputId, data1, { velocity: data2 });
-    } else {
-      midiNoteOff(inputId);
-    }
+  if (kind === 0x90 || kind === 0x80) {
+    // Note-on with zero velocity is also a release. Ignore note-off velocity.
+    if (channel === PAD_CHANNEL && kind === 0x90 && data2) flushSync();
+    midiKeys.note(port, channel, data1, kind === 0x90 ? data2 : 0);
   } else if (kind === 0xb0) {
-    handleMIDIControlChange(data1, data2);
+    handleMIDIControlChange(port, channel, data1, data2);
     showMIDIActivity(`cc ${data1} · ${data2}`);
   } else if (kind === 0xe0) {
     const raw = ((data2 << 7) | data1) - 8192;
-    if (audioEngine) audioEngine.setBend(raw / (raw < 0 ? 8192 : 8191));
+    midiKeys.bend(port, channel, raw / (raw < 0 ? 8192 : 8191));
     showMIDIActivity(`bend ${raw > 0 ? '+' : ''}${raw}`);
   }
 }
@@ -580,31 +571,22 @@ function showMIDIActivity(text) {
   renderMIDIStatus();
 }
 
-// A controller unplugged mid-performance sends no note-offs: release every
-// MIDI note, lift the pedal, let go of held pads and centre the bend
-function releaseMIDIState() {
-  sustainDown = false;
-  sustainedNotes.clear();
-  for (const inputId of [...noteHandles.keys()]) {
-    if (inputId.startsWith('midi-')) stopNote(inputId);
-  }
-  let padsChanged = false;
-  for (const scope of [...activeModifierScopes]) {
-    if (scope.startsWith('pad_')) {
-      activeModifierScopes.delete(scope);
-      padsChanged = padsChanged || isChordScope(scope);
-    }
-  }
-  if (padsChanged) revoiceHeldNotes();
-  if (audioEngine) audioEngine.setBend(0);
+// A hidden page can miss note-offs and pedal changes. Keep this reset
+// separate from the playing keyboard and discard any queued knob writes.
+function clearMIDIState() {
+  pendingCCWrites.clear();
+  midiKeys.clear();
 }
+window.addEventListener('pagehide', clearMIDIState);
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearMIDIState(); });
 
 // Bind every input, and again whenever a device is plugged in or removed
 function bindMIDIInputs(midiAccess) {
   const names = [];
   for (const input of midiAccess.inputs.values()) {
-    input.onmidimessage = handleMIDIMessage;
-    if (input.state !== 'disconnected') names.push(input.name);
+    if (input.state === 'disconnected') continue;
+    input.onmidimessage = event => handleMIDIMessage(input.id, event.data);
+    names.push(input.name);
   }
   midiDeviceLabel = names.length ? names.join(', ') : '';
   if (!names.length) midiActivity = '';
@@ -617,7 +599,10 @@ if (navigator.requestMIDIAccess) {
       bindMIDIInputs(midiAccess);
       midiAccess.onstatechange = (event) => {
         const port = event && event.port;
-        if (port && port.type === 'input' && port.state === 'disconnected') releaseMIDIState();
+        if (port?.type === 'input' && port.state === 'disconnected') {
+          port.onmidimessage = null;
+          midiKeys.disconnect(port.id);
+        }
         bindMIDIInputs(midiAccess);
       };
     })
@@ -683,8 +668,8 @@ function isChordKey(key) {
 }
 
 function revoiceHeldNotes() {
-  for (const [inputId, { midiNote, velocity, instrument }] of [...heldNotes]) {
-    startNote(inputId, midiNote, { velocity, instrument, revoice: true });
+  for (const [inputId, { midiNote, ...options }] of [...heldNotes]) {
+    startNote(inputId, midiNote, { ...options, revoice: true });
   }
 }
 
