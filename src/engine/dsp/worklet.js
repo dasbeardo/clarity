@@ -342,9 +342,10 @@ export class Drive {
 // ---------------------------------------------------------------------------
 
 if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 'function') {
-  /** Per-channel state, grown when the input gains channels */
-  const perChannel = (list, count, make) => {
-    while (list.length < count) list.push(make());
+  // A stereo source can leave while a mono note continues. Keep that
+  // note's history, but never replay a missing channel when it returns.
+  const activeChannels = (list, count) => {
+    if (list.length > count) list.length = count;
     return list;
   };
 
@@ -381,14 +382,14 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
         return true;
       }
       this.playing = true;
-      const filters = perChannel(this.filters, input.length, () => new SVFilter(sampleRate, this.mode));
+      const filters = activeChannels(this.filters, output.length);
       const freq = params.frequency;
       const res = params.resonance;
       const n = output[0].length;
       for (let ch = 0; ch < output.length; ch++) {
         const x = input[Math.min(ch, input.length - 1)];
         const y = output[ch];
-        const f = filters[ch];
+        const f = filters[ch] ??= new SVFilter(sampleRate, this.mode);
         if (freq.length === 1 && res.length === 1) {
           f.tune(freq[0], res[0]);
           for (let i = 0; i < n; i++) y[i] = f.tick(x[i]);
@@ -463,13 +464,13 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
         return true;
       }
       this.playing = true;
-      const drives = perChannel(this.drives, input.length, () => new Drive());
+      const drives = activeChannels(this.drives, output.length);
       const amount = params.amount[0];
       const n = output[0].length;
       for (let ch = 0; ch < output.length; ch++) {
         const x = input[Math.min(ch, input.length - 1)];
         const y = output[ch];
-        const d = drives[ch];
+        const d = drives[ch] ??= new Drive();
         for (let i = 0; i < n; i++) y[i] = d.tick(x[i], amount);
       }
       return true;
