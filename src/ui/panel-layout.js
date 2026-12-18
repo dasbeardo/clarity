@@ -3,6 +3,13 @@
  * which sections share a card, how variables group. Used by panel.js.
  */
 
+// Only the display of a calculation is rounded. Keep literals, the
+// evaluator, the audio signal and the text at their original precision.
+export function expressionReadout(value) {
+  if (!Number.isFinite(value) || Number.isInteger(value)) return value;
+  return Math.abs(value) >= 1000 ? Number(value.toFixed(1)) : Number(value.toPrecision(4));
+}
+
 /**
  * A section's title as the document writes it: the store's internal
  * `key_1`, `pad_3`, `play_sparkle` print as "key 1", "pad 3", "play sparkle"

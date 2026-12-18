@@ -2,7 +2,7 @@ import { AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils } from '
 import { instanceStore } from '../dsl/instance-store.js';
 import { ExpressionEvaluator } from '../dsl/expression.js';
 import { variableSliderRange } from './write-back.js';
-import { sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables, isInherited, inheritedValue, shownAttributes } from './panel-layout.js';
+import { expressionReadout, sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables, isInherited, inheritedValue, shownAttributes } from './panel-layout.js';
 /**
  * ============================================================================
  * GENERIC UI GENERATOR
@@ -798,7 +798,7 @@ class UIGenerator {
         control.value = shown;
         this._applySliderFill(control);
         const usesExpression = actual && typeof actual === 'object' && actual.type === 'expression';
-        valueDisplay.textContent = this._formatValue(usesExpression ? resolved : shown, unit);
+        valueDisplay.textContent = this._formatValue(usesExpression ? expressionReadout(resolved) : shown, unit);
         showSource(raw);
         return usesExpression;
       };
