@@ -216,6 +216,46 @@ song
     expect(voices().filter(v => v.noteName === 'g4')).toEqual([held]);
   });
 
+  it('restores a missed sustained change inside a part without replaying held or short notes', () => {
+    const { player, parse, tick, voices } = setup();
+    player.start(parse(`loop dawn
+  track sky
+    note g4 for 2
+    note e4 for 8
+  track pulse
+    note c3
+  track pad
+    note f3 for 16
+song
+  2 bars sky pulse pad`), 120);
+    const pad = voices().find(v => v.noteName === 'f3');
+    tick(0.175);
+    tick(0.375);
+    tick(0.525); // the 150 ms gap misses two attacks at 0.5 s
+    const recovered = voices().find(v => v.noteName === 'e4');
+    expect(recovered).toMatchObject({ startTime: 0.525, releaseAt: 2.5 });
+    expect(voices().some(v => v.noteName === 'c3' && v.startTime >= 0.5)).toBe(false);
+    tick(0.8);
+    expect(voices().filter(v => v.noteName === 'e4')).toEqual([recovered]);
+    expect(voices().filter(v => v.noteName === 'f3')).toEqual([pad]);
+  });
+
+  it('skips a missed long gate when an exit leaves less than one beat to play', () => {
+    const { player, parse, tick, voices } = setup();
+    player.start(parse(`loop dawn
+  track sky
+    note g4 for 2
+    note e4 for 8
+song
+  2 beats sky`), 120);
+    tick(0.1);
+    tick(0.375);
+    tick(0.525);
+    expect(voices().some(v => v.noteName === 'e4')).toBe(false);
+    tick(1);
+    expect(player.running).toBe(false);
+  });
+
   it('does not expand long songs or run past the end after a stalled tab', () => {
     const { player, parse, tick, voices, transport } = setup();
     player.start(parse(loop + '\nsong\n  4095 bars sky\n  1 bar pulse'), 120);

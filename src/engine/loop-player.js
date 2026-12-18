@@ -324,9 +324,18 @@ export class LoopPlayer {
         restore = true;
       }
     }
-    from ??= Math.max(scheduled, now - 0.003);
+    // If the scheduler slept past its window, a long gate inside this
+    // cycle can still have bars left. Only consider previously unbooked
+    // attacks on the same plan. Already sounding tones keep their phase.
     const boundary = this._next?.origin ?? Infinity;
-    this._render(this._current, from, Math.min(boundary, this._until), restore);
+    const earliest = now - 0.003; // same tolerance as a live edit
+    let gap = null;
+    if (from == null && scheduled < earliest && scheduled >= this._current.origin) {
+      const minimumEnd = now + 60 / this._current.tempo;
+      if (boundary >= minimumEnd - EPSILON) gap = { start: scheduled, end: now, minimumEnd };
+    }
+    from ??= Math.max(scheduled, earliest);
+    this._render(this._current, from, Math.min(boundary, this._until), restore, gap);
     if (boundary < this._until - EPSILON) {
       if (from <= boundary + EPSILON) this._trimSustains();
       this._render(this._next, Math.max(from, boundary), this._until);
@@ -342,8 +351,8 @@ export class LoopPlayer {
     this._wake = wake;
   }
 
-  _render(plan, from, until, restore = false) {
-    if (!this._spans) return this._renderNotes(plan, from, until, restore);
+  _render(plan, from, until, restore = false, gap = null) {
+    if (!this._spans) return this._renderNotes(plan, from, until, restore, Infinity, gap);
     // A part entering halfway through a note plays just its remainder.
     // Cap each release at the exit, even if that exit is many bars away.
     for (let i = this._spanIndex; i < this._spans.length; i++) {
@@ -352,11 +361,11 @@ export class LoopPlayer {
       if (start >= until - EPSILON) break;
       if (end <= from + EPSILON) continue;
       const cycle = cycleFor(plan, span);
-      if (cycle) this._renderNotes(cycle, Math.max(from, start), Math.min(until, end), restore || start >= from - EPSILON, end);
+      if (cycle) this._renderNotes(cycle, Math.max(from, start), Math.min(until, end), restore || start >= from - EPSILON, end, gap);
     }
   }
 
-  _renderNotes(plan, from, until, restore, exit = Infinity) {
+  _renderNotes(plan, from, until, restore, exit = Infinity, gap = null) {
     const { attacks, origin, seconds, period, velocity, patch } = plan;
     // Jump over a stalled tab's missed cycles. Derive every timestamp from
     // the same origin so neither stalls nor rounding can shift the grid.
@@ -365,13 +374,17 @@ export class LoopPlayer {
       if (at >= until - EPSILON) return;
       for (const attack of attacks) {
         const when = at + attack.start * seconds;
-        if (!restore && when < from - EPSILON) continue;
+        const missed = !restore && when < from - EPSILON;
+        if (missed && (!gap || when < gap.start - EPSILON)) continue;
         if (when >= until - EPSILON) return;
         for (const { midi, end } of attack.notes) {
           const release = Math.min(at + end * seconds, exit);
-          if (release > from + EPSILON) {
-            this._sound(this._voices, attack.root, midi, restore ? Math.max(when, from) : when, release, velocity, patch);
-          }
+          if (release <= from + EPSILON) continue;
+          // Skip late percussive hits. Restore a sustain only with at
+          // least a beat left before its release or the next edit.
+          if (missed && release < gap.minimumEnd - EPSILON) continue;
+          const start = missed ? gap.end : restore ? Math.max(when, from) : when;
+          this._sound(this._voices, attack.root, midi, start, release, velocity, patch);
         }
       }
     }
