@@ -87,7 +87,7 @@ Elements inherit unless set expressly.
 | --- | --- |
 | `schemas.js` | Components, sections, attributes, modulation rules. |
 | `parser.js` | Text to store, in two passes; errors and warnings with line numbers and "did you mean"; trailing `#` comments; the source map. |
-| `instance-store.js` | The parsed instrument: components by scope (global, or inside a `note`/`key`/`pad` section), section attributes, variables with ranges and per-section overrides, and a registry that keeps names unique. One shared `instanceStore`. |
+| `instance-store.js` | The parsed instrument: components in global, `instrument`, `note`, `key` or `pad` scope, section attributes, variables with ranges and per-section overrides, and a registry that keeps names unique. The editor and engine use separate stores so a loop can retain its last valid sound. |
 | `expression.js` | Safe arithmetic over numbers and variable names (`rate vibrato_rate * 2`). |
 | `chords.js` | Chord names and their intervals. |
 | `name-pool.js` | Words for naming what the palette inserts. |
@@ -103,12 +103,17 @@ find the line a control writes to, and to place diagnostics.
 | File | What it does |
 | --- | --- |
 | `engine.js` | `AudioEngine`: the master chain, notes and voices. `noteOn` works out the chord (held key or pad, then `note c4`, then `note c`, then master), voices it, and returns a handle holding every voice it started, so `noteOff` never recomputes anything. Arpeggios, strums and the bass line are scheduled here. Voice stealing past 64 voices. |
+| `audio-recovery.js` | Coalesces resume requests on the shared audio context. An explicit gesture can retry a stalled request. Offline renderers own their own time. |
+| `recording.js` | Encodes the existing master stream. Retains chunks across encoder errors and uses the recorded media type for the file extension. |
 | `voice.js` | One sounding tone: oscillator, its own filter (one per note), envelope, volume, velocity and chord balance, section effects. Re-reads the store on `refresh()`, so a held note follows edits. |
+| `src/engine/h1/index.js` | Loads and compiles the binary once, registers the worklet per audio context and manages a separate gate per note. An explicit `prepareH1` call retries a failed load. Scheduled notes reuse the pending or failed attempt. |
+| `src/engine/h1/processor.js` | Renders Kalimba and Aurora with one WebAssembly instance per note. See [h1 sources, license and rebuild](vendor/h1/README.md). |
 | `component-factory.js` | Builds Web Audio nodes for components by role: processors (filters, effects, compressor) and modulators (lfo, noise, envelope, and the built-in velocity, key and bend). The master limiter. |
 | `modulation.js` | One reading of modulation for every attribute: its own line plus any on the variables it uses. `live` modulations connect a node to an AudioParam; `note` ones (envelope times, octave, arpeggio rate) are computed as each note or step starts. |
 | `envelopes.js` | ADSR scheduling that records breakpoints, so a release starts from the exact current level without clicks. |
 | `voicing.js` | Chord voicing as pure functions: close, open, drop2, spread, register, voice leading. |
 | `transport.js` | Lookahead scheduler for arpeggio and bass steps; times are absolute, so the engine's `when` arguments work for scheduled and live notes alike. |
+| `song-clock.js` | Converts elapsed time to score position while a selected section repeats. Projects a bounded set of spans for lookahead. |
 | `loop-player.js`, `track-player.js` | Play a loop's tracks, phrases and song sections on the transport, through the engine's voices. A track can name an `instrument`. |
 | `resolve.js` | Turns a stored value (number, variable, expression) into a number for a given scope. |
 | `param.js`, `noise.js` | Smooth AudioParam changes; the shared noise buffer. |
@@ -117,6 +122,9 @@ find the line a control writes to, and to place diagnostics.
 
 The master chain is
 `voices -> bus -> [compressor] -> [filter] -> [effect] -> [limiter] -> [volume modulation] -> master gain -> output`.
+The visualizer and recorder tap the master gain. An emergency stop retires the old input and effect chain together, leaving those taps connected. Normal edits reuse the input.
+
+The [live playback notes](docs/voices/performance.md) describe the two clocks, track comparisons, mute boundaries and how to run the rendering checks.
 
 ### Two engines
 
@@ -130,7 +138,6 @@ modulation, write-back and live edits don't know the difference. A
 processor's signature names its engine, so switching rebuilds the master
 chain; notes started after the switch use the new choice. The switch sits
 beside "playing" above the keyboard.
-The visualizer and recorder tap the master gain.
 
 ### `src/editor/` — the text
 
@@ -145,6 +152,8 @@ The visualizer and recorder tap the master gain.
 | `doc-merge.js` | Applies outside edits (Claude, Format) as small diffs, so the caret and undo behave. |
 | `variable-links.js` | A variable's name links to its definition (Cmd/Ctrl-click or F12). |
 | `section-colors.js`, `appearance.js` | Section colour dots; text size and line spacing. |
+| `control-edits.js` | Reads named controls and CC assignments from a fresh parse. Validates the complete proposed text before returning one set of changes. Only direct references and the panel’s exact linear ranges can be rewritten. |
+| `instrument-choice.js` | Prepares one CodeMirror edit and a temporary patch. New instruments parse against an isolated store. |
 | `loop-edits.js` | Text edits the sequencer makes: add a loop, track, phrase or song, append and extend steps. |
 
 ### `src/ui/` — everything around the text
@@ -152,6 +161,18 @@ The visualizer and recorder tap the master gain.
 | File | What it does |
 | --- | --- |
 | `panel.js`, `panel-layout.js` | The instrument panel, generated from the store and schemas. |
+| `voice-panel.js` | Finds linked controls and draws portraits from the same resolved settings used for sound. Daybreak’s landscape follows the pair of linked voices, regardless of their names. |
+| `control-links.js` and `setting-destinations.js` | Show what each global variable moves, including ordinary components alongside the voice destinations. The editor owns each saved link. |
+| `cc-scale.js` | Maps the inline ruler to learnable CC numbers and tracks touch drags anywhere on the scale. The hardware position uses the original variable slider. |
+| `midi-learn.js` | Captures the first eligible CC for confirmation. Manual entry discards any observed physical position. |
+| `midi-pickup.js` | Follows one absolute controller through contact with the written value. A skipped crossing sets a temporary anchor until either end stop. |
+| `midi-keys.js` | Remembers the note or pad chosen at key-down. Owns pedals by port and channel, plus shared pad references and pitch bend ownership. |
+| `midi-controls.js` | Keeps pickup state by input, channel and CC. Checks every crossing and commits one change set per frame. The app flushes the parser before resolving mappings. Intervening text edits clear queued input. |
+| `performance-screen.js` | Shares a screen wake lock between playback and recording. Releases late grants and yields to the browser if it revokes the lock. |
+| `instrument-audition.js` | Manages the temporary sound strip, comparison gestures, loading and cancellation. Only Keep dispatches the prepared change. |
+| `audio-controls.js`, `take-recorder.js` | Bind emergency silence, audio resume and take capture to the top bar, keyboard and download link. |
+| `held-keys.js` | Maps physical key codes and pointer IDs to piano keys. The first press starts the note or modifier and the last release ends it. MIDI keeps its own handles. |
+| `compact.js`, `key-layout.js` | Reuse the piano keys on small screens, handle paging while held and keep numeric fields above the phone keyboard. |
 | `write-back.js` | Pure functions for panel-to-text edits. |
 | `filter.js` | The panel filter field. |
 | `help.js`, `cheatsheet.js`, `dialog.js` | The About dialog, the schema-generated syntax cheatsheet, and the focus handling they share. Only one is open at a time. |
@@ -168,14 +189,14 @@ The visualizer and recorder tap the master gain.
 
 | File | What it does |
 | --- | --- |
-| `main.js` | Entry point: fonts, then `app.js`. |
+| `main.js` | Loads the application and compact layout. |
 | `app.js` | Wires it all together: the parse and apply pipeline, write-back, the computer keyboard and MIDI (notes, bend, sustain, pads, CC), recording, the instrument library, share links, palette commands and layout. |
 | `seed-document.js` | The instrument a first visit opens with. |
 | `presets.js` | The starters, plain documents like the seed. |
 | `first-light.js` | The First Light starters: a multi-track loop and its full song. |
 | `track-instruments.js` | The sounds a track can choose, and new instrument definitions. |
 | `instruments.js` | The named-instrument library in localStorage. Unnamed work about to be replaced is kept there as "untitled, <date>". |
-| `share.js` | Share links: the document, deflate-compressed and base64url-encoded, in `#doc=`. Older uncompressed links still open. |
+| `share.js` | Reads and writes base64url documents in `#doc=`, using deflate when available. Resolves explicit `#starter=` links and the optional first-visit starter. |
 
 The working document autosaves to localStorage (`clarity.doc`) on every
 parse.
@@ -193,15 +214,32 @@ panel's button explains how to run Clarity locally instead.
 
 ## Tests
 
-`npm test` runs Vitest in Node (`test/`). The engine tests use a fake
-AudioContext (`test/helpers/fake-audio.js`). The seed document, every
+`npm run check` runs the Vitest suite, builds the editor and checks the packaged
+h1 processor, WebAssembly, references and MIT notice. To check a staged
+subpath build, run `node scripts/check-voices.mjs path/to/clarity` with the
+folder containing the built `index.html`. Both commands work offline once
+dependencies are installed.
+
+`npm test` includes `test/` and the [audition study](design/audition/README.md).
+The study imports the parser, player and UI helpers. The editor has no
+dependency on the study. The rendering tests execute the shipped worklet
+and binary. Most engine tests use a fake AudioContext
+(`test/helpers/fake-audio.js`). The seed document, every
 starter and every block of the syntax reference must parse without errors
-or warnings, so a language change that breaks one fails the build.
+or warnings, so a language change that breaks one fails the test suite.
 `e2e-driver.html` and `audio-render-test.html` are manual in-browser
 harnesses for the dev server.
 
+## Reviewing changes in the fork
+
+- **Score edits** should preserve comments, unrelated parts and links. Test the exact text after one Undo. Keep playback-only choices outside the score.
+- **Audio changes** should cover simultaneous notes, cancellation, release and failed loading. Listen with a plain oscillator, Daybreak and the long Horizon note in First Light. A meter verifies signal. It cannot tell you how a transition sounds.
+- **Controls** need a keyboard path, a visible focus state and usable touch targets. Check the small Safari viewport with the keypad open, plus desktop, reduced motion and the affected palette tokens. Use a device for simultaneous touches and latency.
+- **Hand-off** works best when a fix, an instrument and a design study each have their own commit. Include the regression test with the change. Record the tested base and prerequisites in the [adoption guide](https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks). Keep hosting changes separate.
+
 ## Adding things
 
+- **A new instrument voice** starts in `VOICE_SCHEMAS`. Its attribute order is the order passed through `voiceValues` to the DSP. Check the parameter mapping with distinct values, update the audio adapter and add a reference render. Check the starter, editor hints and portrait with defaults and linked controls.
 - **A new attribute:** add it to the schema. The parser, panel, palette,
   highlighting and cheatsheet pick it up. If it is a number the engine must
   hear, read it where the node is built (`component-factory.js` or

@@ -6,7 +6,17 @@ sound, every number gets a control in the panel beside the text, and a
 keyboard runs along the bottom. Play it with your computer keys or a MIDI
 controller.
 
-Try it at **https://npyati.github.io/clarity/**
+[Play Nick Pyati’s original Clarity](https://npyati.github.io/clarity/) · [Choose individual fixes and features](https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks)
+
+This fork adds Kalimba, Aurora and [live performance controls](#playing-live). [Run it locally](#running-it-locally),
+open **starters → Daybreak**, press **play** and move **dawn**. The
+[separate audition study](design/audition/README.md) compares three ways
+to try a sound before writing it into the score.
+
+**[Music guide](docs/guide.md)** · Start with one bar, follow the entrances in
+First Light, then shape two voices with a single knob. Open **help → Music
+guide** or choose **Music Guide** in the command palette to see the diagrams
+and open the examples in the editor.
 
 ## An instrument
 
@@ -33,14 +43,45 @@ changes with it: the text is always the instrument.
   the other hand. The starting document puts chords on 1 to 8.
 - A `play` section strums or arpeggiates held chords and `bass` adds a bass
   line under them; both keep time with `master` `tempo`.
-- MIDI works without setup: notes with velocity, pitch bend (range set by
+- With MIDI support, permission and a connected controller you can play
+  notes with velocity, pitch bend (range set by
   `master` `bend`), the sustain pedal, pads on channel 10 (`pad 1` to
   `pad 16`, held like chord keys) and knobs (`cc 74` with `controls cutoff`
-  drives a variable across its range).
+  drives a variable across its range). Knob changes follow the latest
+  valid score. Typing before the next animation frame cancels a pending
+  knob edit. Hidden tabs ignore MIDI input.
 - The display under the right pane switches between Terrain and Trace when
   you tap it. A `display` section colours Terrain: `front pink` fills the
   front slice, and `slices colors` gives each slice the next palette colour,
   which it keeps as it moves back (or name them: `slices pink blue yellow`).
+
+## Comparing engines
+
+Tap **new engine** or **classic engine** beside **playing** to switch while
+the song runs. On a phone, scroll down to the readout. The switch changes
+the shared effects and the sound of new notes. It leaves the score alone.
+Clarity remembers the choice on this browser. Use `?engine=classic` or
+`?engine=new` before the `#` in a link to try either for one visit.
+
+Nick Pyati’s new engine is the default. It adds a custom filter, reverb
+and drive, darker echoes and slight tuning differences between oscillators.
+If the audio module cannot load, the switch shows **classic engine** and
+stays disabled. Try the [listening check](docs/voices/performance.md#comparing-engines)
+with Plain Lead, Daybreak and First Light.
+
+## Playing live
+
+Try **First Light**. Press **play**, select **horizon** and choose **+ aurora** under **sound**. The new sound joins the sustained G in progress. Press **hold for haze** to hear the original. Release to return to Aurora.
+
+- **Keep** writes the assignment and any new definition in one undoable edit. **Cancel** leaves the score alone. A sound change affects only the selected part and new keys you play. Notes already under your fingers keep their original sound.
+- **Mute** a track with its speaker. Turn on **mute on beat** in **arrange** (**steps** on a phone) to line up changes with the next beat. A coloured line under the speaker means a change is queued. Tap it again before the beat to cancel. Mutes leave the text untouched.
+- **Repeat a section** by tapping its name beside the song map during playback. Adjacent rows with the same label repeat together. For an unlabelled row use **repeat**. Tap again to finish the current pass and continue. The map follows the score while the clock counts the full take.
+- **Stop** ends the sequence. Use the crossed speaker or press **Esc twice** to silence keys, loops, arpeggios and effect tails together. If the browser interrupts audio, tap **resume**.
+- **Record** with the circle in the top bar. It captures the master output, including effects and live comparisons. Tap the square next to the timer, then **save take** before closing the page. Changing apps stops playback and ends the recording. No microphone is involved.
+
+Clarity asks the browser to keep the screen awake during playback and recording. The request ends when both stop. If the browser declines or releases it, the editor can show **Screen may dim or lock**. Keep the page visible throughout the take.
+
+A controller’s All Notes Off affects its own input and channel. The song keeps playing. Use the crossed speaker to silence everything. See the [rehearsal checks](docs/voices/performance.md) for a short soundcheck and timing tests.
 
 ## Writing
 
@@ -76,7 +117,7 @@ The full reference is in the app: open the command palette and choose
 
 The sequencer under the panes plays a loop written in the document. Choose
 **+ loop** in the top bar to start one. The sequencer, its notation and the
-First Light starters are by Corey (dasbeardo).
+First Light starters are by Corey Bricker.
 
 Try this two-bar phrase. Watch the last G through the change from a suspended fourth to a dominant seventh. The thick stroke follows the root. The thin strokes below it show the two chords.
 
@@ -177,8 +218,8 @@ The G rings through the first three bars without a new attack. It drops out for 
 
 - One bar is four beats. Use positive whole numbers of either unit, up to 4096 bars in total. A song can go before or after the loop.
 - The small map above the tracks shows the entire song. Each lane follows one track in score order. Click a section to find its row, or **song** to jump to the beginning of the arrangement. The large ruler still follows the selected track.
-- A song plays once and lets the last notes ring out. Omit the song block to keep looping. The speaker buttons work independently of the score.
-- Notes and instrument assignments still change on the track's next repeat. Changes to the song, tempo or set of playing tracks take effect on the next Play. Include a new track by adding its name to the rows where you want to hear it.
+- By default a song plays once and lets the last notes ring out. Omit the song block to keep looping. The speaker buttons work independently of the score.
+- Notes and instrument assignments typed into the score change on the track's next repeat. Changes to the song, tempo or set of playing tracks take effect on the next Play. Include a new track by adding its name to the rows where you want to hear it.
 
 ### Named phrases
 
@@ -219,7 +260,9 @@ oscillator soft
 
 ### Give a track its own sound
 
-In **First Light**, select **melody** and play a key. The keyboard and the panel now use **reed**. With playback stopped, try **+ glass** in the sound menu. You'll hear a preview. Choose **edit** to find the new instrument in the score. Return to the notes by clicking the track name.
+In **First Light**, select **melody** and play a key. Both the keyboard and the panel use **reed**. Choose **+ glass** in the sound menu. While stopped, Clarity plays a short example. While playing, the part changes in time with the band. Choose **keep glass**, then **edit** to find the new instrument in the score.
+
+Choosing a sound switches the keyboard to Try. With the piano focused, use the left and right arrows to browse, hold Shift to compare, press Enter to keep or Esc to cancel. Editing the score, switching parts or stopping playback closes the preview. The original stays on the track label until you keep a sound.
 
 The track names the instrument it plays. The left margin is where you define that sound. Here the bass uses a short triangle wave while the upper part plays the global sine wave.
 
@@ -247,15 +290,42 @@ oscillator air
   volume 12
 ```
 
-- Choose an existing name to share its controls across tracks. A **+** in the menu creates an independent definition from a starter sound. Undo once to remove both the new definition and its assignment.
+- Choose an existing name to share its controls across tracks. Keeping a **+** choice creates an independent definition from a starter sound. Undo once to remove both the new definition and its assignment.
 - An oscillator-based instrument uses its own oscillators. Add filters, pan or modulation inside it. Attack, decay, sustain and release each fall back to the master setting if omitted. Use unique component names across the document. Put reverb and delay on the shared master output.
-- Switching instruments during playback takes effect when that track next repeats. The keyboard can try the new sound immediately. Choose **global patch** or remove the assignment to use the main sound.
+- Choose **global patch** when the document has a playable global sound. A track without an assignment can be silent in a document that only has named instruments. Typed changes and text undo follow the track’s normal repeat boundary.
 
-### Kalimba and Aurora
+### One knob, several settings
+
+Open **Daybreak**. Tap the dotted **ripple** label and choose **dawn** under **follows**. Try 9 and 43 for the endpoints. Link **room → mix** the same way, this time from 25 to 8. Moving Dawn now brightens both voices and brings them closer as the reverb fades. The [complete score](docs/voices/daybreak-cc74.txt) starts with the original sound.
+
+Tap **learn** beside Dawn. Turn an absolute MIDI knob, drag the numbered scale or type the CC number. Confirm with **link**. If a different control already uses that CC, confirm the move separately. A hollow tick shows the physical knob. Turn toward the solid handle until they meet. The next movement takes control.
+
+The panel writes ordinary Clarity text. For example, this makes an oscillator louder and dries up its reverb with one move.
+
+```clarity
+variable distance = 50 [0, 100]
+
+cc 74
+  controls distance
+
+oscillator bell
+  wave sine
+  volume distance
+
+master
+  effect room
+
+reverb room
+  mix 60 - distance * 50 / 100
+```
+
+To start from scratch, tap a numeric setting’s dotted label and choose **new control**. Give it a name. Link other settings to that name, each with its own endpoints. **Swap** reverses the motion. **Unlink** freezes one setting. Tap the **cc** tag and choose **remove cc** with its number to remove an input. The [performance guide](docs/voices/performance.md#learn-and-pickup) covers live pickup, assignment scope and undo.
+
+### Kalimba and Aurora in this fork
 
 Open **starters → Daybreak** and press **play**. The first two beats are Kalimba alone. Aurora holds the harmony underneath. Move **dawn** to change the hardness of the strike and the brightness of the pad at once. **Unlink** keeps the current value on that line and lets the other voice keep following the variable.
 
-In **First Light**, try **+ kalimba** on **keys** and **+ aurora** on **horizon**. Each choice writes an editable instrument into the document. Pick a track to play its sound on the keyboard or MIDI. Without a loop, put the cursor in a voice's definition to play it.
+In **First Light**, try **+ kalimba** on **keys** and **+ aurora** on **horizon**. Choose **keep** to write a new, editable instrument into the document. Pick a track to play its sound on the keyboard or MIDI. Without a loop, choose an instrument in the **keys** menu above the keyboard. Moving the cursor leaves that choice in place.
 
 A named instrument can contain one `voice kalimba` or `voice aurora` in place of oscillators. Type either name after `voice` or insert the instrument with **/**. Indent controls two more spaces. Each accepts a number from 0 to 100, a variable such as `mallet dawn`, or an expression. Omitted controls use the defaults below.
 
@@ -264,7 +334,7 @@ A named instrument can contain one `voice kalimba` or `voice aurora` in place of
 | Kalimba | `mallet 62` strike hardness · `ripple 25` beating · `linger 57` ringing time · `sink 7` downward bend |
 | Aurora | `glow 56` brightness · `halo 37` resonance · `drift 30` detuning · `surge 43` swell |
 
-Both voices use their own envelopes. Set instrument stages explicitly to shape the sound further. The master volume, processors and effects still apply. These [h1 voices](vendor/h1/README.md) need AudioWorklet and WebAssembly over HTTPS or localhost. Recipients need a version of Clarity that supports these voices.
+Both voices use their own envelopes. Set instrument stages explicitly to shape the sound further. The master volume, processors and effects still apply. These [h1 voices](vendor/h1/README.md) need AudioWorklet and WebAssembly over HTTPS or localhost. Share scores with another copy of this fork that supports the same voice names.
 
 ## Commands
 
@@ -276,12 +346,13 @@ layout.
 - Your document saves in the browser as you type. *Save Instrument*
   (Cmd/Ctrl+S) names it and adds it to your library; *Open Instrument*
   switches between saved ones.
-- *Copy Share Link* puts the whole instrument, compressed, into a URL.
-  Opening a link, a starter or another instrument never loses unsaved work:
-  it is kept in the library as "untitled" with a date, and a notice under
-  the editor offers to go back.
-- *Start Recording* captures the output; *Stop Recording & Download* saves
-  it as a .webm file.
+- *Copy Share Link* puts the whole instrument in the URL fragment. If the
+  browser cannot compress it, the link is longer and still opens.
+  Before opening a link, a starter or another instrument, Clarity keeps
+  unnamed work in the library under “untitled” with a date. The notice
+  offers to go back. If the save fails, the current document stays open.
+- *Start Recording* captures the master output. *Stop Recording & Download*
+  saves the browser’s audio format, typically WebM or M4A.
 
 ## Running it locally
 
@@ -292,6 +363,7 @@ npm ci          # install
 npm run dev     # start at http://localhost:5173
 npm test        # run the tests
 npm run build   # build the static site into dist/
+npm run check   # run tests, build and verify the packaged audio files and license
 ```
 
 Running locally also turns on the Claude panel (the *claude* button, or
@@ -301,12 +373,12 @@ and signed in, works only on the development server, and answers only
 requests from the page on your own machine. On the published site the
 button explains how to set this up instead.
 
-Pushing to `main` tests, builds and publishes the site through GitHub
-Actions.
+The existing GitHub Pages workflow targets `main`. Local builds and
+checks leave the published site untouched.
 
 ## How it is built
 
 [ARCHITECTURE.md](ARCHITECTURE.md) walks through the modules and how a
-line of text becomes sound.
+line of text becomes sound. The [selection guide](https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks) lists standalone patches, prerequisites and listening checks.
 
 Built in 2026 by Nick Pyati.
