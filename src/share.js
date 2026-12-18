@@ -34,7 +34,12 @@ const canCompress = () => typeof CompressionStream === 'function' && typeof Deco
 export async function encodeShare(text) {
   const bytes = new TextEncoder().encode(text);
   if (!canCompress()) return bytesToBase64Url(bytes);
-  return COMPRESSED + bytesToBase64Url(await pipe(bytes, new CompressionStream('deflate-raw')));
+  try {
+    return COMPRESSED + bytesToBase64Url(await pipe(bytes, new CompressionStream('deflate-raw')));
+  } catch {
+    // Some browsers provide streams but don't support raw deflate.
+    return bytesToBase64Url(bytes);
+  }
 }
 
 /** The document in a payload; throws if it can't be read (cut off, mangled) */

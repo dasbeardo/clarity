@@ -945,6 +945,16 @@ function saveInstrument(view, { askName = false } = {}) {
 // Text that is never worth keeping: it can be opened again any time
 const replaceableTexts = () => [SEED_DOCUMENT, ...PRESETS.map(p => p.doc)];
 
+// A failed save must leave the editor and its undo history intact,
+// including when "go back" would otherwise discard a modified starter.
+function keepBeforeSwitch(name, text) {
+  const kept = library.keepCurrent(name, text, replaceableTexts());
+  if (kept?.failed) {
+    showNotice("Couldn't save this instrument in the browser. Your work is still here. Copy the text before switching.");
+  }
+  return kept;
+}
+
 /**
  * Put another document in the editor without losing the one there: a
  * named instrument is saved first; unnamed work is kept in the library as
@@ -957,18 +967,8 @@ function switchTo(view, name, text, { opened = null } = {}) {
   const prevText = view.state.doc.toString();
   if (prevText === text && prevName === name) return true;
 
-  let kept = null;
-  if (prevName && library.has(prevName)) {
-    library.save(prevName, prevText);
-    kept = { name: prevName, named: true, created: false };
-  } else {
-    const result = library.keepUnnamed(prevText, { skip: replaceableTexts() });
-    if (result?.failed) {
-      showNotice('Your work couldn\'t be kept (the browser\'s storage is full), so it was not replaced. Save or copy it first.');
-      return true;
-    }
-    if (result) kept = { ...result, named: false };
-  }
+  const kept = keepBeforeSwitch(prevName, prevText);
+  if (kept?.failed) return true;
 
   library.setCurrent(name);
   replaceDocument(view, text);
@@ -995,8 +995,7 @@ function goBack(view, kept, openedText) {
   if (text === null) return;
   const nowText = view.state.doc.toString();
   const nowName = library.current();
-  if (nowName && library.has(nowName)) library.save(nowName, nowText);
-  else if (nowText !== openedText) library.keepUnnamed(nowText, { skip: replaceableTexts() });
+  if (nowText !== openedText && keepBeforeSwitch(nowName, nowText)?.failed) return;
 
   if (kept.named) {
     library.setCurrent(kept.name);

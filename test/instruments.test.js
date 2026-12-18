@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createLibrary, untitledName } from '../src/instruments.js';
 import { encodeShare, decodeShare, sharePayload } from '../src/share.js';
 
@@ -109,5 +109,31 @@ describe('Share links', () => {
     expect(sharePayload('#doc=abc')).toBe('abc');
     expect(sharePayload('#other')).toBe(null);
     expect(sharePayload('')).toBe(null);
+  });
+});
+
+describe('Keeping a score when switching starters', () => {
+  it('blocks a failed save for both named and unnamed work without losing the old version', () => {
+    const storage = memoryStorage();
+    const lib = createLibrary(storage);
+    lib.save('piece', 'instrument a');
+    storage.setItem = () => { throw new Error('quota'); };
+    expect(lib.keepCurrent('piece', 'instrument b').failed).toBe(true);
+    expect(lib.keepCurrent(null, 'instrument b').failed).toBe(true);
+    expect(lib.get('piece')).toBe('instrument a');
+    expect(lib.keepCurrent('piece', 'instrument a')).toMatchObject({ named: true });
+    expect(lib.keepCurrent(null, 'seed', ['seed'])).toBe(null);
+  });
+
+  it('still encodes a readable link when raw deflate is unavailable', async () => {
+    vi.stubGlobal('CompressionStream', class { constructor() { throw new TypeError(); } });
+    try {
+      const doc = 'instrument dawn\n  voice aurora';
+      const payload = await encodeShare(doc);
+      expect(payload.startsWith('z.')).toBe(false);
+      expect(await decodeShare(payload)).toBe(doc);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

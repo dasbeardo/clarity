@@ -90,6 +90,14 @@ export function createLibrary(storage = globalThis.localStorage) {
       const name = untitledName(date, this.names());
       return this.save(name, doc) ? { name, created: true } : { name: null, failed: true };
     },
+    keepCurrent(name, doc, skip = []) {
+      if (name && this.has(name)) {
+        return this.get(name) === doc || this.save(name, doc)
+          ? { name, named: true, created: false } : { failed: true };
+      }
+      const kept = this.keepUnnamed(doc, { skip });
+      return kept ? { ...kept, named: false } : null;
+    },
     current() {
       try {
         return storage.getItem(CURRENT_KEY) || null;
