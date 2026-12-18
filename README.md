@@ -64,7 +64,7 @@ Everything in this table works with Clarity’s own sounds. See the [feature tab
 > [!WARNING]
 > **Only Kalimba and Aurora use third-party sound code** from [Jake Handy’s h1 firmware](H1.md). Nick’s engine, all 16 fixes and the features above work without h1.
 
-**Daybreak** is an original Clarity starter by Corey Bricker. Its [score and **dawn** control](https://github.com/dasbeardo/clarity/blob/57997ddccd1105722f6fd9c1d3ed5bcfcdf57449/src/presets.js#L72-L157) link Kalimba’s attack and Aurora’s brightness to one slider.
+**Daybreak** is an original Clarity starter. Its [score and **dawn** control](https://github.com/dasbeardo/clarity/blob/57997ddccd1105722f6fd9c1d3ed5bcfcdf57449/src/presets.js#L72-L157) link Kalimba’s attack and Aurora’s brightness to one slider.
 
 - [Daybreak](features/h1-daybreak.patch) includes both voices, the controls and the score.
 - [Voice renderer](features/h1-renderer.patch) adds the two voices without the starter or editor controls.
