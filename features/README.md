@@ -1,6 +1,6 @@
 # Optional features
 
-[Selection guide](../README.md) · [Fixes](../fixes/README.md) · [Complete app](../LIVE.md)
+[Selection guide](../README.md) · [Fixes](../fixes/README.md) · [Complete app](../LIVE.md) · [About h1 and the FM‑1](../H1.md)
 
 Choose the name in the first column. The [picker](../pick.mjs) includes the dependencies in the middle column, including their own prerequisites. A dash means the file applies directly to Nick’s `fad9ae3`. Numbers count passing tests on the base plus that selection. Each of these selections also passed a production build.
 
@@ -35,7 +35,7 @@ node ../clarity-picks/pick.mjs h1-daybreak
 node ../clarity-picks/pick.mjs 01 11 engine-tests
 ```
 
-- **Sound.** `h1-daybreak` includes the renderer. If it is already installed, use [the editor-only upgrade](daybreak-after-h1.patch) directly. Both paths produced identical files. The full sound uses Jake Handy’s h1 KOI and TIDE algorithms. Keep the [source and rebuild notes](https://github.com/dasbeardo/clarity/blob/cbx/clarity-live/vendor/h1/README.md) and [MIT notice](https://github.com/dasbeardo/clarity/blob/cbx/clarity-live/public/h1-LICENSE.txt) together. The new voices need AudioWorklet and WebAssembly on HTTPS or localhost.
+- **Experimental voices.** Corey’s [FM‑1 experiment](../H1.md) uses two sounds from Jake Handy’s h1 firmware. Skip `h1-renderer`, `h1-daybreak` and `audition-study` to leave them out. `h1-daybreak` includes the renderer. If it is already installed, use [the editor-only upgrade](daybreak-after-h1.patch) directly. Both paths produced identical files. Keep the [source and rebuild notes](https://github.com/dasbeardo/clarity/blob/cbx/clarity-live/vendor/h1/README.md) and [MIT notice](https://github.com/dasbeardo/clarity/blob/cbx/clarity-live/public/h1-LICENSE.txt) together. The new voices need AudioWorklet and WebAssembly on HTTPS or localhost.
 - **Control.** Start with `pickup` for handwritten CC mappings. `midi-learn` adds the panel, one-step undo and ranges. It works with ordinary oscillators. Try `variable sun = 50 [0, 100]` and set an oscillator’s volume to `sun`. Learn CC 74. Moving from 0 to 5 should leave 50 untouched. Cross the midpoint and continue to the end to reach 100.
 - **Arrangement.** `section-repeat` pulls in 10, 14, track audition and beat mutes. The tools share a scheduler. Shortening an envelope must move the source stop too. Listen for a held note across the boundary, then leave the repeat in time.
 - **Comparison.** A running `TrackPlayer` takes `previewInstrument(trackName, patch)`. Hold `compareInstrument(true)` for the original and use `false` to return. Finish with `cancelInstrument()` or `keepInstrument()`. When keeping, update the written assignment and queue the matching parsed score. The [integrated chooser](https://github.com/dasbeardo/clarity/blob/cbx/clarity-live/src/ui/instrument-audition.js) shows the UI side.

@@ -14,6 +14,8 @@ There are three branches. Pick the smallest one that serves the change you want.
 | Review fixes as commits | [**Repairs**](https://github.com/dasbeardo/clarity/tree/cbx/clarity-repairs) starts at your engine revision. One commit per numbered fix. No new instruments or performance features. |
 | Hear and play everything together | [**Live**](https://github.com/dasbeardo/clarity/tree/cbx/clarity-live) contains Repairs, Daybreak, the piano, MIDI Learn, the full sequencer controls and the guide. [Run it locally or inspect each commit](LIVE.md). |
 
+**A note from Corey on Daybreak.** I’m experimenting with playing Kalimba and Aurora together under one control. Jake Handy designed both sounds for [h1](https://jakehandy.com/h1), his custom firmware for the M‑VAVE FM‑1 pocket synth. Nick’s new sound engine and all 16 fixes work without them. [How Daybreak works and what people are making for the FM‑1](H1.md).
+
 ## With Claude Code
 
 Paste this into Claude Code from your Clarity project. Add the names or numbers you’re interested in.
@@ -51,7 +53,7 @@ These are smaller ports you can try on the original app. The [feature table](fea
 
 | Area | Pick from |
 | --- | --- |
-| Instruments | [h1 renderer](features/h1-renderer.patch) alone or [Daybreak](features/h1-daybreak.patch) with Kalimba, Aurora, editable controls and the starter. [Three audition designs](features/audition-study.patch) are a separate study. |
+| [Experimental voices](H1.md) | [h1 renderer](features/h1-renderer.patch) alone or [Daybreak](features/h1-daybreak.patch) with Kalimba, Aurora, editable controls and the starter. [Three audition designs](features/audition-study.patch) are a separate study. |
 | MIDI | [Smooth pickup](features/pickup.patch) for existing mappings or [Learn and parameter links](features/midi-learn.patch) with independent ranges and undo. Works with ordinary oscillators. |
 | Sequencer | [Track comparison API](features/track-audition.patch), [beat mutes](features/beat-mutes.patch) and [section repeat](features/section-repeat.patch). The finished sound picker is in [Live](LIVE.md). |
 | Touch | [Phone layout](features/compact-layout.patch) and [shared physical and touch keys](features/held-keys.patch). Each works on its own. |

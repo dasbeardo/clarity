@@ -4,6 +4,8 @@
 
 Clarity is Nick Pyati’s instrument. This branch starts at his [sound engine](https://github.com/dasbeardo/clarity/commit/fad9ae3e7887aad841329566845fd097b847a0ea), includes the [16 repairs](fixes/README.md), then adds the following changes in order. The integrated app shares its text editor, theme palette and audio clock with the original.
 
+**Two ways to listen.** Try **First Light · Full Song** to hear Nick’s engine with Clarity’s own oscillators. Try **Daybreak** for Corey’s experiment with Kalimba and Aurora from [Jake Handy’s h1 firmware for the M‑VAVE FM‑1](H1.md).
+
 ## Try it before choosing
 
 In a separate folder, with Node 22 and npm available, run
