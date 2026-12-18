@@ -48,7 +48,12 @@ export function untitledName(date, names) {
   }
 }
 
-export function createLibrary(storage = globalThis.localStorage) {
+function browserStorage() {
+  // The getter itself can throw when site storage is blocked.
+  try { return globalThis.localStorage; } catch { return null; }
+}
+
+export function createLibrary(storage = browserStorage()) {
   return {
     names() {
       return Object.keys(read(storage)).sort((a, b) => a.localeCompare(b));

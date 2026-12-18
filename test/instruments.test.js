@@ -26,6 +26,19 @@ describe('Instrument library', () => {
     expect(lib.current()).toBe(null);
   });
 
+  it('starts without persistence when the browser blocks even reading localStorage', () => {
+    const initial = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    try {
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('blocked'); } });
+      const lib = createLibrary();
+      expect(lib.names()).toEqual([]);
+      expect(lib.save('patch', 'instrument sky')).toBe(false);
+    } finally {
+      if (initial) Object.defineProperty(globalThis, 'localStorage', initial);
+      else delete globalThis.localStorage;
+    }
+  });
+
   it('survives corrupt storage', () => {
     const storage = memoryStorage();
     storage.setItem('clarity.instruments', '{not json');
