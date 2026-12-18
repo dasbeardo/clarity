@@ -303,6 +303,11 @@ export class Drive {
     this.downPos = 0;
   }
 
+  reset() {
+    this.up.fill(0);
+    this.down.fill(0);
+  }
+
   _fir(history, pos) {
     let acc = 0;
     const n = TAPS.length;
@@ -353,6 +358,7 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
       super();
       this.mode = options?.processorOptions?.mode || 'lowpass';
       this.filters = [];
+      this.playing = false;
       this.stopped = false;
       this.port.onmessage = (e) => {
         if (e.data?.stop) this.stopped = true;
@@ -365,8 +371,15 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
     process(inputs, outputs, params) {
       const input = inputs[0];
       const output = outputs[0];
-      // Nothing connected (a note that has ended): let the node go
-      if (this.stopped || !input || input.length === 0) return false;
+      // A master processor can have no input between notes. Only dispose()
+      // ends its lifetime. Leave silent outputs untouched during the rest.
+      if (this.stopped) return false;
+      if (!input?.length) {
+        if (this.playing) for (const filter of this.filters) filter.reset();
+        this.playing = false;
+        return true;
+      }
+      this.playing = true;
       const filters = perChannel(this.filters, input.length, () => new SVFilter(sampleRate, this.mode));
       const freq = params.frequency;
       const res = params.resonance;
@@ -397,7 +410,7 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
       super();
       this.reverb = new FDNReverb(sampleRate);
       this.out = new Float32Array(2);
-      this.quietBlocks = 0;
+      this.quietSamples = 0;
       this.stopped = false;
       this.port.onmessage = (e) => { if (e.data?.stop) this.stopped = true; };
     }
@@ -405,6 +418,9 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
       if (this.stopped) return false;
       const input = inputs[0];
       const output = outputs[0];
+      // Let the room ring out, then skip the delay network until a new note.
+      if (input?.length) this.quietSamples = 0;
+      else if (this.quietSamples >= sampleRate) return true;
       this.reverb.setDecay(params.decay[0]);
       const n = output[0].length;
       const inL = input && input.length ? input[0] : null;
@@ -420,11 +436,7 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
         const a = Math.abs(o[0]) + Math.abs(o[1]);
         if (a > peak) peak = a;
       }
-      // Disconnected and rung out (about a second below -100 dB): let it go
-      if (!inL) {
-        this.quietBlocks = peak < 1e-5 ? this.quietBlocks + 1 : 0;
-        if (this.quietBlocks > sampleRate / 128) return false;
-      }
+      if (!inL) this.quietSamples = peak < 1e-5 ? this.quietSamples + n : 0;
       return true;
     }
   }
@@ -436,13 +448,20 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
     constructor() {
       super();
       this.drives = [];
+      this.playing = false;
       this.stopped = false;
       this.port.onmessage = (e) => { if (e.data?.stop) this.stopped = true; };
     }
     process(inputs, outputs, params) {
       const input = inputs[0];
       const output = outputs[0];
-      if (this.stopped || !input || input.length === 0) return false;
+      if (this.stopped) return false;
+      if (!input?.length) {
+        if (this.playing) for (const drive of this.drives) drive.reset();
+        this.playing = false;
+        return true;
+      }
+      this.playing = true;
       const drives = perChannel(this.drives, input.length, () => new Drive());
       const amount = params.amount[0];
       const n = output[0].length;
