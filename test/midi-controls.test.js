@@ -263,6 +263,20 @@ describe('Soft pickup', () => {
     expect(knobs.flush()).toBe(doc.replace('b = 20', 'b = 100'));
   });
 
+  it('clears stale pickup feedback immediately after an edit without dropping new input', () => {
+    const m = rig();
+    m.move(74, 0);
+    m.flush();
+    m.reconcile(m.snapshot().store);
+    expect(m.onPickup).toHaveBeenCalledTimes(1);
+    m.write(text.replace('b = 20', 'b = 50'));
+    m.move(74, 120);
+    m.reconcile(m.snapshot().store);
+    expect(m.onPickup).toHaveBeenLastCalledWith(null);
+    expect(m.flush()).toContain('b = 50');
+    expect(m.onPickup).toHaveBeenLastCalledWith(expect.objectContaining({ direction: 'down', value: 50 }));
+  });
+
   it('relearning a controller removes its previous latch and pending writes', () => {
     const knobs = rig();
     knobs.move(74, 25);

@@ -4,6 +4,7 @@ import { ExpressionEvaluator } from '../dsl/expression.js';
 import { variableSliderRange } from './write-back.js';
 import { voiceValues } from '../engine/resolve.js';
 import { horizonPrint, instrumentName, linkedPair, voiceDestinations, voicePrint } from './voice-panel.js';
+import { settingDestinations } from './setting-destinations.js';
 import './voice-panel.css';
 import { expressionReadout, sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables, isInherited, inheritedValue, shownAttributes } from './panel-layout.js';
 /**
@@ -58,6 +59,7 @@ class UIGenerator {
     container.innerHTML = '';
     this._refreshers = [];
     this._voiceLinks = voiceDestinations(this.store);
+    this._settings = settingDestinations(this.store);
 
     // Keep shared controls above the sounds they move. An ordinary
     // oscillator document retains its original panel order.
@@ -132,6 +134,7 @@ class UIGenerator {
     container.innerHTML = '';
     this._refreshers = [];
     this._voiceLinks = voiceDestinations(this.store);
+    this._settings = settingDestinations(this.store);
 
     if (!context) {
       // No context - leave blank
@@ -144,6 +147,13 @@ class UIGenerator {
   _renderFocused(container, context) {
     // A linked variable shows the voices it moves. Conversely, inside a
     // voice there is one slider per variable, not one per destination.
+    if (context.triggerType === 'cc') {
+      const name = this.store.getTriggerAttribute(`cc_${context.name}`, 'controls')?.value;
+      if (name && this.store.getVariableMetadata(name)) {
+        this._generateVoiceVariable(container, name);
+        return;
+      }
+    }
     if (context.triggerType === 'variable' && this._voiceLinks.has(context.name)) {
       const scopes = this._voiceLinks.get(context.name).map(d => d.scopeKey);
       this._generateVoiceVariable(container, context.name);
@@ -153,11 +163,17 @@ class UIGenerator {
     const voice = context.triggerType === 'instrument'
       ? this.store.getInstrumentVoice(`instrument_${context.name}`)
       : context.componentType === 'voice' && this.store.getComponent(context.name);
+    const linked = new Set();
     if (voice) {
       for (const [name, destinations] of this._voiceLinks) {
-        if (destinations.some(d => d.scopeKey === voice.scopeKey)) this._generateVoiceVariable(container, name);
+        if (destinations.some(d => d.scopeKey === voice.scopeKey)) linked.add(name);
       }
     }
+    for (const [name, destinations] of this._settings) {
+      const type = context.componentType ?? context.triggerType;
+      if (destinations.some(d => d.type === type && d.name === context.name)) linked.add(name);
+    }
+    for (const name of linked) this._generateVoiceVariable(container, name);
 
     if (context.type === 'component') {
       // Find the component
@@ -457,21 +473,22 @@ class UIGenerator {
     sliderContainer.appendChild(head);
     sliderContainer.appendChild(slider);
 
-    const destinations = this._voiceLinks.get(name);
-    if (destinations) {
+    const destinations = [...(this._voiceLinks.get(name) ?? []), ...(this._settings.get(name) ?? [])];
+    if (destinations.length) {
       const list = document.createElement('div');
       list.className = 'voice-destinations';
       list.id = sliderId + '-destinations';
       slider.setAttribute('aria-describedby', list.id);
       const inks = new Set();
-      for (const { scopeKey, instrument, attribute } of destinations) {
+      for (const { scopeKey, instrument, attribute, type, name, colorKey } of destinations) {
         const destination = document.createElement('button');
         destination.type = 'button';
         destination.title = `Show ${instrument} ${attribute} in the editor`;
-        const voice = this.store.getInstrumentVoice(scopeKey);
-        destination.addEventListener('click', () => this.onVoiceLink?.(voice.name, attribute));
-        this._paint(destination, `trigger:${scopeKey}`);
-        const ink = this.sectionColors.get(`trigger:${scopeKey}`)?.css;
+        const owner = type ? name : this.store.getInstrumentVoice(scopeKey).name;
+        destination.addEventListener('click', () => this.onSettingLink?.(type ?? 'voice', owner, attribute));
+        const key = colorKey ?? `trigger:${scopeKey}`;
+        this._paint(destination, key);
+        const ink = this.sectionColors.get(key)?.css;
         if (ink) inks.add(ink);
         destination.textContent = `${instrument} ${attribute}`;
         list.appendChild(destination);
@@ -485,6 +502,12 @@ class UIGenerator {
       sliderContainer.appendChild(list);
     }
 
+    if (Object.hasOwn(this.store.variables.global, name)) {
+      const numbers = this.store.getTriggersByType('cc')
+        .filter(key => this.store.getTriggerAttribute(key, 'controls')?.value === name)
+        .map(key => Number(key.slice(3)));
+      this.onControl?.(sliderContainer, label, slider, { type: 'variable', name }, numbers);
+    }
     return sliderContainer;
   }
 
@@ -603,7 +626,7 @@ class UIGenerator {
     section.dataset.componentType = 'variable';
     const control = this._createVariableSlider(name, value, min, max);
     section.appendChild(control);
-    const pair = linkedPair(this.store, this._voiceLinks.get(name));
+    const pair = linkedPair(this.store, this._voiceLinks.get(name) ?? []);
     if (pair && !container.querySelector('.voice-landscape')) {
       this._addLandscape(section, control, pair);
     }
@@ -690,6 +713,7 @@ class UIGenerator {
       const id = this._controlId('voice', voice.name, attribute);
       document.getElementById(id)?.focus({ preventScroll: true });
     });
+    this.onControl?.(row, label, null, { type: 'voice', name: voice.name, attribute });
     return row;
   }
 
@@ -882,6 +906,7 @@ class UIGenerator {
     // variable, a sum): its own line under the value, the names linked
     const source = document.createElement('span');
     source.className = 'slider-source';
+    let lastSource;
     const showSource = (raw) => {
       const inherited = inheritedNow(raw);
       if (inherited) {
@@ -895,6 +920,8 @@ class UIGenerator {
       const v = this._unwrap(raw);
       const text = v && typeof v === 'object' && (v.type === 'variable_ref' || v.type === 'expression')
         ? String(v.value).replace(/\s#.*$/, '').trim() : '';
+      if (text === lastSource) return;
+      lastSource = text;
       source.replaceChildren(...(text ? [this._linkVariables(text)] : []));
       source.hidden = !text;
     };
@@ -1067,6 +1094,12 @@ class UIGenerator {
       container.appendChild(head);
       container.appendChild(control);
       container.appendChild(source);
+      if (attrSchema.canReference?.includes(AttributeType.VARIABLE_REF) && Number.isFinite(attrSchema.min)) {
+        this.onControl?.(container, label, control, { type: ownerType, name: ownerName, attribute: attrName });
+        if (usesExpression || usesVariable) {
+          this.onLinkedSource?.(source, actualValue, { type: ownerType, name: ownerName, attribute: attrName });
+        }
+      }
 
       return container;
     }

@@ -108,7 +108,7 @@
   column-gap: 14px;
   margin: 0;
 }
-:root .voice-pair .slider-container label {
+:root .voice-pair .slider-container :is(label, .control-name) {
   font: 650 clamp(25px, 4vw, 32px)/1 'Fredoka Variable', var(--font-ui);
   letter-spacing: -.025em;
 }
@@ -262,7 +262,7 @@
 
 @media (min-width: 761px) and (max-width: 1023px) {
   :root .voice-pair .slider-container { column-gap: 8px; }
-  :root .voice-pair .slider-container label { font-size: 23px; }
+  :root .voice-pair .slider-container :is(label, .control-name) { font-size: 23px; }
   :root .voice-pair .slider-container .slider-value { font-size: 36px; }
 }
 @media (max-width: 760px) and (max-height: 740px) {
@@ -273,7 +273,7 @@
 }
 
 :root .voice-pair.long-readout .slider-container { grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto; }
-:root .voice-pair.long-readout .slider-container label { font-size: 24px; }
+:root .voice-pair.long-readout .slider-container :is(label, .control-name) { font-size: 24px; }
 :root .voice-pair.long-readout .slider-container .slider-value { grid-row: 1; grid-column: 2; font-size: 30px; overflow-wrap: anywhere; }
 :root .voice-pair.long-readout .slider-container input { grid-column: 1 / -1; grid-row: 2; }
 #oscillators-container .voice-pair.long-readout .slider-container .voice-limits { grid-row: 3; grid-column: 1 / -1; }

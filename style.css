@@ -433,7 +433,7 @@
 :root[data-theme="riso"] input[type="range"]::-webkit-slider-thumb { background: var(--ink); width: 2px; height: 22px; }
 :root[data-theme="riso"] input[type="range"]::-moz-range-thumb { background: var(--ink); width: 2px; height: 22px; }
 :root[data-theme="riso"] .slider-value { color: var(--ink); font-weight: 500; }
-:root[data-theme="riso"] .slider-container label { color: var(--ink); font-weight: 400; }
+:root[data-theme="riso"] .slider-container :is(label, .control-name) { color: var(--ink); font-weight: 400; }
 
 /* Keys: ink edges; held keys solid ink with a spot block overprinted */
 :root[data-theme="riso"] .key-label {
@@ -793,7 +793,7 @@ body {
   margin-bottom: var(--space-2);
 }
 
-.slider-container label {
+.slider-container :is(label, .control-name) {
   display: block;
   font-family: var(--font-mono);
   font-size: var(--text-base);
@@ -1748,7 +1748,7 @@ body {
   margin-bottom: var(--space-3);
 }
 .slider-container .control-head { display: contents; }
-.slider-container label {
+.slider-container :is(label, .control-name) {
   grid-column: 1;
   line-height: 1.2;
   overflow-wrap: anywhere; /* a long label wraps rather than being cut */

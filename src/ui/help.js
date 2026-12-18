@@ -36,6 +36,10 @@ export function content() {
     <p>Try the <em>Daybreak</em> starter for Kalimba and Aurora. Press play, then move <em>dawn</em>
     to change both sounds. Select <em>lantern mallet</em> or <em>mist glow</em> to find its line in the text.
     Choose <em>unlink</em> to keep that setting at its current value.</p>
+    <p>Tap a dotted setting name, like <em>ripple</em>, to follow <em>dawn</em> or make a new control.
+    Give each setting its own range. <em>Swap</em> reverses it. Tap <em>learn</em> by the variable,
+    turn a MIDI knob, drag the scale or type a CC number, then tap <em>link</em>. Move the hollow tick to the solid handle
+    to take over. Tap the CC tag to remove the assignment.</p>
     <p>The keys play the selected track. Dots mark the notes in its phrase across octaves.
     <em>Try</em> plays freely. <em>Write</em> appends each note to the phrase.
     Open <em>arrange</em> (<em>steps</em> on a phone) to add tracks.</p>

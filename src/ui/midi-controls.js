@@ -20,7 +20,7 @@ export function createMidiControls({ snapshot, apply, onPickup, schedule = reque
     if (!current) return reset();
     const { doc, store, sourceMap } = current;
     const values = new Map();
-    let waiting = null;
+    let waiting = hint;
     for (const event of pending) {
       const { number, port, channel } = event;
       const key = `${port}/${channel}/${number}`;
@@ -71,6 +71,18 @@ export function createMidiControls({ snapshot, apply, onPickup, schedule = reque
     move,
     reset,
     clear() { pending = []; },
+    // Clear a waiting marker even before the next physical movement.
+    // Leave unrelated latches and new, unprocessed messages alone.
+    reconcile(store) {
+      for (const [key, state] of positions) {
+        const target = store?.getTriggerAttribute(`cc_${state.number}`, 'controls');
+        const meta = store?.getVariableMetadata(state.name);
+        if ((target?.value ?? target) === state.name && meta && meta.value === state.value &&
+            (meta.min ?? 0) === state.min && (meta.max ?? 100) === state.max) continue;
+        positions.delete(key);
+        if (hint === state) feedback(null);
+      }
+    },
     // Learn consumes its gesture. Remember the hardware position but
     // never write the physical value over the player's starting value.
     prime(number, raw, port, channel) {

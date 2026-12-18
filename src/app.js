@@ -8,7 +8,7 @@
  * the audio engine; panel edits write back into the text.
  */
 import { Transaction } from '@codemirror/state';
-import { isolateHistory } from '@codemirror/commands';
+import { isolateHistory, undo } from '@codemirror/commands';
 import { SEED_DOCUMENT } from './seed-document.js';
 import { TRIGGER_SCHEMAS, initializeChordValues } from './dsl/schemas.js';
 import { InstanceStore, instanceStore } from './dsl/instance-store.js';
@@ -32,6 +32,7 @@ import { bindTakeRecorder } from './ui/take-recorder.js';
 import { createPerformanceScreen } from './ui/performance-screen.js';
 import { bindAudioControls } from './ui/audio-controls.js';
 import { createMidiKeys } from './ui/midi-keys.js';
+import { createControlLinks } from './ui/control-links.js';
 import { createMidiControls } from './ui/midi-controls.js';
 import { writeBackQuery, writeBackLine, writeBackChange, insertionPoint, formatWriteBackValue } from './ui/write-back.js';
 import { createEditor, uiEditAnnotation, setEditorDark } from './editor/editor.js';
@@ -73,11 +74,13 @@ function initializeNewArchitecture() {
   // Variable names in the panel link to their definitions in the editor
   uiGenerator.onStructureChange = updateFocusedPanel;
   uiGenerator.onVariableLink = (name) => editorView && goToVariable(editorView, name);
-  uiGenerator.onVoiceLink = (name, attribute) => {
+  uiGenerator.onControl = controlLinks.attach;
+  uiGenerator.onLinkedSource = controlLinks.linkedSource;
+  uiGenerator.onSettingLink = (type, name, attribute) => {
     flushSync();
     const source = getSourceMap();
     if (!editorView || !source) return;
-    const query = writeBackQuery('voice', name, attribute, Object.keys(TRIGGER_SCHEMAS));
+    const query = writeBackQuery(type, name, attribute, Object.keys(TRIGGER_SCHEMAS));
     const line = writeBackLine(source.lines, query);
     if (line == null) return;
     const target = editorView.state.doc.line(line);
@@ -247,6 +250,7 @@ function loadVoices() {
 // Apply a parse result to the UI and audio engine
 function applyParseResult(result, { rebuildUI = true } = {}) {
   lastParseResult = result;
+  midiControls.reconcile(result.success ? instanceStore : null);
 
   // Errors show in the status strip; the panel and audio still update
   updateParseStatus(result);
@@ -373,6 +377,7 @@ function updateFocusedPanel() {
     uiGenerator.generateUI(container, { showKeys: kind !== 'loop' && kind !== 'song' });
   }
   uiGenerator.setUpdatingFromText(false);
+  controlLinks.refresh();
   if (panelFilter?.active) applyFilter(container, panelFilter.query);
 
   // Pulse the card when the cursor moves focus to a DIFFERENT module —
@@ -395,7 +400,8 @@ function updateFocusedPanel() {
 // exceed CodeMirror's usual typing delay. Two drags undo separately.
 let drag = null;
 document.addEventListener('pointerdown', event => {
-  if (!event.target.closest('#oscillators-container input[type="range"]')) return;
+  if (!event.target.closest('#oscillators-container input[type="range"]') ||
+      event.target.closest('.control-sheet')) return;
   drag = { element: event.target, id: event.pointerId, time: Date.now(), changed: false };
 }, true);
 function finishDrag(event) {
@@ -546,6 +552,7 @@ function silence() {
 }
 
 function stopAllNotes() {
+  controlLinks.reset();
   midiControls.reset();
   midiKeys.clear();
   activeModifierScopes.clear();
@@ -631,10 +638,12 @@ function handleMIDIControlChange(port, channel, ccNumber, ccValue) {
   }
   if (ccNumber === 64) midiKeys.sustain(port, channel, ccValue >= 64);
 
+  if (controlLinks.capture(ccNumber, ccValue, port, channel)) return;
   midiControls.move(ccNumber, ccValue, port, channel);
 }
 
 const midiControls = createMidiControls({
+  onPickup: hint => controlLinks.showPickup(hint),
   snapshot() {
     if (!editorView || editorView.composing || document.hidden || drag) return;
     flushSync();
@@ -645,6 +654,31 @@ const midiControls = createMidiControls({
     editorView.dispatch({
       changes,
       annotations: [uiEditAnnotation.of(true), Transaction.addToHistory.of(false)],
+    });
+  },
+});
+
+let dismissControlChange;
+const controlLinks = createControlLinks({
+  metadata: name => instanceStore.getVariableMetadata(name),
+  midi: midiControls,
+  connected: () => !!midiDeviceLabel,
+  getDoc() {
+    flushSync();
+    return editorView.state.doc;
+  },
+  apply(changes, message, controlId) {
+    // Stay on the same section if a new declaration lands at the caret.
+    const edits = editorView.state.changes(changes);
+    const { main, ranges } = editorView.state.selection;
+    const selection = main.empty && ranges.length === 1 && changes.some(c => c.from === main.head && c.from === c.to)
+      ? { anchor: edits.mapPos(main.head, 1) } : undefined;
+    editorView.dispatch({ changes: edits, selection, annotations: isolateHistory.of('full') });
+    flushSync();
+    dismissControlChange = showNotice(message, {
+      near: document.getElementById(controlId)?.closest('.slider-container, .voice-link'),
+      timeout: 5000,
+      actions: [{ label: 'undo', run: () => { undo(editorView); flushSync(); } }],
     });
   },
 });
@@ -708,7 +742,7 @@ function bindMIDIInputs(midiAccess) {
   for (const input of midiAccess.inputs.values()) {
     if (input.state === 'disconnected') continue;
     input.onmidimessage = event => handleMIDIMessage(input.id, event.data);
-    names.push(input.name);
+    names.push(input.name || 'MIDI input');
   }
   midiDeviceLabel = names.length ? names.join(', ') : '';
   if (!names.length) midiActivity = '';
@@ -727,6 +761,7 @@ if (navigator.requestMIDIAccess) {
           midiControls.reset(port.id);
         }
         bindMIDIInputs(midiAccess);
+        controlLinks.inputsChanged(port?.state === 'disconnected' ? port.id : null);
       };
     })
     // Refused or unavailable MIDI (the usual case without a controller, or
@@ -927,6 +962,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopA
 let cursorSyncTimer = null;
 
 function onDocChanged(update) {
+  dismissControlChange?.();
+  dismissControlChange = null;
+  controlLinks.close();
   midiControls.clear();
   // Reload should restore the player's edited score, never the original preset.
   clearStarterLink();
