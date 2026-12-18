@@ -628,8 +628,15 @@ export class AudioEngine {
   noteOff(handle, { when = 0 } = {}) {
     if (!handle || !this.handles.has(handle.id)) return;
     const t = this._time(when);
-    this._silence(handle, t);
-    this.handles.delete(handle.id);
+    // A future key-up must leave earlier arp and bass steps in the queue.
+    // Keep its event on the handle so an immediate stop still wins.
+    const finish = () => {
+      this._silence(handle, t);
+      this.handles.delete(handle.id);
+    };
+    if (t > this.audioContext.currentTime && handle.events.some(event => event.when < t)) {
+      handle.events.push(this.transport.schedule(t, finish));
+    } else finish();
   }
 
   _silence(handle, t) {
@@ -640,9 +647,11 @@ export class AudioEngine {
     handle.events = [];
     for (const { voiceId, repeating } of handle.voices) {
       const voice = this.voices.get(voiceId);
-      if (voice && voice.startTime > t && repeating) {
-        // An arp or bass step scheduled ahead never sounds after key-up
-        voice.cancel();
+      if (voice && repeating) {
+        // A late tick can jump straight to the key-up. The final gate
+        // ends at that boundary and no new attack belongs there.
+        if (voice.startTime >= t - 1e-9) voice.cancel();
+        else if (voice.releaseAt > t) voice.bookEarlierRelease(t);
         continue;
       }
       // A strummed tone that hasn't started yet still releases after it starts
