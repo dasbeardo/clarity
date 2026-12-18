@@ -41,6 +41,7 @@ import { sectionColorHighlight, refreshSectionColors } from './editor/section-co
 import { initFilter, applyFilter } from './ui/filter.js';
 import { variableLinks, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
 import { createSequencer } from './ui/sequencer.js';
+import { createMidiControls } from './ui/midi-controls.js';
 
 // ============================================================================
 // BOOTSTRAP
@@ -324,13 +325,31 @@ function updateFocusedPanel() {
 // ============================================================================
 // PANEL -> TEXT WRITE-BACK
 // ============================================================================
+const pendingCCWrites = createMidiControls({
+  snapshot() {
+    if (!editorView || editorView.composing || document.hidden) return;
+    flushSync();
+    if (!lastParseResult?.success) return;
+    return { doc: editorView.state.doc, sourceMap: getSourceMap(), store: instanceStore };
+  },
+  apply(changes) {
+    editorView.dispatch({
+      changes,
+      annotations: [uiEditAnnotation.of(true), Transaction.addToHistory.of(false)],
+    });
+  },
+});
+
+window.addEventListener('pagehide', pendingCCWrites.clear);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pendingCCWrites.clear(); });
+
 // Bridge for the UI generator: a control change becomes a text edit at the
 // line the source map points to. The transaction is annotated so the sync
 // pipeline skips panel regeneration (the slider must not be rebuilt
 // mid-drag).
 
-// `history: false` keeps the edit out of undo (a MIDI knob sweep)
 window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, value, { history = true } = {}) {
+  flushSync();
   const sourceMap = getSourceMap();
   if (!editorView || !sourceMap) return false;
 
@@ -480,42 +499,7 @@ function handleMIDIControlChange(ccNumber, ccValue) {
     return;
   }
 
-  const target = instanceStore.getTriggerAttribute(`cc_${ccNumber}`, 'controls');
-  const varName = target && typeof target === 'object' ? target.value : target;
-  if (!varName) return;
-
-  const metadata = instanceStore.getVariableMetadata(varName);
-  if (!metadata) return;
-
-  const min = metadata.min !== null && metadata.min !== undefined ? metadata.min : 0;
-  const max = metadata.max !== null && metadata.max !== undefined ? metadata.max : 100;
-  const range = max - min;
-  let value = min + (ccValue / 127) * range;
-  if (range <= 1) value = Math.round(value * 100) / 100;
-  else if (range <= 20) value = Math.round(value * 10) / 10;
-  else value = Math.round(value);
-
-  queueCCWrite(varName, value);
-}
-
-// A knob sweep sends dozens of messages a second: write the latest value
-// of each variable once per frame, and keep those writes out of undo
-const pendingCCWrites = new Map(); // variable -> value
-let ccFlushQueued = false;
-function queueCCWrite(varName, value) {
-  pendingCCWrites.set(varName, value);
-  if (ccFlushQueued) return;
-  ccFlushQueued = true;
-  const flush = () => {
-    ccFlushQueued = false;
-    const writes = [...pendingCCWrites];
-    pendingCCWrites.clear();
-    for (const [name, v] of writes) {
-      window.updateTextFromUIChange('variable', name, '', v, { history: false });
-    }
-  };
-  if (document.hidden || typeof requestAnimationFrame !== 'function') setTimeout(flush, 16);
-  else requestAnimationFrame(flush);
+  if (!document.hidden) pendingCCWrites.move(ccNumber, ccValue);
 }
 
 function setSustain(down) {
@@ -857,6 +841,7 @@ document.addEventListener('blur', (e) => {
 let cursorSyncTimer = null;
 
 function onDocChanged(update) {
+  pendingCCWrites.clear();
   sequencer?.changed();
   const fromPanel = update.transactions.some(tr => tr.annotation(uiEditAnnotation));
   if (fromPanel) {
