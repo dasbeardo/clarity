@@ -350,7 +350,8 @@ export class Voice {
     this._tail = tail;
 
     this.endTime = endTime + tail + 0.05;
-    this._scheduleStop(this.endTime);
+    // An earlier release also replaces the stop booked for the original gate.
+    this._scheduleStop(this.endTime, { force: true });
     return this.endTime;
   }
 

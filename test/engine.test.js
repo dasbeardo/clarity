@@ -103,6 +103,18 @@ describe('Envelopes: master unless the oscillator sets its own', () => {
     expect(voice.oscillators[1].tracker.valueAt(1.7)).toBeGreaterThan(0);
   });
 
+  it('moves every source stop with an earlier release and restores it on undo', () => {
+    const { engine } = setup(doc);
+    const [voice] = voicesOf(engine, engine.noteOn(60));
+    const originalEnd = voice.release(38.4);
+    const undo = voice.bookEarlierRelease(2.4);
+    expect(voice.endTime).toBeLessThan(originalEnd);
+    for (const { osc } of voice.oscillators) expect(osc.stops.at(-1)).toBe(voice.endTime);
+    undo();
+    expect(voice.endTime).toBe(originalEnd);
+    for (const { osc } of voice.oscillators) expect(osc.stops.at(-1)).toBe(originalEnd);
+  });
+
   it('new oscillators get no envelope template lines (they inherit)', () => {
     for (const stage of ['attack', 'sustain', 'release']) {
       expect(COMPONENT_SCHEMAS.oscillator.attributes[stage].default).toBeUndefined();
