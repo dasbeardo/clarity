@@ -196,7 +196,9 @@ export class FDNReverb {
     this.sampleRate = sampleRate;
     const ms = (m) => Math.round(m * sampleRate / 1000);
     this.lengths = FDN_LINES_MS.map(ms);
-    this.lines = this.lengths.map(n => new DelayLine(n + 64));
+    // Reserve the full swing in samples, including at high sample rates.
+    this.modDepth = sampleRate * 0.0006; // ±0.6 ms
+    this.lines = this.lengths.map(n => new DelayLine(n + Math.ceil(this.modDepth)));
     this.damp = new Float32Array(8);
     this.gains = new Float32Array(8);
     this.dampCoef = 0.3;
@@ -206,7 +208,6 @@ export class FDNReverb {
     this.mix = new Float32Array(8);
     this.phase = 0;
     this.modRate = (2 * Math.PI * 0.31) / sampleRate;
-    this.modDepth = sampleRate * 0.0006; // +-0.6 ms
     this.decay = -1;
     this.setDecay(1.5);
   }

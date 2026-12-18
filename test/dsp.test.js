@@ -112,6 +112,15 @@ describe('the reverb', () => {
     expect(Math.abs(correlation)).toBeLessThan(0.3);
   });
 
+  it('keeps the oldest modulated sample at 192 kHz', () => {
+    const room = new FDNReverb(192000);
+    const delay = room.lengths[1] + room.modDepth;
+    // A descending ramp gives each sample its age, even between samples.
+    const line = room.lines[1];
+    for (let age = Math.ceil(delay); age > 0; age--) line.push(age);
+    expect(line.read(delay - 1)).toBeCloseTo(delay, 3);
+  });
+
   it('stays bounded at the longest decay with steady noise', () => {
     const r = new FDNReverb(SR);
     r.setDecay(8);
