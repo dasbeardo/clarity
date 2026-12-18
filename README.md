@@ -14,7 +14,7 @@ There are three branches. Pick the smallest one that serves the change you want.
 | Review fixes as commits | [**Repairs**](https://github.com/dasbeardo/clarity/tree/cbx/clarity-repairs) starts at your engine revision. One commit per numbered fix. No new instruments or performance features. |
 | Hear and play everything together | [**Live**](https://github.com/dasbeardo/clarity/tree/cbx/clarity-live) contains Repairs, Daybreak, the piano, MIDI Learn, the full sequencer controls and the guide. [Run it locally or inspect each commit](LIVE.md). |
 
-**A note from Corey on Daybreak.** I’m experimenting with playing Kalimba and Aurora together under one control. Jake Handy designed both sounds for [h1](https://jakehandy.com/h1), his custom firmware for the M‑VAVE FM‑1 pocket synth. Nick’s new sound engine and all 16 fixes work without them. [How Daybreak works and what people are making for the FM‑1](H1.md).
+**A note from Corey on Daybreak.** I made [Daybreak](#experimental-voices) to see how a plucked melody and a held chord could respond to one slider. I wrote the score and set up **dawn** in Clarity. Jake Handy designed both sounds for [h1, his M‑VAVE FM‑1 firmware](H1.md).
 
 ## With Claude Code
 
@@ -49,19 +49,26 @@ Click a name to review its commit. [Individual patch files and checks](fixes/REA
 
 ## Features
 
-These are smaller ports you can try on the original app. The [feature table](features/README.md) gives each dependency, test result and listening check.
-
-> [!WARNING]
-> **Kalimba and Aurora currently rely on [Jake Handy’s h1 firmware](H1.md).** The h1 renderer and Daybreak bundle this third-party code. All three audition designs require Daybreak. All 16 fixes work without h1.
+Everything in this table works with Clarity’s own sounds. See the [feature table](features/README.md) for dependencies, tests and listening checks. The [experimental voices](#experimental-voices) are listed separately.
 
 | Area | Pick from |
 | --- | --- |
-| [Experimental voices](H1.md) | [h1 renderer](features/h1-renderer.patch) alone or [Daybreak](features/h1-daybreak.patch) with Kalimba, Aurora, editable controls and the starter. [Three audition designs](features/audition-study.patch) are a separate study. |
 | MIDI | [Smooth pickup](features/pickup.patch) for existing mappings or [Learn and parameter links](features/midi-learn.patch) with independent ranges and undo. Works with ordinary oscillators. |
 | Sequencer | [Track comparison API](features/track-audition.patch), [beat mutes](features/beat-mutes.patch) and [section repeat](features/section-repeat.patch). The finished sound picker is in [Live](LIVE.md). |
 | Touch | [Phone layout](features/compact-layout.patch) and [shared physical and touch keys](features/held-keys.patch). Each works on its own. |
 | Playing live | [Immediate silence and recovery](features/emergency-stop.patch), [recording](features/recording.patch) and [screen wake lock](features/wake-lock.patch). |
 | Help and verification | [Music guide for the original app](features/music-guide.patch) and [offline checks for both engines](features/engine-tests.patch). |
+
+## Experimental voices
+
+> [!WARNING]
+> **Only Kalimba and Aurora use third-party sound code** from [Jake Handy’s h1 firmware](H1.md). Nick’s engine, all 16 fixes and the features above work without h1.
+
+**Daybreak** is an original Clarity starter by Corey Bricker. Its [score and **dawn** control](https://github.com/dasbeardo/clarity/blob/57997ddccd1105722f6fd9c1d3ed5bcfcdf57449/src/presets.js#L72-L157) link Kalimba’s attack and Aurora’s brightness to one slider.
+
+- [Daybreak](features/h1-daybreak.patch) includes both voices, the controls and the score.
+- [Voice renderer](features/h1-renderer.patch) adds the two voices without the starter or editor controls.
+- [Three audition designs](features/audition-study.patch) use Daybreak as their demo. The [track comparison API](features/track-audition.patch) works on its own.
 
 ## Make one patch
 

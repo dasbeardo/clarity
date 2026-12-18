@@ -1,11 +1,8 @@
 # Optional features
 
-[Selection guide](../README.md) · [Fixes](../fixes/README.md) · [Complete app](../LIVE.md) · [About h1 and the FM‑1](../H1.md)
+[Selection guide](../README.md) · [Fixes](../fixes/README.md) · [Complete app](../LIVE.md) · [Experimental voices](#experimental-voices) · [About h1 and the FM‑1](../H1.md)
 
 Choose the name in the first column. The [picker](../pick.mjs) includes the dependencies in the middle column, including their own prerequisites. A dash means the file applies directly to Nick’s `fad9ae3`. Numbers count passing tests on the base plus that selection. Each of these selections also passed a production build.
-
-> [!WARNING]
-> **Kalimba and Aurora currently rely on [Jake Handy’s h1 firmware](../H1.md).** Both `h1-renderer` and `h1-daybreak` bundle this third-party code. Choosing `audition-study` also brings it in through `h1-daybreak`. All 16 fixes work without it.
 
 | Patch | Needs | What it adds | Tests |
 | --- | --- | --- | ---: |
@@ -17,13 +14,23 @@ Choose the name in the first column. The [picker](../pick.mjs) includes the depe
 | [compact-layout](compact-layout.patch) | — | Keeps the original keys, pages eight at a time and lifts number fields above the phone keyboard. The large piano is in Live. | 652 |
 | [pickup](pickup.patch) | `08`, `09` | Keep the current value until the physical knob reaches it. Track positions independently for each input, channel and CC. | 679 |
 | [midi-learn](midi-learn.patch) | `06`, `07`, `pickup` | Use existing oscillators. Capture an absolute CC, set or reverse each range, unlink or undo. The assignment stays in the text. | 712 |
-| [h1-renderer](h1-renderer.patch) | — | Includes the worklet, checked-in WebAssembly, sources, rebuild steps, retry logic and Jake Handy’s MIT notice. No editor controls. | 666 |
-| [h1-daybreak](h1-daybreak.patch) | — | Contains the renderer, voice syntax, controls, starter and load retry. Open Daybreak, press Play and move dawn. | 702 |
-| [audition-study](audition-study.patch) | `h1-daybreak` | Adds a separate local design study at /design/audition/ with In place, Keys first and Hold. The regular editor stays unchanged. | 708 |
 | [emergency-stop](emergency-stop.patch) | — | Clear keys, pedal, playback and effect tails with the crossed speaker or double Escape. Resume from an interruption. | 658 |
 | [recording](recording.patch) | — | Adds the record button, elapsed time and save tray. Keeps the native file type and never requests the microphone. | 658 |
 | [wake-lock](wake-lock.patch) | `recording` | Coordinate playback and recording. Release the screen when both end and show a warning if the browser declines. | 663 |
 | [music-guide](music-guide.patch) | `12` | Adds Help and command palette access, ten chapters, eight editable examples and a First Light listening map. Uses Nick’s existing sounds. | 666 |
+
+## Experimental voices
+
+> [!WARNING]
+> **Only Kalimba and Aurora use third-party sound code** from [Jake Handy’s h1 firmware](../H1.md). Nick’s engine, all 16 fixes and the features above work without h1.
+
+Corey Bricker created [**Daybreak** and its **dawn** control](https://github.com/dasbeardo/clarity/blob/57997ddccd1105722f6fd9c1d3ed5bcfcdf57449/src/presets.js#L72-L157) for Clarity. Both `h1-renderer` and `h1-daybreak` include the voices. The audition study uses Daybreak as its demo. The standalone `track-audition` patch works without h1.
+
+| Patch | Needs | What it adds | Tests |
+| --- | --- | --- | ---: |
+| [h1-renderer](h1-renderer.patch) | — | Includes the worklet, checked-in WebAssembly, sources, rebuild steps, retry logic and Jake Handy’s MIT notice. No editor controls. | 666 |
+| [h1-daybreak](h1-daybreak.patch) | — | Contains the renderer, voice syntax, controls, starter and load retry. Open Daybreak, press Play and move dawn. | 702 |
+| [audition-study](audition-study.patch) | `h1-daybreak` | Adds a separate local design study at /design/audition/ with In place, Keys first and Hold. The regular editor stays unchanged. | 708 |
 
 ## A few useful combinations
 
