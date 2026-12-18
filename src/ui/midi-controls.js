@@ -1,40 +1,47 @@
 import { writeBackChange, writeBackLine } from './write-back.js';
+import { pickup, supportsPickup } from './midi-pickup.js';
 
-function scale(raw, metadata) {
-  const min = metadata.min ?? 0;
-  const range = (metadata.max ?? 100) - min;
-  const value = min + (raw / 127) * range;
-  const precision = range <= 1 ? 100 : range <= 20 ? 10 : 1;
-  return Math.round(value * precision) / precision;
-}
+// Keep the path between frames so a quick turn through the target and
+// back still catches it. Commit only the final value of each variable.
+export function createMidiControls({ snapshot, apply, onPickup, schedule = requestAnimationFrame }) {
+  const positions = new Map();
+  let pending = [], queued = false, hint = null;
 
-// A knob can send many messages between frames. Resolve all destinations
-// against one fresh parse and write one change set with no duplicate ranges.
-// An intervening edit wins over every knob still waiting for that frame.
-export function createMidiControls({ snapshot, apply, schedule = requestAnimationFrame }) {
-  const pending = new Map();
-  let queued = false;
+  function feedback(next) {
+    if (hint === next) return;
+    hint = next;
+    onPickup?.(hint);
+  }
 
   function flush() {
     queued = false;
-    if (!pending.size) return;
+    if (!pending.length) return;
     const current = snapshot();
+    if (!current) return reset();
+    const { doc, store, sourceMap } = current;
     const values = new Map();
-    if (current) {
-      for (const [number, raw] of pending) {
-        const target = current.store.getTriggerAttribute(`cc_${number}`, 'controls');
-        const name = target?.value ?? target;
-        if (!name) continue;
-        const metadata = current.store.getVariableMetadata(name);
-        if (metadata) values.set(name, scale(raw, metadata));
+    let waiting = null;
+    for (const event of pending) {
+      const { number, port, channel } = event;
+      const key = `${port}/${channel}/${number}`;
+      const target = store.getTriggerAttribute(`cc_${number}`, 'controls');
+      const name = target?.value ?? target;
+      const metadata = name && store.getVariableMetadata(name);
+      if (!metadata) {
+        positions.delete(key);
+        continue;
       }
+      const value = values.get(name) ?? metadata.value;
+      const next = pickup(positions.get(key), event, name, metadata, value);
+      positions.set(key, next);
+      waiting = next.direction ? next : null;
+      if (next.value !== value) values.set(name, next.value);
     }
-    pending.clear();
-    if (!values.size) return;
-
-    const { doc, sourceMap } = current;
+    pending = [];
+    feedback(waiting);
     const changes = [];
     for (const [name, value] of values) {
+      if (store.getVariableMetadata(name).value === value) continue;
       const line = writeBackLine(sourceMap.lines, { kind: 'variable', name });
       if (line == null || line > doc.lines) continue;
       const change = writeBackChange(doc.line(line), 'variable', value, doc.length);
@@ -43,15 +50,33 @@ export function createMidiControls({ snapshot, apply, schedule = requestAnimatio
     if (changes.length) apply(changes.sort((a, b) => a.from - b.from));
   }
 
+  function move(number, raw, port = '', channel = 0) {
+    pending.push({ number, raw, port, channel });
+    if (queued) return;
+    queued = true;
+    schedule(flush);
+  }
+
+  function forget(matches) {
+    pending = pending.filter(event => !matches(event));
+    for (const [key, state] of positions) if (matches(state)) positions.delete(key);
+    if (hint && matches(hint)) feedback(null);
+  }
+
+  function reset(port, channel) {
+    forget(event => port == null || (event.port === port && (channel == null || event.channel === channel)));
+  }
+
   return {
-    move(number, raw) {
-      // Preserve arrival order when two knobs control the same variable.
-      pending.delete(number);
-      pending.set(number, raw);
-      if (queued) return;
-      queued = true;
-      schedule(flush);
+    move,
+    reset,
+    clear() { pending = []; },
+    // Learn consumes its gesture. Remember the hardware position but
+    // never write the physical value over the player's starting value.
+    prime(number, raw, port, channel) {
+      if (!supportsPickup(number)) return;
+      forget(event => event.number === number);
+      move(number, raw, port, channel);
     },
-    clear() { pending.clear(); },
   };
 }

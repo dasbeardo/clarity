@@ -395,9 +395,6 @@ const pendingCCWrites = createMidiControls({
   },
 });
 
-window.addEventListener('pagehide', pendingCCWrites.clear);
-document.addEventListener('visibilitychange', () => { if (document.hidden) pendingCCWrites.clear(); });
-
 // Bridge for the UI generator: a control change becomes a text edit at the
 // line the source map points to. The transaction is annotated so the sync
 // pipeline skips panel regeneration (the slider must not be rebuilt
@@ -575,10 +572,11 @@ function handleMIDIControlChange(port, channel, ccNumber, ccValue) {
   if (ccNumber === 64) {
     midiKeys.sustain(port, channel, ccValue >= 64);
   } else if (midiKeys.channelMode(port, channel, ccNumber)) {
+    pendingCCWrites.reset(port, channel);
     return;
   }
 
-  if (!document.hidden) pendingCCWrites.move(ccNumber, ccValue);
+  if (!document.hidden) pendingCCWrites.move(ccNumber, ccValue, port, channel);
 }
 
 // A pad with a `pad N` section is a modifier (like a chord key); a pad
@@ -636,7 +634,7 @@ function showMIDIActivity(text) {
 // A hidden page can miss note-offs and pedal changes. Keep this reset
 // separate from the playing keyboard and discard any queued knob writes.
 function clearMIDIState() {
-  pendingCCWrites.clear();
+  pendingCCWrites.reset();
   midiKeys.clear();
 }
 window.addEventListener('pagehide', clearMIDIState);
@@ -664,6 +662,7 @@ if (navigator.requestMIDIAccess) {
         if (port?.type === 'input' && port.state === 'disconnected') {
           port.onmidimessage = null;
           midiKeys.disconnect(port.id);
+          pendingCCWrites.reset(port.id);
         }
         bindMIDIInputs(midiAccess);
       };
