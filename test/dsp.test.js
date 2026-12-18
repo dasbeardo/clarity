@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SVFilter, FDNReverb, Drive, driveCurve, resonanceToQ, softClip } from '../src/engine/dsp/worklet.js';
+import { SVFilter, FDNReverb, Drive, driveCurve, resonanceToQ, softClip } from '../src/engine/dsp/kernel.js';
 
 const SR = 48000;
 

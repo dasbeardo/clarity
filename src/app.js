@@ -17,7 +17,7 @@ import { initializeVisualizer } from './ui/visualizer.js';
 import { audioEngine, initializeAudioEngine } from './engine/engine.js';
 import { Transport } from './engine/transport.js';
 import { loadNewEngine, chosenEngine, chooseEngine, onEngineChange } from './engine/dsp/next.js';
-import workletUrl from './engine/dsp/worklet.js?url';
+import workletUrl from './engine/dsp/worklet.js?worker&url';
 import { PRESETS } from './presets.js';
 import { createLibrary } from './instruments.js';
 import { encodeShare, decodeShare, sharePayload } from './share.js';

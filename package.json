@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run --passWithNoTests",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "build:dsp": "node scripts/build-dsp.mjs"
   },
   "devDependencies": {
     "@codemirror/commands": "^6.10.4",
