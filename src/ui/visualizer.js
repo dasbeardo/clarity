@@ -2,7 +2,7 @@
  * The live display under the right pane: Terrain (a short history of the
  * spectrum above the live waveform) or Trace (a stabilized waveform over
  * 64 spectrum bands). Tapping the display switches between the two.
- * Displays by Corey (dasbeardo).
+ * Displays by Corey Bricker.
  */
 import { visualizerPalette, onThemeChange } from './theme.js';
 import { SignalAnalysis } from './signal-analysis.js';

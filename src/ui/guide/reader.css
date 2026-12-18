@@ -1,0 +1,203 @@
+/* The chapter list and the page scroll independently. On small screens
+   the contents takes the place of the page, keeping the header in reach. */
+#help.guide-reader {
+  --mark: var(--spray-orange, var(--accent));
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(928px, calc(100vw - 56px));
+  height: min(830px, calc(100dvh - 56px));
+  max-height: none;
+  color: var(--text);
+  background: var(--bg-surface);
+  font: 16px/1.5 var(--font-ui);
+  border: 1px solid var(--text);
+  outline: none;
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--text) 32%, transparent);
+}
+.guide-reader button {
+  font: inherit;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  min-height: 44px;
+  padding: 0 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.guide-reader article:focus-visible { outline: 1px solid var(--border-strong); outline-offset: -1px; }
+.guide-reader button:hover { text-decoration: underline; text-underline-offset: .22em; }
+.guide-reader button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+.guide-reader header, .guide-reader footer, .guide-score > div {
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  font-size: 15px;
+}
+.guide-reader header {
+  grid-column: 1 / -1;
+  border-bottom: 1px solid var(--text);
+  padding: max(4px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 4px max(22px, env(safe-area-inset-left));
+}
+.guide-reader header strong {
+  margin-right: auto;
+  font: 620 25px/1 'Fredoka Variable', var(--font-ui);
+  letter-spacing: -.03em;
+}
+.guide-reader header strong::before {
+  content: '';
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  background: var(--mark);
+  border-radius: 50%;
+  margin-right: 10px;
+  vertical-align: 2px;
+}
+.guide-reader header [aria-controls] { display: none; }
+.guide-reader nav, .guide-reader article {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.guide-reader nav {
+  border-right: 1px solid var(--border-strong);
+  padding: 14px 0;
+}
+.guide-reader nav button {
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  padding: 0 12px 0 22px;
+  width: 100%;
+  line-height: 1.2;
+}
+.guide-reader nav button span, .guide-reader h2 span {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  margin-right: 14px;
+  color: var(--text-muted);
+}
+.guide-reader nav [aria-current] {
+  font-weight: 700;
+  background: var(--bg-raised);
+}
+.guide-reader nav [aria-current] span { color: inherit; box-shadow: inset 0 -5px var(--mark); }
+.guide-reader article {
+  padding: 32px clamp(26px, 4vw, 54px) max(24px, env(safe-area-inset-bottom));
+  outline: none;
+  overflow-wrap: anywhere;
+}
+.guide-reader h2 {
+  font: 620 clamp(30px, 3.4vw, 42px)/1.02 'Fredoka Variable', var(--font-ui);
+  letter-spacing: -.035em;
+  margin-bottom: 14px;
+}
+.guide-reader h2 span {
+  display: inline-block;
+  color: var(--text);
+  font: 600 15px/1.1 var(--font-ui);
+  letter-spacing: 0;
+  box-shadow: inset 0 -6px var(--mark);
+  vertical-align: .22em;
+}
+.guide-reader h3 {
+  font-size: 20px;
+  line-height: 1.14;
+  margin: 28px 0 10px;
+  letter-spacing: -.025em;
+}
+.guide-reader h2 + p { font-size: 1.13em; line-height: 1.38; }
+.guide-reader p { margin: 0 0 14px; }
+.guide-reader code {
+  font: 600 .88em/1.4 'JetBrains Mono', ui-monospace, monospace;
+  color: var(--syntax-keyword);
+}
+.guide-reader aside {
+  margin: 28px 0 18px;
+  border-top: 1px solid var(--border-strong);
+  padding-top: 14px;
+}
+.guide-reader aside > strong:first-child {
+  display: inline-block;
+  line-height: 1.1;
+  margin-right: 10px;
+  box-shadow: inset 0 -6px var(--spray-yellow, var(--accent-soft));
+}
+.guide-reader footer {
+  border-top: 1px solid var(--text);
+  justify-content: space-between;
+  gap: 12px;
+}
+.guide-reader footer button { padding: 8px 0; text-align: left; }
+.guide-reader footer button:last-child { text-align: right; }
+.guide-reader h2 + p + section { margin-top: 20px; }
+.guide-score {
+  border-block: 1px solid var(--border-strong);
+  padding: 12px 0 6px;
+  margin-bottom: 22px;
+}
+.guide-score pre {
+  font: 500 14px/1.42 'JetBrains Mono', ui-monospace, monospace;
+  white-space: pre;
+  overflow-x: auto;
+  tab-size: 2;
+  padding: 14px 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.guide-score > div { justify-content: space-between; gap: 10px; }
+.guide-score button:first-child { padding-left: 0; text-decoration: underline; text-underline-offset: .2em; }
+.guide-score button + button { background: var(--text); color: var(--bg-deep); padding: 0 16px; }
+.guide-score [role="status"]:not(:empty) { display: block; font-size: 14px; margin-block: 5px; }
+.guide-figure {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 14px;
+  align-items: center;
+  font-size: 14px;
+  line-height: 1.1;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+}
+.guide-figure figcaption { grid-column: 1 / -1; color: var(--text-muted); margin-bottom: 9px; }
+.guide-figure div {
+  position: relative;
+  height: 28px;
+  background: linear-gradient(to right, var(--border) 1px, transparent 1px) 0 / var(--beat) 100%;
+  border-right: 1px solid var(--border);
+}
+.guide-figure i {
+  position: absolute;
+  height: 7px;
+  top: 38%;
+  background: var(--part);
+  border-right: 2px solid var(--bg-surface);
+}
+.guide-figure i.guide-phrase {
+  top: 5%;
+  height: 90%;
+  font: 600 12px/1 var(--font-ui);
+  font-style: normal;
+  text-align: center;
+  align-content: center;
+  color: var(--text);
+  background: linear-gradient(to top, var(--part) 24%, transparent 24%);
+}
+.guide-score > button { padding: 0; text-decoration: underline; text-underline-offset: .2em; }
+@media (max-width: 735px), (max-height: 520px) {
+  #help.guide-reader { width: 100vw; height: 100dvh; border: 0; }
+}
+@media (max-width: 735px) {
+  #help.guide-reader { grid-template-columns: minmax(0, 1fr); }
+  .guide-reader header { padding-inline: max(18px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); }
+  .guide-reader header strong { font-size: 22px; }
+  .guide-reader header [aria-controls] { display: inline-block; }
+  .guide-reader nav { border-right: 0; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+  .guide-reader nav button { min-height: 48px; font-size: 17px; }
+  .guide-reader[data-index] article, .guide-reader:not([data-index]) nav { display: none; }
+  .guide-reader article { padding: 22px max(19px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(19px, env(safe-area-inset-left)); }
+  .guide-reader h2 span { margin-right: 10px; }
+  .guide-score pre { font-size: clamp(12px, 3.4vw, 14px); }
+}

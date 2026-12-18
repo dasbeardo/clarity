@@ -1,8 +1,7 @@
 /**
  * About Clarity: what it is, how to make a sound, where the commands are.
  * Opened from the wordmark, the top bar's "help" and the palette ("Help").
- * Everything else is a link away: the syntax and shortcuts live in the
- * schema-generated cheatsheet, the rest in the README.
+ * The music guide teaches by ear. The cheatsheet lists syntax and shortcuts.
  */
 import { toggleCheatsheet, closeCheatsheet } from './cheatsheet.js';
 import { holdFocus } from './dialog.js';
@@ -27,6 +26,8 @@ export function content() {
     <p class="help-lede">Clarity is a synthesizer you write. The text on the left is the instrument:
     change a line and you hear it. The panel beside it shows a control for each number, and moving one rewrites the text.</p>
 
+    <p><button class="help-link" type="button" data-action="guide"><strong>Music guide</strong> · loops, songs, sounds and playing live</button></p>
+
     <h3>make a sound</h3>
     <p>Click the keyboard strip along the bottom, then play your computer keys. The letter rows are notes,
     from C3 on <kbd>Z</kbd> upwards. In the starting document, hold a number key from <kbd>1</kbd> to <kbd>8</kbd>
@@ -39,7 +40,7 @@ export function content() {
     <p>Tap a dotted setting name, like <em>ripple</em>, to follow <em>dawn</em> or make a new control.
     Give each setting its own range. <em>Swap</em> reverses it. Tap <em>learn</em> by the variable,
     turn a MIDI knob, drag the scale or type a CC number, then tap <em>link</em>. Move the hollow tick to the solid handle
-    to take over. Tap the CC tag to remove the assignment.</p>
+    to take over. Tap the CC tag and choose remove to drop the assignment.</p>
     <p>The keys play the selected track. Dots mark the notes in its phrase across octaves.
     <em>Try</em> plays freely. <em>Write</em> appends each note to the phrase.
     Open <em>arrange</em> (<em>steps</em> on a phone) to add tracks.</p>
@@ -65,14 +66,19 @@ export function content() {
     new sections, starters, saving, share links, recording. The top bar has the common ones.</p>
 
     <p class="help-more"><button class="help-link" data-action="syntax">Syntax reference and shortcuts</button>
-    · <a href="${REPO_URL}#readme" target="_blank" rel="noopener">How it works, and running it on your computer</a></p>
+    · <a href="${REPO_URL}#readme" target="_blank" rel="noopener">Run the original Clarity locally</a></p>
 
     <p class="help-foot">Built in 2026 by Nick Pyati · <a href="${REPO_URL}" target="_blank" rel="noopener">source</a>.
-    The sequencer, the First Light starters and the Terrain and Trace displays are by Corey (dasbeardo).
+    The sequencer, the First Light starters and the Terrain and Trace displays are by Corey Bricker.
     Kalimba and Aurora in this fork use <a href="./h1-LICENSE.txt" target="_blank" rel="noopener">h1 by Jake Handy</a>.
     Set in <a href="https://github.com/Omnibus-Type/Archivo" target="_blank" rel="noopener">Archivo</a> by Omnibus-Type,
     <a href="https://github.com/hafontia/Fredoka-One" target="_blank" rel="noopener">Fredoka</a> by the Fredoka Project Authors,
     and <a href="https://www.jetbrains.com/lp/mono/" target="_blank" rel="noopener">JetBrains Mono</a> by JetBrains, all under the SIL Open Font License.</p>`;
+}
+
+let openExample;
+export function setGuideExampleHandler(handler) {
+  openExample = handler;
 }
 
 let dialog = null;
@@ -97,26 +103,55 @@ export function toggleHelp() {
     return;
   }
 
-  // One dialog at a time: help and the cheatsheet never stack
-  // (focus goes back to where it was first, so it returns there after)
-  closeCheatsheet();
-
-  dialog = document.createElement('div');
-  dialog.id = 'help';
-  dialog.className = 'overlay-dialog';
-  dialog.setAttribute('role', 'dialog');
-  dialog.setAttribute('aria-label', 'About Clarity');
+  openDialog('About Clarity');
   dialog.innerHTML = `
     <div class="cheat-header">clarity<button class="cheat-close" aria-label="Close help">✕</button></div>
     <div class="cheat-body help-body">${content()}</div>`;
 
   dialog.querySelector('.cheat-close').addEventListener('click', closeHelp);
+  dialog.querySelector('[data-action="guide"]').addEventListener('click', openGuide);
   dialog.querySelector('[data-action="syntax"]').addEventListener('click', () => {
     closeHelp();
     toggleCheatsheet();
   });
+}
 
+// Keep one focus trap for all three readers. Loading the guide only on
+// demand keeps the score examples out of the initial instrument bundle.
+function openDialog(label) {
+  closeCheatsheet();
+  closeHelp();
+  dialog = document.createElement('div');
+  dialog.id = 'help';
+  dialog.className = 'overlay-dialog';
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-label', label);
   document.body.appendChild(dialog);
   document.addEventListener('keydown', onKey);
   release = holdFocus(dialog, () => closeHelp({ restore: false }));
+}
+
+export async function openGuide() {
+  openDialog('Music guide');
+  const reader = dialog;
+  reader.textContent = 'Opening music guide…';
+  try {
+    const { mountGuide } = await import('./guide/reader.js');
+    if (dialog !== reader) return;
+    mountGuide(reader, {
+      close: closeHelp,
+      openScore(text) {
+        closeHelp();
+        openExample(text);
+      },
+    });
+  } catch {
+    if (dialog !== reader) return;
+    reader.textContent = 'Could not open the music guide. Try again in a moment.';
+    reader.classList.remove('guide-reader');
+    const back = document.createElement('button');
+    back.textContent = 'back to help';
+    back.onclick = () => { closeHelp(); toggleHelp(); };
+    reader.append(back);
+  }
 }

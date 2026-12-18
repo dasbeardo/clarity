@@ -43,7 +43,7 @@ import { formatDocumentCommand } from './editor/format.js';
 import { clarityDiagnostics } from './editor/diagnostics.js';
 import { changeFontSize, changeLineHeight } from './editor/appearance.js';
 import { toggleCheatsheet } from './ui/cheatsheet.js';
-import { toggleHelp } from './ui/help.js';
+import { toggleHelp, openGuide, setGuideExampleHandler } from './ui/help.js';
 import { initClaudePanel } from './ui/claude-panel.js';
 import { readoutHTML } from './ui/readout.js';
 import { initTheme, themeCommands, themeIsDark, currentTheme, onThemeApplied } from './ui/themes.js';
@@ -1050,7 +1050,8 @@ function saveInstrument(view, { askName = false } = {}) {
 }
 
 // Text that is never worth keeping: it can be opened again any time
-const replaceableTexts = () => [SEED_DOCUMENT, ...PRESETS.map(p => p.doc)];
+const guideScores = new Set();
+const replaceableTexts = () => [SEED_DOCUMENT, ...PRESETS.map(p => p.doc), ...guideScores];
 
 // A failed save must leave the editor and its undo history intact,
 // including when "go back" would otherwise discard a modified starter.
@@ -1308,6 +1309,11 @@ function createAppEditor(initialDoc) {
       run: () => sequencer.toggle(),
     },
     {
+      name: 'Music Guide',
+      description: 'Write loops, songs and instruments with playable examples',
+      run: () => openGuide(),
+    },
+    {
       name: 'Help',
       description: 'Readme: what Clarity is, how it works, shortcuts',
       run: () => toggleHelp(),
@@ -1443,8 +1449,13 @@ document.addEventListener('DOMContentLoaded', () => {
     // First parse + panel + audio configuration
     syncUIFromText();
 
-    // Claude panel (dev server only — hides itself in production builds)
     document.getElementById('help-trigger')?.addEventListener('click', toggleHelp);
+    setGuideExampleHandler(text => {
+      guideScores.add(text);
+      switchTo(editorView, null, text, { opened: 'a guide example' });
+      // Keep the notice and its way back in view on phones.
+      document.querySelector('.container').scrollTop = 0;
+    });
     wireTopBar();
 
     initClaudePanel({ getDoc: getDocumentText, setDoc: setDocumentText });
