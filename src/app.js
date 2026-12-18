@@ -55,6 +55,7 @@ function initializeNewArchitecture() {
   initializeChordValues();
   initializeParser();
   initializeUIGenerator();
+  uiGenerator.trackSliderDrags(document.getElementById('oscillators-container'));
   // Variable names in the panel link to their definitions in the editor
   uiGenerator.onVariableLink = (name) => editorView && goToVariable(editorView, name);
   const filterRoot = document.querySelector('.panel-filter');
@@ -220,9 +221,8 @@ function syncStoreFromText() {
   const text = getDocumentText();
   autosaveDocument(text);
   applyParseResult(parser.parse(text), { rebuildUI: false });
-  // Other controls follow (a CC knob, a variable shown in an expression);
-  // the one being dragged is left to the hand on it
-  if (uiGenerator) uiGenerator.refreshValues(document.activeElement);
+  // A slider can keep focus long after the pointer lifts.
+  if (uiGenerator) uiGenerator.refreshValues();
 }
 
 // Full sync: store, audio engine, and instrument panel

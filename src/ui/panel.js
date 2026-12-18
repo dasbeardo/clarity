@@ -24,16 +24,33 @@ class UIGenerator {
     // Each drawn control's way of re-reading its value from the store, so
     // a CC knob or another control's edit shows without a rebuild
     this._refreshers = [];
+    this._drags = new Map(); // pointer ID -> range input
   }
 
-  /**
-   * Bring every drawn control up to date with the store, in place. The
-   * control being dragged (`except`, usually the focused element) is left
-   * alone so its drag isn't fought.
-   */
+  // Bind once to the panel so a rebuild needs no new listeners. On release
+  // catch up with any MIDI edit that arrived while the thumb was held.
+  trackSliderDrags(panel, host = window) {
+    if (!panel) return;
+    panel.addEventListener('pointerdown', ({ target, pointerId }) => {
+      if (target.type === 'range') this._drags.set(pointerId, target);
+    }, true);
+    const release = ({ pointerId }) => {
+      if (this._drags.delete(pointerId)) this.refreshValues();
+    };
+    host.addEventListener('pointerup', release, true);
+    host.addEventListener('pointercancel', release, true);
+    host.addEventListener('blur', () => {
+      if (!this._drags.size) return;
+      this._drags.clear();
+      this.refreshValues();
+    });
+  }
+
+  /** Refresh in place, leaving sliders under the hand alone. */
   refreshValues(except = null) {
+    const held = this._drags.size ? new Set(this._drags.values()) : null;
     for (const { element, refresh } of this._refreshers) {
-      if (element === except || !element.isConnected) continue;
+      if (element === except || held?.has(element) || !element.isConnected) continue;
       try { refresh(); } catch (e) { /* a control whose source went away */ }
     }
   }
