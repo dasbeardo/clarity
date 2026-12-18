@@ -248,8 +248,23 @@ oscillator air
 ```
 
 - Choose an existing name to share its controls across tracks. A **+** in the menu creates an independent definition from a starter sound. Undo once to remove both the new definition and its assignment.
-- A named instrument uses its own oscillators. Add filters, pan or modulation inside it. Attack, decay, sustain and release each fall back to the master setting if omitted. Use unique component names across the document. Put reverb and delay on the shared master output.
+- An oscillator-based instrument uses its own oscillators. Add filters, pan or modulation inside it. Attack, decay, sustain and release each fall back to the master setting if omitted. Use unique component names across the document. Put reverb and delay on the shared master output.
 - Switching instruments during playback takes effect when that track next repeats. The keyboard can try the new sound immediately. Choose **global patch** or remove the assignment to use the main sound.
+
+### Kalimba and Aurora
+
+Open **starters → Daybreak** and press **play**. The first two beats are Kalimba alone. Aurora holds the harmony underneath. Move **dawn** to change the hardness of the strike and the brightness of the pad at once. **Unlink** keeps the current value on that line and lets the other voice keep following the variable.
+
+In **First Light**, try **+ kalimba** on **keys** and **+ aurora** on **horizon**. Each choice writes an editable instrument into the document. Pick a track to play its sound on the keyboard or MIDI. Without a loop, put the cursor in a voice's definition to play it.
+
+A named instrument can contain one `voice kalimba` or `voice aurora` in place of oscillators. Type either name after `voice` or insert the instrument with **/**. Indent controls two more spaces. Each accepts a number from 0 to 100, a variable such as `mallet dawn`, or an expression. Omitted controls use the defaults below.
+
+| Voice | Controls and defaults |
+| --- | --- |
+| Kalimba | `mallet 62` strike hardness · `ripple 25` beating · `linger 57` ringing time · `sink 7` downward bend |
+| Aurora | `glow 56` brightness · `halo 37` resonance · `drift 30` detuning · `surge 43` swell |
+
+Both voices use their own envelopes. Set instrument stages explicitly to shape the sound further. The master volume, processors and effects still apply. These [h1 voices](vendor/h1/README.md) need AudioWorklet and WebAssembly over HTTPS or localhost. Recipients need a version of Clarity that supports these voices.
 
 ## Commands
 

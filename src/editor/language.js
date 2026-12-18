@@ -11,7 +11,7 @@ import { tags as t } from '@lezer/highlight';
 import { SchemaUtils } from '../dsl/schemas.js';
 
 const ENUM_VALUES = new Set(['sine', 'square', 'sawtooth', 'triangle']);
-const components = SchemaUtils.getAllComponentTypes();
+const components = ['voice', ...SchemaUtils.getAllComponentTypes()];
 const sections = ['loop', 'variable', ...SchemaUtils.getAllTriggerTypes(), ...components];
 const indentWords = ['track', 'phrase', 'step', 'volume', 'chord', ...sections];
 
@@ -42,7 +42,8 @@ export const clarityLanguage = StreamLanguage.define({
     if (state.inInstrument) {
       if (context.simulatedBreak !== null) return state.headerIndent == null ? null : state.headerIndent + context.unit;
       if (/^instrument(?:\s|$)/.test(text)) return 0;
-      if (context.lineIndent(context.pos) && components.includes(text.split(/\s+/, 1)[0])) return context.unit;
+      if (/^voice(?:\s|$)/.test(text) ||
+          (context.lineIndent(context.pos) && components.includes(text.split(/\s+/, 1)[0]))) return context.unit;
     }
     if (!state.inLoop) return null;
     // Enter opens a loop, track or phrase. Each declaration returns to
@@ -124,7 +125,7 @@ export const clarityLanguage = StreamLanguage.define({
       for (const w of components) {
         if (matchWord(stream, w)) {
           if (state.inInstrument) state.headerIndent = stream.indentation();
-          state.role = 'decl';
+          state.role = w === 'voice' ? 'model' : 'decl';
           return 'keyword';
         }
       }
@@ -152,7 +153,7 @@ export const clarityLanguage = StreamLanguage.define({
     if (stream.match(/^[+\-*/()=\[\],]/)) return 'operator';
     if (stream.match(/^[a-zA-Z_][\w]*/)) {
       if (state.role === 'decl') return 'variableName';
-      if (state.role === 'event') return 'string';
+      if (state.role === 'event' || state.role === 'model') return 'string';
       return ENUM_VALUES.has(stream.current()) ? 'string' : 'variableName';
     }
     stream.next();

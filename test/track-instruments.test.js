@@ -25,7 +25,12 @@ describe('Track instruments', () => {
       expect(result.errors).toEqual([]);
       expect(result.warnings).toEqual([]);
       const scope = store.getTriggerScopedComponents(key);
-      expect(Object.keys(scope.oscillators).length).toBeGreaterThan(0);
+      if (Object.hasOwn(schemas.VOICE_SCHEMAS, template)) {
+        expect(store.getInstrumentVoice(key)?.model).toBe(template);
+        expect(Object.keys(scope.oscillators ?? {})).toHaveLength(0);
+      } else {
+        expect(Object.keys(scope.oscillators).length).toBeGreaterThan(0);
+      }
       for (const [, modulator] of definition.matchAll(/modulation (\w+)/g)) {
         expect(store.nameRegistry.get(modulator).scopeKey).toBe(key);
       }

@@ -15,7 +15,8 @@
  * Everything that follows the document re-reads its component from the
  * store by name, so typed numbers move held notes as variables do.
  */
-import { resolveAttr, resolveNumeric } from './resolve.js';
+import { createH1 } from './h1/index.js';
+import { resolveAttr, resolveNumeric, voiceValues } from './resolve.js';
 import { EnvelopeTracker, scheduleADS } from './envelopes.js';
 import { createModulatorFor, createProcessor, currentComponent, noteInfo, noteValue, ringsOut, roleOf } from './component-factory.js';
 import { modulationRefs, amountOf, controlValue } from './modulation.js';
@@ -106,6 +107,7 @@ export class Voice {
     this.bendSource = opts.bendSource || null; // controller pitch bend, in cents
     // What modulation reads: { velocity, midi, bendNode, bend(), origin, seed }
     this.env = opts.env || { velocity: this.velocity };
+    this.onVoiceError = opts.onVoiceError;
     this.onEnded = opts.onEnded || (() => {});
 
     this.startTime = 0;
@@ -132,12 +134,14 @@ export class Voice {
   }
 
   _levelOfVoice() {
-    return (this.velocity / 127) * balanceGain(this.store, this.chordSize);
+    // h1 already shapes the strike and level with MIDI velocity.
+    return (this._model ? 1 : this.velocity / 127) * balanceGain(this.store, this.chordSize);
   }
 
   start(destination, when) {
     const ctx = this.ctx;
     this.startTime = when;
+    this._model = this.instrumentScope && this.store.getInstrumentVoice(this.instrumentScope);
 
     // Output: steal fade only
     this.outGain = ctx.createGain();
@@ -180,6 +184,10 @@ export class Voice {
       : []);
     this._keyMods = { pitch: keyRefs('pitch'), volume: keyRefs('volume') };
 
+    if (this._model) {
+      this._buildModel(this._model, when);
+      return;
+    }
     for (const oscComponent of Object.values(this.components.oscillators || {})) {
       const plays = resolveAttr(this.store, oscComponent.attributes.plays, this.scopeKey).value || 'both';
       if (plays !== 'both' && plays !== this.part) continue;
@@ -198,6 +206,61 @@ export class Voice {
   _keyNumber(attr, fallback) {
     if (!this.keyScope) return fallback;
     return resolveNumeric(this.store, this.store.getTriggerAttribute(this.keyScope, attr), this.scopeKey, fallback);
+  }
+
+  // A complete instrument has its own attack and release. Only explicit
+  // instrument stages shape it further. The shared bus, key modifiers and
+  // the note handle all work just as they do for a bank of oscillators.
+  _buildModel(component, when) {
+    const { ctx, store, instrumentScope: scope } = this;
+    const values = c => Object.values(voiceValues(store, c, scope));
+    const osc = createH1(ctx, {
+      model: component.model, values: values(component), when,
+      midi: Math.round(this.env.midi), velocity: this.velocity / 127,
+      onError: this.onVoiceError,
+    });
+    osc.onended = () => this._reap();
+    this._refreshModel = () => {
+      const current = store.getInstrumentVoice(scope);
+      if (current?.model === component.model) osc.refresh(values(current));
+    };
+
+    const envGain = ctx.createGain();
+    const levelGain = ctx.createGain();
+    this._nodes.push(osc.output, envGain, levelGain);
+    osc.output.connect(envGain);
+    envGain.connect(levelGain);
+    levelGain.connect(this._sumTarget);
+
+    const stages = store.components.triggers[scope].attributes;
+    const tracker = new EnvelopeTracker(envGain.gain);
+    const stage = (name, fallback) => {
+      if (!stages[name]) return fallback;
+      const spec = TRIGGER_SCHEMAS.instrument.attributes[name];
+      const value = resolveNumeric(store, stages[name], scope, fallback);
+      return controlValue(store, stages[name], spec, scope, value, noteInfo(this.env, when));
+    };
+    const attack = stage('attack', 0) / 1000;
+    const decay = stage('decay', 0) / 1000;
+    const sustain = stage('sustain', 100) / 100;
+    tracker.setValueAt(attack ? 0 : 1, when);
+    if (attack) tracker.rampTo(1, when + attack);
+    if (sustain !== 1) tracker.rampTo(sustain, when + attack + Math.max(0.003, decay));
+    const nativeRelease = stages.release == null;
+    const release = nativeRelease ? osc.tail : stage('release', 0) / 1000;
+    this.oscillators.push({ osc, tracker, release, nativeRelease });
+
+    const detuneOf = () => this._keyNumber('pitch', 0);
+    const levelOf = () => this._keyNumber('volume', 100) / 100;
+    this._liveOscs.push({ osc, levelGain, detuneOf, levelOf });
+    osc.detune.value = detuneOf();
+    levelGain.gain.value = levelOf();
+    if (this.bendSource) {
+      this.bendSource.connect(osc.detune);
+      (this._bendTargets ||= []).push(osc.detune);
+    }
+    for (const ref of this._keyMods.pitch) this._modulate(osc.detune, ref, 'cents', this.frequency, when);
+    for (const ref of this._keyMods.volume) this._modulate(levelGain.gain, ref, 'percentage', 1, when);
   }
 
   _buildOscillator(component, when) {
@@ -310,6 +373,7 @@ export class Voice {
     if (store !== this.store && this.instrumentScope && store.components.triggers[this.instrumentScope]) {
       Object.assign(this.store, store);
     }
+    this._refreshModel?.();
     for (const { osc, levelGain, detuneOf, levelOf } of this._liveOscs) {
       const detune = detuneOf();
       if (Math.abs(detune - osc.detune.value) > 1e-6) smoothSet(this.ctx, osc.detune, detune);
@@ -336,8 +400,14 @@ export class Voice {
     this.releaseAt = when; // may be in the future (arp gates)
 
     let endTime = when;
-    for (const { tracker, release } of this.oscillators) {
-      endTime = Math.max(endTime, tracker.release(when, Math.min(release, maxRelease)));
+    for (const { osc, tracker, release, nativeRelease } of this.oscillators) {
+      const duration = Math.min(release, maxRelease);
+      if (nativeRelease) {
+        osc.release(when, duration);
+        endTime = Math.max(endTime, when + duration);
+      } else {
+        endTime = Math.max(endTime, tracker.release(when, duration));
+      }
     }
     for (const modulator of this.modulators) {
       if (modulator.release) modulator.release(when);
@@ -371,6 +441,9 @@ export class Voice {
     return () => {
       if (this.releaseAt !== when || this._hardStopped || this.ctx.currentTime >= when) return;
       for (const undo of restore) undo();
+      for (const { osc, release, nativeRelease } of this.oscillators) {
+        if (nativeRelease) osc.release(releaseAt, Math.min(release, this._maxRelease));
+      }
       this.releaseAt = releaseAt;
       this.endTime = endTime;
       this._scheduleStop(endTime, { force: true });

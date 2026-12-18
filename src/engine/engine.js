@@ -367,6 +367,7 @@ export class AudioEngine {
     const store = patch?.store ?? this.store;
     const scope = patch?.scopeKey ?? keyScope ?? noteScope;
     const groups = new Set();
+    if (patch && store.getInstrumentVoice(scope)) groups.add('');
     for (const osc of Object.values(components.oscillators || {})) {
       const plays = resolveAttr(store, osc.attributes.plays, scope).value || 'both';
       if (plays === 'bass') continue;
@@ -708,6 +709,7 @@ export class AudioEngine {
         seed,
       },
       onEnded: (v) => this.voices.delete(v.id),
+      onVoiceError: this.onVoiceError,
     });
 
     voice.start(this.busIn, t);

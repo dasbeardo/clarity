@@ -2,6 +2,7 @@
  * Attribute value resolution for the engine: follows { value, modulation }
  * wrappers, variable references (with scope chain), and math expressions.
  */
+import { VOICE_SCHEMAS } from '../dsl/schemas.js';
 import { ExpressionEvaluator } from '../dsl/expression.js';
 
 function resolveSingle(store, value, scopeKey) {
@@ -49,4 +50,14 @@ export function resolveNumeric(store, attrValue, scopeKey, fallback) {
   if (v === null || v === undefined || v === '') return fallback;
   const n = Number(v);
   return Number.isFinite(n) ? n : fallback;
+}
+
+// Ordered by the model's four controls. A variable or expression can
+// exceed its destination's range without changing the variable itself.
+export function voiceValues(store, component, scopeKey) {
+  const schema = VOICE_SCHEMAS[component.model];
+  return Object.fromEntries(Object.entries(schema.attributes).map(([key, attr]) => {
+    const n = resolveNumeric(store, component.attributes[key], scopeKey, attr.default);
+    return [key, Math.max(attr.min, Math.min(attr.max, Math.round(n)))];
+  }));
 }

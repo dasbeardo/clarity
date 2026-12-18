@@ -34,6 +34,9 @@ export function findUses(doc, defs = findDefinitions(doc)) {
   for (let n = 1; n <= doc.lines; n++) {
     const line = doc.line(n);
     const text = line.text.replace(/#.*/, '');
+    // Instrument names and voice models are literals even if a variable
+    // has the same name.
+    if (/^\s*(instrument|voice)\s/.test(text)) continue;
     const def = DEF_RE.exec(text);
     // Skip the first word of a line (a section, attribute or `variable`),
     // and a definition's own name; everything after is a value

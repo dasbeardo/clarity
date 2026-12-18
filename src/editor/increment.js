@@ -59,7 +59,7 @@ function findWordAt(text, pos) {
 function attributeSchemaFor(node) {
   if (!node || (node.kind !== 'attribute' && node.kind !== 'modulation') || !node.owner) return null;
   return node.owner.kind === 'component'
-    ? SchemaUtils.getAttributeSchema(node.owner.type, node.attribute)
+    ? SchemaUtils.getAttributeSchema(node.owner.type, node.attribute, node.owner.model)
     : SchemaUtils.getTriggerAttributeSchema(node.owner.type, node.attribute);
 }
 

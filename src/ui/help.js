@@ -32,7 +32,12 @@ export function content() {
     from C3 on <kbd>Z</kbd> upwards. In the starting document, hold a number key from <kbd>1</kbd> to <kbd>8</kbd>
     for a chord while you play a letter for its root. A MIDI keyboard works too. <kbd>Esc</kbd> takes you back to the text.</p>
     <p>Choose <em>+ loop</em> to write a phrase one key press at a time, then add tracks and arrange them into a song.
-    Open the Dusk or First Light starters to hear one. Tap the visualizer to switch between Terrain and Trace.</p>
+    Open the Dusk or First Light starters to hear one.</p>
+    <p>Try the <em>Daybreak</em> starter for Kalimba and Aurora. Press play, then move <em>dawn</em>
+    to change both sounds together. Select a track to play its instrument. Dots on the keyboard mark the notes in its phrase across octaves. Choose <em>unlink</em>
+    beside a control to give it a value of its own.
+    Kalimba and Aurora use <a href="./h1-LICENSE.txt" target="_blank" rel="noopener">h1 by Jake Handy</a>.</p>
+    <p>Tap the visualizer to switch between Terrain and Trace.</p>
 
     <h3>commands</h3>
     <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere, for every command:

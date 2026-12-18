@@ -26,7 +26,8 @@ export const sectionInk = i => colorValue(PALETTE[i % PALETTE.length]);
 
 // Section key: 'component:lead' | 'trigger:key_q'
 export function sectionKey(node) {
-  if (!node) return null;
+  // An instrument and its voice share one card, one ink and one editor dot.
+  if (!node || node.type === 'voice') return null;
   if (node.kind === 'component') return `component:${node.name}`;
   if (node.kind === 'trigger') return `trigger:${node.scopeKey}`;
   return null;

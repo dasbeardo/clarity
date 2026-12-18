@@ -72,7 +72,7 @@ export function formatDocument(text) {
     ...SchemaUtils.getAllTriggerTypes(),
   ]);
   // (one level below the line above, so a second run reads it the same way)
-  const componentTypes = new Set(SchemaUtils.getAllComponentTypes());
+  const componentTypes = new Set(['voice', ...SchemaUtils.getAllComponentTypes()]);
   let inSong = false, inInstrument = false, componentPad = null;
   // Event rows sit inside the loop, a track, or a phrase within a track.
   let eventLevel = 0;
@@ -97,7 +97,7 @@ export function formatDocument(text) {
       // Component headers are siblings. A dedented envelope setting
       // belongs to the whole instrument, even after an oscillator.
       if (componentTypes.has(kind)) {
-        componentPad = e.pad;
+        componentPad = e.pad || INDENT;
         e.level = 1;
       } else if (kind === 'modulation') {
         e.level = componentPad ? 3 : 2;

@@ -1,6 +1,17 @@
 // Small, editable Clarity instruments. Choosing a new sound copies its
 // definition into the score so the document carries everything it needs.
+import { VOICE_SCHEMAS } from './dsl/schemas.js';
+
+function voiceTemplate(model) {
+  const params = Object.entries(VOICE_SCHEMAS[model].attributes);
+  return [`instrument ${model}`, `  voice ${model}`,
+    ...params.map(([key, attr]) => `    ${key} ${attr.default}`)].join('\n');
+}
+
 export const TRACK_INSTRUMENTS = {
+  kalimba: voiceTemplate('kalimba'),
+  aurora: voiceTemplate('aurora'),
+
   tines: `instrument tines
   attack 4
   decay 850
@@ -221,9 +232,22 @@ export function newInstrument(template, store) {
   const definition = TRACK_INSTRUMENTS[template]
     .replace(/^instrument \w+/, 'instrument ' + name)
     .replace(/^  (\w+) ([a-z_]\w*)$/gm, (line, type, id) => {
+      if (type === 'voice') return line; // a fixed model, never a component name
       components.set(id, unique(id, used));
       return '  ' + type + ' ' + components.get(id);
     })
     .replace(/modulation (\w+)/g, (_, id) => 'modulation ' + components.get(id));
   return { name, definition };
+}
+
+// A score always owns the keyboard target, including its global tracks.
+// With no score you can play a voice right where you write it. An ordinary
+// patch keeps the global keyboard sound everywhere else.
+export function keyboardInstrument(store, node) {
+  const owner = node?.owner ?? node;
+  const scope = owner?.scopeKey ?? (owner?.kind === 'component' && store.getComponent(owner.name)?.scopeKey);
+  if (scope && store.getInstrumentVoice(scope)) return scope.slice('instrument_'.length);
+  if (Object.keys(store.components.global.oscillators ?? {}).length) return;
+  return store.getTriggersByType('instrument')
+    .find(key => store.getInstrumentVoice(key))?.slice('instrument_'.length);
 }

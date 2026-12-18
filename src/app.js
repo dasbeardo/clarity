@@ -8,12 +8,14 @@
  * the audio engine; panel edits write back into the text.
  */
 import { Transaction } from '@codemirror/state';
+import { isolateHistory } from '@codemirror/commands';
 import { SEED_DOCUMENT } from './seed-document.js';
 import { TRIGGER_SCHEMAS, initializeChordValues } from './dsl/schemas.js';
 import { InstanceStore, instanceStore } from './dsl/instance-store.js';
 import { parser, initializeParser } from './dsl/parser.js';
 import { uiGenerator, initializeUIGenerator } from './ui/panel.js';
 import { initializeVisualizer } from './ui/visualizer.js';
+import { isH1Ready, prepareH1, supportsH1 } from './engine/h1/index.js';
 import { audioEngine, initializeAudioEngine } from './engine/engine.js';
 import { Transport } from './engine/transport.js';
 import { loadNewEngine, usesNewEngine, chosenEngine, chooseEngine, onEngineChange } from './engine/dsp/next.js';
@@ -60,6 +62,7 @@ function initializeNewArchitecture() {
   uiGenerator.trackSliderDrags(document.getElementById('oscillators-container'));
   // Variable names in the panel link to their definitions in the editor
   uiGenerator.onVariableLink = (name) => editorView && goToVariable(editorView, name);
+  uiGenerator.onStructureChange = updateFocusedPanel;
   const filterRoot = document.querySelector('.panel-filter');
   if (filterRoot) {
     panelFilter = initFilter({
@@ -71,6 +74,7 @@ function initializeNewArchitecture() {
   // The parser resets its store on every keystroke. The engine keeps its
   // own, so a half-typed score can't change the patch a loop is playing
   const engine = initializeAudioEngine(audioContext, new InstanceStore());
+  engine.onVoiceError = reportVoiceError;
   // Arpeggios and bass rhythms schedule through the lookahead transport
   const transport = new Transport(audioContext);
   engine.setTransport(transport);
@@ -187,6 +191,33 @@ function updateParseStatus(result) {
   }
 }
 
+// Load the extra audio code only for scores that use it. Give the editor
+// one actionable error, even if a loop is scheduling many notes.
+let voicesRequested = false;
+let voiceErrorShown = false;
+function reportVoiceError(error) {
+  if (voiceErrorShown) return;
+  voiceErrorShown = true;
+  console.warn('Could not start instrument voices', error);
+  if (!window.isSecureContext) {
+    showNotice('Kalimba and Aurora need HTTPS or localhost.');
+  } else if (!supportsH1(audioContext)) {
+    showNotice('Kalimba and Aurora need a browser with AudioWorklet and WebAssembly support.');
+  } else if (isH1Ready(audioContext)) {
+    showNotice('The instrument processor stopped. Reload Clarity to restart it.');
+  } else {
+    showNotice('Kalimba and Aurora couldn’t load.', {
+      actions: [{ label: 'try again', run: loadVoices }],
+    });
+  }
+}
+
+function loadVoices() {
+  voicesRequested = true;
+  voiceErrorShown = false;
+  prepareH1(audioContext).catch(reportVoiceError);
+}
+
 // Apply a parse result to the UI and audio engine
 function applyParseResult(result, { rebuildUI = true } = {}) {
   lastParseResult = result;
@@ -207,6 +238,8 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
   if (audioEngine && (result.success || (!result.loop && !sequencer?.hasLoop))) {
     // InstanceStore.reset replaces the registry objects on each parse
     Object.assign(audioEngine.store, instanceStore);
+    const voices = instanceStore.getTriggersByType('instrument').some(key => instanceStore.getInstrumentVoice(key));
+    if (voices && !voicesRequested) loadVoices();
     audioEngine.applySnapshot();
   }
   sequencer?.sync(result);
@@ -273,6 +306,9 @@ function focusedContextForLine(lineNumber) {
   }
 
   if (node.kind === 'variable') {
+    if (node.override && node.scopeKey?.startsWith('instrument_')) {
+      return { type: 'trigger', triggerType: 'instrument', name: node.scopeKey.slice('instrument_'.length) };
+    }
     // Group consecutive variable lines (blank lines break the group)
     const sourceMapLines = sourceMap.lines;
     const variableGroup = [];
@@ -322,6 +358,23 @@ function updateFocusedPanel() {
   }
   lastFocusKey = focusKey;
 }
+
+// A slider drag is one edit, even if the hand pauses long enough to
+// exceed CodeMirror's usual typing delay. Two drags undo separately.
+let drag = null;
+document.addEventListener('pointerdown', event => {
+  if (!event.target.closest('#oscillators-container input[type="range"]')) return;
+  drag = { id: event.pointerId, time: Date.now(), changed: false };
+}, true);
+function finishDrag(event) {
+  if (!drag || (event.pointerId != null && event.pointerId !== drag.id)) return;
+  const { changed } = drag;
+  drag = null;
+  if (changed) editorView.dispatch({ annotations: isolateHistory.of('after') });
+}
+window.addEventListener('pointerup', finishDrag);
+window.addEventListener('pointercancel', finishDrag);
+window.addEventListener('blur', finishDrag);
 
 // ============================================================================
 // PANEL -> TEXT WRITE-BACK
@@ -381,6 +434,13 @@ window.updateTextFromUIChange = function(componentOrTrigger, name, attribute, va
 
   const annotations = [uiEditAnnotation.of(true)];
   if (!history) annotations.push(Transaction.addToHistory.of(false));
+  else if (drag) {
+    if (!drag.changed) annotations.push(isolateHistory.of('before'));
+    annotations.push(Transaction.time.of(drag.time));
+    drag.changed = true;
+  } else if (componentOrTrigger === 'voice') {
+    annotations.push(isolateHistory.of('full'));
+  }
   editorView.dispatch({
     changes: change,
     annotations,
@@ -1012,6 +1072,16 @@ function goBack(view, kept, openedText) {
 // the address bar, so a reload or a later save can't bring it back over
 // the user's work
 async function openShareLink(view) {
+  // Starter links get the same document protection as shared scores.
+  if (location.hash.startsWith('#starter=')) {
+    const id = new URLSearchParams(location.hash.slice(1)).get('starter');
+    const preset = PRESETS.find(p => p.name.toLowerCase() === id?.toLowerCase());
+    if (preset) {
+      history.replaceState(null, '', location.pathname + location.search);
+      switchTo(view, null, preset.doc, { opened: `the ${preset.name} starter` });
+    }
+    return;
+  }
   const payload = sharePayload(location.hash);
   if (payload === null) return;
   history.replaceState(null, '', location.pathname + location.search);

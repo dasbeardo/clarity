@@ -4,11 +4,12 @@ import { markLoopLine } from '../editor/editor.js';
 import { addLoop, addPhrase, addSong, addTrack, appendSteps, extendStep, changeStep, changeTempo, changeTrackInstrument, changeTrackVolume } from '../editor/loop-edits.js';
 import { MAX_LOOP_STEPS, MAX_LOOP_TRACKS } from '../dsl/loop.js';
 import { TrackPlayer } from '../engine/track-player.js';
+import { sectionInk } from './section-colors.js';
 import { createTrackList } from './track-list.js';
 import { createSongMap } from './song-map.js';
 import { midiToNoteName } from '../engine/engine.js';
 import { DUSK_PHRASE } from '../presets.js';
-import { newInstrument, TRACK_INSTRUMENTS } from '../track-instruments.js';
+import { keyboardInstrument, newInstrument, TRACK_INSTRUMENTS } from '../track-instruments.js';
 import './sequencer.css';
 
 const el = id => document.getElementById('loop-' + id);
@@ -30,7 +31,19 @@ function make(tag, cls, label = '') {
   return node;
 }
 
+// Quiet guide dots mark the roots in the selected phrase, in every
+// octave. The moving underline still means "sounding now".
+function markPhrase(loop) {
+  const pitchClass = note => note?.replace(/-?\d+$/, '');
+  const pitches = new Set(loop?.events.filter(e => e.midi != null).map(e => pitchClass(midiToNoteName(e.midi))));
+  for (const key of keyboard.querySelectorAll('.key-label')) {
+    const pitch = pitchClass(key.dataset.note);
+    key.classList.toggle('phrase-key', !key.classList.contains('has-definition') && pitches.has(pitch));
+  }
+}
+
 function drawTrack(loop) {
+  markPhrase(loop);
   const notes = el('notes');
   const ruler = el('ruler');
   notes.replaceChildren();
@@ -167,6 +180,8 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
       : inSong(t) && sounds(t));
     const editable = valid && !player.songPending && !player.pendingFor(loop.name);
     parts.sync(partList(), loop.name, valid);
+    const trackIndex = tracks().findIndex(t => t.name === loop.name);
+    keyboard.style.setProperty('--track-ink', sectionInk(Math.max(0, trackIndex)));
     map.sync(score, tempo, valid, player.songPending);
     const play = el('play');
     const action = running ? 'stop' : 'play';
@@ -337,6 +352,7 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
     if (shown !== current) {
       shown = current;
       if (shown) drawTrack(shown);
+      else markPhrase(null);
     }
     refresh();
   }
@@ -602,7 +618,11 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
         .map(pos => pos.event);
     },
     get hasLoop() { return !!loop; },
-    get instrument() { return loop?.instrument; },
+    get instrument() {
+      // A global track owns the keyboard too. Only a score without a
+      // loop auditions a standalone voice under the cursor.
+      return loop ? loop.instrument : keyboardInstrument(engine.store, sourceMap?.lineToNode(cursor()));
+    },
     get running() { return player.running; },
   };
 }

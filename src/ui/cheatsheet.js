@@ -3,6 +3,7 @@
  * from what the parser actually accepts. It also lists the playing keys and
  * shortcuts, which the About dialog (help.js) links here for.
  */
+import { TRACK_INSTRUMENTS } from '../track-instruments.js';
 import { holdFocus } from './dialog.js';
 import { closeHelp } from './help.js';
 import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, BUILT_IN_SOURCES, modulationHelp } from '../dsl/schemas.js';
@@ -34,7 +35,10 @@ export const LOOPS = [
   ['loop glow\n  track air\n    volume 25\n    note g4 for 16\n  track pulse\n    step 1/16\n    note g3 for 2\n    rest', 'up to eight tracks, each repeating after its own last step (at most 256); track volume 0 to 100'],
   ['song\n  1 bar air\n  2 bars air pulse\n  2 beats pulse\n\nloop glow\n  track air\n    note g4 for 16\n  track pulse\n    note g3', 'each row: how long, then the tracks to hear; the song plays once'],
   ['song\n  2 bars verse: bass\n  2 bars bass.lift\n\nloop dawn\n  track bass\n    phrase verse\n      note a2 for 4\n    phrase lift\n      note c3 for 4', 'a label picks the phrase of that name on each track; track.phrase picks one for one track'],
-  ['loop evening\n  track keys\n    instrument felt\n    note c4 for 2\n\ninstrument felt\n  oscillator soft\n    wave triangle\n    volume 20', 'a track can play its own instrument, defined at the left margin with at least one oscillator'],
+  ['loop evening\n  track keys\n    instrument felt\n    note c4 for 2\n\ninstrument felt\n  oscillator soft\n    wave triangle\n    volume 20', 'a track can play its own instrument, defined at the left margin with oscillators or a single voice'],
+  [TRACK_INSTRUMENTS.kalimba, 'a struck voice with four controls from 0 to 100. Set the hardness of the strike, beating, ringing time and pitch drop'],
+  [TRACK_INSTRUMENTS.aurora, 'a sustained voice. Glow opens the filter, halo raises resonance, drift detunes the oscillators and surge adds swells'],
+  ['variable dawn = 49 [25, 76]\ninstrument lantern\n  voice kalimba\n    mallet dawn\ninstrument mist\n  voice aurora\n    glow dawn', 'one slider moves two voices. A voice takes numbers, variables and expressions. Put it inside a named instrument in place of oscillators'],
   ['loop a\n  note c4 chord major7 for 4', 'a named chord for four steps'],
   ['loop a\n  note g3\n    chord sus4 for 2\n    chord dominant7 for 2', 'hold the shared notes through a chord change; the lengths add up'],
   ['loop a\n  rest for 2', 'two silent steps; notes, chords and rests last one step unless given a length'],
@@ -233,7 +237,7 @@ export function syntaxMarkdown() {
     '- `master` `filter` / `compressor` / `effect` attributes take a component NAME (e.g. `effect echo`); a filter or effect nothing names does nothing.',
     '- An oscillator\'s own `filter <name>` gives each of its notes a copy of that filter.',
     '- Elements inherit unless set expressly: an oscillator without `attack`, `decay`, `sustain` or `release` uses master\'s.',
-    '- Every number can carry `    modulation <source>` (4-space indent), optionally scaled: `modulation vibrato * 0.5`, or by a variable: `modulation vibrato * wobble`. Each attribute above says how its depth reads and whether it moves while sounding or is read as each note starts.',
+    '- Numeric settings other than voice controls can carry `    modulation <source>` (4-space indent), optionally scaled: `modulation vibrato * 0.5`, or by a variable: `modulation vibrato * wobble`. Each attribute above says how its depth reads and whether it moves while sounding or is read as each note starts.',
     `- Sources: an lfo, envelope or noise by name, or built in: ${Object.entries(BUILT_IN_SOURCES).map(([k, v]) => `\`${k}\` (${v})`).join(', ')}. Built-in sources count as depth 100.`,
     '- A `variable` line can carry a modulation too: it moves every attribute that uses the variable, as if written under each.',
     '- An lfo, envelope or noise can be modulated itself (`rate`, `depth`), but not in a loop.',

@@ -650,6 +650,29 @@ const COMPONENT_SCHEMAS = {
   }
 };
 
+// A voice is one complete sound inside an instrument. Its second word is
+// a fixed model, so it has its own schema and no top-level component command.
+// Control order matches the four inputs of each model.
+function voiceSchema(label, description, defaults) {
+  const attributes = Object.fromEntries(Object.entries(defaults).map(([name, value]) => [name, {
+    type: AttributeType.INTEGER,
+    min: 0, max: 100, step: 1, default: value,
+    ui: { control: 'slider' },
+    canReference: [AttributeType.VARIABLE_REF],
+    noModulation: 'voice controls follow numbers and variables directly',
+  }]));
+  return { role: ComponentRole.SOURCE, label, description, attributes };
+}
+
+const VOICE_SCHEMAS = {
+  kalimba: voiceSchema('Kalimba', 'Add an instrument with a plucked, ringing voice', {
+    mallet: 62, ripple: 25, linger: 57, sink: 7,
+  }),
+  aurora: voiceSchema('Aurora', 'Add an instrument with a sustained, drifting voice', {
+    glow: 56, halo: 37, drift: 30, surge: 43,
+  }),
+};
+
 /**
  * Define trigger schemas
  * Triggers create scopes and can contain components, attributes, and variable overrides
@@ -1051,7 +1074,7 @@ const TRIGGER_SCHEMAS = {
 
 // A controller pad (MIDI channel 10, numbered from 1) acts like a held key:
 // hold it to pick a chord, play mode or pitch shift for the notes you play
-// A named instrument owns its oscillators and can override single stages
+// A named instrument owns its oscillators or voice and can set single stages
 // of the master envelope. Output level and tempo stay on master. A loop
 // track chooses one with "instrument <name>".
 TRIGGER_SCHEMAS.instrument = {
@@ -1168,7 +1191,8 @@ const SchemaUtils = {
   /**
    * Get component schema by type name
    */
-  getComponentSchema(typeName) {
+  getComponentSchema(typeName, model) {
+    if (typeName === 'voice') return Object.hasOwn(VOICE_SCHEMAS, model) ? VOICE_SCHEMAS[model] : null;
     return Object.hasOwn(COMPONENT_SCHEMAS, typeName) ? COMPONENT_SCHEMAS[typeName] : null;
   },
 
@@ -1182,8 +1206,8 @@ const SchemaUtils = {
   /**
    * Get attribute schema for a component type
    */
-  getAttributeSchema(componentType, attributeName) {
-    const schema = this.getComponentSchema(componentType);
+  getAttributeSchema(componentType, attributeName, model) {
+    const schema = this.getComponentSchema(componentType, model);
     return schema && Object.hasOwn(schema.attributes, attributeName) ? schema.attributes[attributeName] : null;
   },
 
@@ -1270,7 +1294,7 @@ function initializeChordValues() {
 }
 
 export {
-  AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, initializeChordValues,
+  AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, VOICE_SCHEMAS, SchemaUtils, initializeChordValues,
   SECTION_COLORS, IDENTIFIER, identifierRule,
   MODULATOR_TYPES, BUILT_IN_SOURCES, MODULATION_SOURCES, VARIABLE_MODULATION, modulationHelp,
 };

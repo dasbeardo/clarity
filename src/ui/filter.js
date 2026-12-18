@@ -21,9 +21,9 @@ export function filterTerms(query) {
 }
 
 /** Does a section with this name and type match any of the terms? */
-export function sectionMatches(terms, name, type) {
+export function sectionMatches(terms, name, type, model) {
   if (!terms.length) return true;
-  const hay = [name, type].filter(Boolean).map((s) => String(s).toLowerCase());
+  const hay = [name, type, model].filter(Boolean).map((s) => String(s).toLowerCase());
   return terms.some((t) => hay.some((h) => h.includes(t)));
 }
 
@@ -55,7 +55,7 @@ function describe(card) {
   const type = card.dataset.componentType
     || card.querySelector(':scope > h2 .module-kind')?.textContent
     || name.split('_')[0];
-  return { name, type };
+  return { name, type, model: card.dataset.voiceModel };
 }
 
 const topCards = (container) =>
@@ -90,7 +90,8 @@ function vocabulary(container) {
   const types = new Set();
   const names = new Set();
   for (const card of container.querySelectorAll('.module-card')) {
-    const { name, type } = describe(card);
+    const { name, type, model } = describe(card);
+    if (model) types.add(model);
     if (type) types.add(type);
     if (name) names.add(name);
   }

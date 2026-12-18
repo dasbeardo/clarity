@@ -9,7 +9,7 @@
  * The modal reuses the #command-modal DOM and styles from the block-editor
  * era; positioning is via view.coordsAtPos.
  */
-import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS } from '../dsl/schemas.js';
+import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, VOICE_SCHEMAS } from '../dsl/schemas.js';
 import { nextColor } from '../ui/section-colors.js';
 import { instanceStore } from '../dsl/instance-store.js';
 import { variable_names } from '../dsl/name-pool.js';
@@ -138,6 +138,19 @@ function titleCase(word) {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
+function insertInstrument(view, template) {
+  // At the end of the document, so a track being written stays whole
+  const { definition } = newInstrument(template, instanceStore);
+  const doc = view.state.doc;
+  const gap = doc.length ? (doc.line(doc.lines).length ? '\n\n' : '\n') : '';
+  view.dispatch({
+    changes: { from: doc.length, insert: gap + definition },
+    selection: { anchor: doc.length + gap.length + definition.indexOf('\n') },
+    scrollIntoView: true, userEvent: 'input.complete',
+  });
+  view.focus();
+}
+
 /**
  * Build the full command list: schema-generated inserts + app commands.
  * Command shape: { name, description, run(view) }
@@ -158,19 +171,15 @@ export function buildCommands(appCommands = []) {
       commands.push({
         name: 'New Instrument',
         description: 'Add an editable felt sound for a track',
-        run(view) {
-          // At the end of the document, so a track being written stays whole
-          const { definition } = newInstrument('felt', instanceStore);
-          const doc = view.state.doc;
-          const gap = doc.length ? (doc.line(doc.lines).length ? '\n\n' : '\n') : '';
-          view.dispatch({
-            changes: { from: doc.length, insert: gap + definition },
-            selection: { anchor: doc.length + gap.length + definition.indexOf('\n') },
-            scrollIntoView: true, userEvent: 'input.complete',
-          });
-          view.focus();
-        },
+        run: (view) => insertInstrument(view, 'felt'),
       });
+      for (const [model, voice] of Object.entries(VOICE_SCHEMAS)) {
+        commands.push({
+          name: `New ${voice.label}`,
+          description: voice.description,
+          run: (view) => insertInstrument(view, model),
+        });
+      }
       continue;
     }
     const name = TRIGGER_DEFAULT_NAMES[type];

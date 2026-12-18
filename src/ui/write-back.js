@@ -105,7 +105,8 @@ export function writeBackLine(lines, query) {
   for (const [n, node] of lines) {
     if (!node || node.kind !== query.kind) continue;
     if (query.kind === 'variable') {
-      if (node.name === query.name) found = n;
+      // A section-local override never owns the original variable slider.
+      if (node.name === query.name && !node.override) found = n;
     } else if (node.attribute === query.attribute && sameOwner(node.owner, query.owner)) {
       found = n;
     }

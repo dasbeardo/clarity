@@ -1,0 +1,128 @@
+.module-voice h2 { flex-wrap: wrap; }
+.module-voice .module-name { overflow-wrap: anywhere; }
+.voice-print svg {
+  display: block;
+  width: 100%;
+  max-height: 104px;
+  margin: 0 auto var(--space-4);
+  color: var(--text);
+}
+.voice-link, .voice-destinations {
+  font: var(--text-base) var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.voice-bank, .voice-variable { column-span: all; }
+.voice-bank {
+  display: grid;
+  gap: var(--space-5) var(--space-6);
+}
+.voice-bank:not(:has(> :not([hidden]))) { display: none; }
+@media (min-width: 1280px) {
+  .voice-bank {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: var(--space-5);
+  }
+  .voice-bank > .module-voice {
+    border-top: 0;
+    padding-top: 0;
+    border-bottom: 1px solid var(--border-strong);
+    padding-bottom: var(--space-4);
+  }
+}
+.voice-link {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(64px, 84px) minmax(56px, 1fr) 60px;
+  column-gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.voice-link .var-link {
+  display: flex;
+  align-items: center;
+  column-gap: var(--space-2);
+  padding-block: 5px;
+  background: linear-gradient(to right,
+    var(--spot, var(--accent)) var(--linked-value),
+    var(--border) var(--linked-value)) left bottom / 100% 2px no-repeat;
+}
+.voice-link .var-link::before {
+  content: "";
+  flex: 0 0 15px;
+  height: 11px;
+  background: currentColor;
+  clip-path: polygon(0 50%, 35% 0, 42% 9%, 19% 44%, 100% 44%, 100% 56%, 19% 56%, 42% 91%, 35% 100%);
+}
+.voice-link button {
+  grid-column: 3;
+  justify-self: end;
+  padding: var(--space-1) 0 var(--space-1) var(--space-2);
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.voice-link button:hover { color: var(--text); text-decoration: underline; }
+.voice-destinations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+}
+.voice-destinations span::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--space-1);
+  border-radius: 50%;
+  background: var(--sec, currentColor);
+}
+@media (pointer: coarse) {
+  .voice-link button, .voice-link .var-link { min-height: 36px; align-content: center; }
+}
+
+:root[data-theme="riso"] .voice-variable input[type="range"] {
+  background: linear-gradient(to bottom, var(--voice-inks, var(--spot), var(--spot)))
+    left center / var(--fill) 100% no-repeat content-box;
+}
+
+/* The phone gives this panel the whole width. Keep the playing pair
+   together and put each value above its slider for a longer throw. */
+@media (min-width: 375px) and (max-width: 760px) {
+  .voice-bank:has(> .module-voice:not([hidden]) ~ .module-voice:not([hidden])) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-5);
+  }
+  .voice-bank > .module-voice {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .voice-bank h2, .voice-bank .voice-print svg { margin-bottom: var(--space-2); }
+  :root[data-theme="riso"] .voice-bank .controls-section h2 .module-name {
+    font-size: 23px;
+    line-height: 28px;
+  }
+  .voice-bank .voice-link {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+  .voice-bank .voice-link .var-link { column-gap: var(--space-1); }
+  .voice-bank .voice-link button { padding-left: 0; }
+  .voice-bank .slider-container {
+    grid-template-columns: minmax(0, 1fr) auto;
+    margin-bottom: var(--space-2);
+  }
+  .voice-bank .slider-container .slider-value { grid-column: 2; }
+  .voice-bank .slider-container :is(input[type="range"], select) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-width: 0;
+  }
+  .voice-bank .slider-container .slider-source {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+}

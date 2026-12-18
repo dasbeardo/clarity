@@ -1,6 +1,6 @@
 import {
   AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, IDENTIFIER, identifierRule,
-  BUILT_IN_SOURCES, MODULATOR_TYPES, VARIABLE_MODULATION,
+  BUILT_IN_SOURCES, MODULATOR_TYPES, VARIABLE_MODULATION, VOICE_SCHEMAS,
 } from './schemas.js';
 import { instanceStore } from './instance-store.js';
 import { ExpressionEvaluator } from './expression.js';
@@ -150,6 +150,7 @@ class ParseContext {
     // Where things were declared, for duplicate and unused diagnostics
     this.sectionLines = new Map();   // scopeKey -> line
     this.componentLines = new Map(); // name -> line
+    this.voiceLines = new Map();     // instrument scopeKey -> voice declaration (even if incomplete)
     this.variableLines = new Map();  // name -> line (global)
     this.attributeLines = new Map(); // ownerId|attr -> line
 
@@ -316,7 +317,9 @@ class Parser {
       ctx.currentAttribute = null;
       ctx.skipIndent = null;
 
-      if (first === 'variable') {
+      if (first === 'voice') {
+        this._parseVoice(words, indent);
+      } else if (first === 'variable') {
         this._parseVariable(content, indent);
       } else if (this._isTriggerType(first)) {
         this._parseTrigger(words, indent);
@@ -343,7 +346,16 @@ class Parser {
       ctx.currentComponent = null;
     }
 
+    if (first === 'voice') {
+      this._parseVoice(words, indent);
+      return;
+    }
+
     if (first === 'variable') {
+      if (ctx.currentComponent?.type === 'voice') {
+        ctx.addError('Put the variable at the left margin or line it up with "voice" inside the instrument.');
+        return;
+      }
       this._parseVariable(content, indent);
       return;
     }
@@ -405,7 +417,7 @@ class Parser {
       this.context.addError(`Attribute "${word}" must be indented inside a component or section`);
       return;
     }
-    const known = [...utils.getAllComponentTypes(), ...utils.getAllTriggerTypes(), 'variable'];
+    const known = [...utils.getAllComponentTypes(), ...utils.getAllTriggerTypes(), 'variable', 'voice'];
     const close = known
       .map(k => [k, distance(word.toLowerCase(), k)])
       .filter(([k, d]) => d <= Math.max(1, Math.floor(k.length / 4)))
@@ -429,7 +441,9 @@ class Parser {
   _ownerNode(kind, attribute) {
     const c = this.context.currentComponent;
     if (c) {
-      return { kind, attribute, owner: { kind: 'component', type: c.type, name: c.name } };
+      const owner = { kind: 'component', type: c.type, name: c.name };
+      if (c.model) owner.model = c.model;
+      return { kind, attribute, owner };
     }
     const t = this.context.currentTrigger;
     if (t) {
@@ -522,7 +536,7 @@ class Parser {
         return;
       }
       this.store.setVariableOverride(name, value, currentScope.key);
-      this._recordSource({ kind: 'variable', name });
+      this._recordSource({ kind: 'variable', name, override: true, scopeKey: currentScope.key });
       ctx.currentAttribute = { name, indent, owner: { kind: 'override', name }, schema: null, modulationLine: null };
       return;
     }
@@ -618,6 +632,32 @@ class Parser {
     this._recordSource({ kind: 'trigger', type: triggerType, scopeKey });
   }
 
+  // voice <model> is scoped to one named instrument. Only its controls
+  // are attributes. The model itself can never be a variable reference.
+  _parseVoice(words, indent) {
+    const ctx = this.context;
+    const scope = ctx.getCurrentScope();
+    const fail = (message) => {
+      ctx.addError(message);
+      ctx.skipIndent = indent;
+    };
+    if (scope.type !== 'instrument' || ctx.currentComponent) {
+      return fail('Indent "voice" directly under an instrument, e.g. "instrument keys" then "  voice kalimba".');
+    }
+    if (ctx.voiceLines.has(scope.key)) {
+      return fail(`Use only one voice per instrument. The first is on line ${ctx.voiceLines.get(scope.key)}.`);
+    }
+    ctx.voiceLines.set(scope.key, ctx.lineNumber);
+    const model = words.slice(1).join(' ');
+    if (!this.schemas.SchemaUtils.getComponentSchema('voice', model)) {
+      const choices = orList(Object.keys(VOICE_SCHEMAS).map(name => `"voice ${name}"`));
+      return fail(`${model ? `Unknown voice "${model}". ` : ''}Choose ${choices}.`);
+    }
+    const voice = this.store.addInstrumentVoice(scope.key, model);
+    ctx.currentComponent = { ...voice, indent };
+    this._recordSource({ kind: 'component', type: 'voice', name: voice.name, model, scopeKey: scope.key });
+  }
+
   /**
    * Parse component declaration
    * Format: [type] [name]
@@ -700,7 +740,7 @@ class Parser {
   _currentOwner() {
     const c = this.context.currentComponent;
     if (c) {
-      return { kind: 'component', type: c.type, name: c.name, scopeKey: c.scope === 'global' ? null : c.scopeKey, id: `c:${c.name}` };
+      return { kind: 'component', type: c.type, name: c.name, model: c.model, scopeKey: c.scope === 'global' ? null : c.scopeKey, id: `c:${c.name}` };
     }
     const t = this.context.currentTrigger;
     if (t) {
@@ -748,7 +788,7 @@ class Parser {
 
     let attrSchema;
     if (owner.kind === 'component') {
-      attrSchema = this.schemas.SchemaUtils.getAttributeSchema(owner.type, attributeName);
+      attrSchema = this.schemas.SchemaUtils.getAttributeSchema(owner.type, attributeName, owner.model);
     } else {
       const triggerSchema = this.schemas.SchemaUtils.getTriggerSchema(owner.type);
       if (!triggerSchema || !triggerSchema.canHaveAttributes) {
@@ -771,8 +811,14 @@ class Parser {
     }
     ctx.attributeLines.set(attrKey, ctx.lineNumber);
 
+    if (!attrSchema && owner.type === 'voice') {
+      const controls = Object.keys(VOICE_SCHEMAS[owner.model].attributes);
+      ctx.addError(`Unknown ${owner.model} setting "${attributeName}". Use ${orList(controls)}.`);
+      return;
+    }
+
     if (!attrSchema && owner.kind === 'trigger' && owner.type === 'instrument') {
-      ctx.addError(`Unknown instrument setting "${attributeName}". Set attack, decay, sustain or release here. Indent oscillator settings under their oscillator.`);
+      ctx.addError(`Unknown instrument setting "${attributeName}". Set attack, decay, sustain or release here. Indent other settings under their voice or oscillator.`);
       return;
     }
 
@@ -1007,6 +1053,10 @@ class Parser {
    */
   _resolvePending() {
     const ctx = this.context;
+    // A later literal has already been stored. Don't let a deferred link
+    // on a superseded attribute line replace it during this second pass.
+    ctx.pending = ctx.pending.filter(p => !p.owner?.id || p.kind === 'modulation' ||
+      ctx.attributeLines.get(`${p.owner.id}|${p.attributeName}`) === p.line);
     for (const p of ctx.pending) {
       const info = this.store.getNameInfo(p.name || '') || null;
       const err = (message) => ctx.addError(message, p.line);
@@ -1228,8 +1278,17 @@ class Parser {
       }
       names.add(name);
       const { oscillators } = this.store.getTriggerScopedComponents(node.scopeKey);
+      const voiceLine = this.context.voiceLines.get(node.scopeKey);
+      if (voiceLine) {
+        const [first] = Object.keys(oscillators ?? {});
+        if (first) {
+          error(Math.max(voiceLine, this.context.componentLines.get(first)),
+            `Choose a voice or oscillators for instrument "${name}". To layer them, use separate instruments.`);
+        }
+        continue;
+      }
       if (!Object.values(oscillators ?? {}).some(osc => osc.attributes.plays?.value !== 'bass' && osc.attributes.plays !== 'bass')) {
-        error(line, `Add an oscillator to instrument "${name}". A track needs at least one oscillator that plays chord or both.`);
+        error(line, `Add a voice or an oscillator to instrument "${name}". A track needs a voice or an oscillator that plays chord or both.`);
       }
     }
     for (const track of loop?.tracks ?? []) {

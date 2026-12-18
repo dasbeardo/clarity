@@ -70,6 +70,92 @@ const FIRST_LIGHT_SOUNDS = [
 
 export const PRESETS = [
   {
+    name: 'Daybreak',
+    description: 'Plucked Kalimba and a slow Aurora swell. Move dawn to brighten both voices.',
+    doc: `# Press play, then move dawn.
+variable dawn = 49 [25, 76]
+
+instrument lantern
+  voice kalimba
+    mallet dawn
+    ripple 25
+    linger 57
+    sink 7
+
+instrument mist
+  voice aurora
+    glow dawn
+    halo 37
+    drift 30
+    surge 43
+
+master
+  tempo 92
+  volume 76
+  effect room
+
+reverb room
+  mix 17
+  decay 2100
+
+loop daybreak
+  track bells
+    instrument lantern
+    volume 79
+    step 1/16
+    note d5 for 3
+    note a4 for 3
+    note f#5 for 4
+    note e5 for 3
+    note a4 for 3
+    note b4 for 3
+    note a4 for 3
+    note d5 for 4
+    note f#5 for 4
+    note e5 for 2
+
+    note d5 for 3
+    note a4 for 3
+    note f#5 for 4
+    note e5 for 3
+    note a4 for 3
+    note b4 for 3
+    note a4 for 3
+    note d5 for 4
+    note f#5 for 4
+    note e5 for 2
+
+    note a5 for 3
+    note f#5 for 3
+    note e5 for 4
+    note d5 for 3
+    note b4 for 3
+    note a4 for 3
+    note d5 for 3
+    note e5 for 4
+    rest for 6
+
+    note a5 for 3
+    note f#5 for 3
+    note e5 for 4
+    note d5 for 3
+    note b4 for 3
+    note d5 for 6
+    note a4 for 4
+    rest for 6
+  track sky
+    instrument mist
+    volume 42
+    step 1/4
+    rest for 2
+    note d3 chord sus2 for 6
+    note b2 chord minor7 for 8
+    note g2 chord major7 for 8
+    note a2 chord sus4 for 7
+    rest
+`,
+  },
+  {
     name: 'Dusk',
     description: 'Play a two-bar loop. Hold G as the harmony changes.',
     doc: lines(

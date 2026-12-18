@@ -1,5 +1,8 @@
 import { AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils } from '../dsl/schemas.js';
 import { instanceStore } from '../dsl/instance-store.js';
+import { voiceValues } from '../engine/resolve.js';
+import { instrumentName, voiceDestinations, voicePrint } from './voice-panel.js';
+import './voice-panel.css';
 import { ExpressionEvaluator } from '../dsl/expression.js';
 import { variableSliderRange } from './write-back.js';
 import { expressionReadout, sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables, isInherited, inheritedValue, shownAttributes } from './panel-layout.js';
@@ -71,6 +74,12 @@ class UIGenerator {
     // Clear container
     container.innerHTML = '';
     this._refreshers = [];
+    this._voiceLinks = voiceDestinations(this.store);
+
+    // Keep shared controls above the sounds they move. An ordinary
+    // oscillator document retains its original panel order.
+    for (const name of this._voiceLinks.keys()) this._generateVoiceVariable(container, name);
+    this._generateVoices(container, this.store.getTriggersByType('instrument'));
 
     // Unnamed sections: master, then play, bass and display
     for (const type of ['master', 'play', 'bass', 'display']) this._generateMasterSection(container, type);
@@ -139,6 +148,7 @@ class UIGenerator {
     // Clear container
     container.innerHTML = '';
     this._refreshers = [];
+    this._voiceLinks = voiceDestinations(this.store);
 
     if (!context) {
       // No context - leave blank
@@ -149,6 +159,23 @@ class UIGenerator {
   }
 
   _renderFocused(container, context) {
+    // A linked variable shows the voices it moves. Conversely, inside a
+    // voice there is one slider per variable, not one per destination.
+    if (context.triggerType === 'variable' && this._voiceLinks.has(context.name)) {
+      const scopes = this._voiceLinks.get(context.name).map(d => d.scopeKey);
+      this._generateVoiceVariable(container, context.name);
+      this._generateVoices(container, new Set(scopes));
+      return;
+    }
+    const voice = context.triggerType === 'instrument'
+      ? this.store.getInstrumentVoice(`instrument_${context.name}`)
+      : context.componentType === 'voice' && this.store.getComponent(context.name);
+    if (voice) {
+      for (const [name, destinations] of this._voiceLinks) {
+        if (destinations.some(d => d.scopeKey === voice.scopeKey)) this._generateVoiceVariable(container, name);
+      }
+    }
+
     if (context.type === 'component') {
       // Find the component
       const component = this.store.getComponent(context.name);
@@ -355,9 +382,10 @@ class UIGenerator {
   _generateVariablesSection(container) {
     const globalVars = this.store.variables.global;
 
-    if (Object.keys(globalVars).length === 0) return;
+    const otherVars = Object.entries(globalVars).filter(([name]) => !this._voiceLinks.has(name));
+    if (!otherVars.length) return;
 
-    const varArray = Object.entries(globalVars).map(([name, varData]) => {
+    const varArray = otherVars.map(([name, varData]) => {
       const metadata = typeof varData === 'object' ? varData : { value: varData, min: null, max: null, lineNumber: null };
       return { name, ...metadata };
     });
@@ -445,6 +473,30 @@ class UIGenerator {
     head.appendChild(valueDisplay);
     sliderContainer.appendChild(head);
     sliderContainer.appendChild(slider);
+
+    const destinations = this._voiceLinks.get(name);
+    if (destinations) {
+      const list = document.createElement('div');
+      list.className = 'voice-destinations';
+      list.id = sliderId + '-destinations';
+      slider.setAttribute('aria-describedby', list.id);
+      const inks = new Set();
+      for (const { scopeKey, instrument, attribute } of destinations) {
+        const destination = document.createElement('span');
+        this._paint(destination, `trigger:${scopeKey}`);
+        const ink = this.sectionColors.get(`trigger:${scopeKey}`)?.css;
+        if (ink) inks.add(ink);
+        destination.textContent = `${instrument} ${attribute}`;
+        list.appendChild(destination);
+      }
+      // Share the fill between the voices. Beyond three distinct inks
+      // the 6px track is too thin, so the dots carry the colours alone.
+      if (inks.size && inks.size <= 3) {
+        const stops = [...inks].map((ink, i) => `${ink} ${100 * i / inks.size}%, ${ink} ${100 * (i + 1) / inks.size}%`);
+        slider.style.setProperty('--voice-inks', stops.join(', '));
+      }
+      sliderContainer.appendChild(list);
+    }
 
     return sliderContainer;
   }
@@ -537,40 +589,134 @@ class UIGenerator {
     return section;
   }
 
+  _generateVoices(container, scopes) {
+    const voices = document.createElement('div');
+    voices.className = 'voice-bank';
+    for (const scopeKey of scopes) {
+      if (this.store.getInstrumentVoice(scopeKey)) {
+        voices.appendChild(this._createTriggerSection(scopeKey, 'instrument'));
+      }
+    }
+    if (voices.childElementCount) container.appendChild(voices);
+  }
+
+  _generateVoiceVariable(container, name) {
+    const { value, min, max } = this.store.getVariableMetadata(name);
+    const section = document.createElement('div');
+    section.className = 'controls-section module-card module-variable voice-variable';
+    section.dataset.sectionName = name;
+    section.dataset.componentType = 'variable';
+    section.appendChild(this._createVariableSlider(name, value, min, max));
+    container.appendChild(section);
+  }
+
+  /** A direct link reads from its variable. Unlink writes only this
+   * setting, at the value it has when the button is pressed. */
+  _createVoiceLink(voice, attribute, variable) {
+    const row = document.createElement('div');
+    row.className = 'voice-link';
+    const label = document.createElement('span');
+    label.textContent = attribute;
+    const unlink = document.createElement('button');
+    unlink.type = 'button';
+    unlink.textContent = 'unlink';
+    unlink.setAttribute('aria-label', `Unlink ${instrumentName(voice)} ${attribute} from ${variable}`);
+    row.append(label, this._linkVariables(variable), unlink);
+
+    // Track the destination's 0–100 value, even when the variable's
+    // own range is narrower. There is still just one movable slider.
+    const read = () => {
+      const current = this.store.getComponent(voice.name);
+      const ref = this._unwrap(current?.attributes?.[attribute]);
+      if (current?.model !== voice.model || ref?.type !== 'variable_ref' || ref.value !== variable) return null;
+      return voiceValues(this.store, current, voice.scopeKey)[attribute];
+    };
+    const refresh = () => {
+      const value = read();
+      if (value === null) return;
+      row.style.setProperty('--linked-value', `${value}%`);
+      unlink.title = `Keep ${attribute} at ${value} and stop following ${variable}`;
+    };
+    refresh();
+    this._refreshers.push({ element: row, refresh });
+    unlink.addEventListener('click', () => {
+      const value = read();
+      if (value === null || !this._updateTextFromUI('voice', voice.name, attribute, value)) return;
+      this.onStructureChange?.();
+      const id = this._controlId('voice', voice.name, attribute);
+      document.getElementById(id)?.focus({ preventScroll: true });
+    });
+    return row;
+  }
+
+  /** Redraw only when a setting changes, including through a variable. */
+  _addVoicePrint(section, voice) {
+    const element = document.createElement('div');
+    element.className = 'voice-print';
+    section.appendChild(element);
+    let last;
+    const refresh = () => {
+      const current = this.store.getComponent(voice.name);
+      if (current?.model !== voice.model) return;
+      const values = voiceValues(this.store, current, voice.scopeKey);
+      const key = Object.values(values).join(',');
+      if (key === last) return;
+      element.innerHTML = voicePrint(voice.model, values);
+      last = key;
+    };
+    refresh();
+    this._refreshers.push({ element, refresh });
+  }
+
   /**
    * Create a component section
    */
   _createComponentSection(component) {
-    const role = this.schemas.COMPONENT_SCHEMAS?.[component.type]?.role || 'source';
+    const schema = this.schemas.SchemaUtils.getComponentSchema(component.type, component.model);
+    if (!schema) return null;
+    const role = schema.role || 'source';
+    const isVoice = component.type === 'voice';
 
     const section = document.createElement('div');
     section.className = `controls-section module-card module-${role}`;
     section.dataset.componentName = component.name;
     section.dataset.componentType = component.type;
-    this._paint(section, `component:${component.name}`);
+    if (isVoice) {
+      section.classList.add('module-voice');
+      section.dataset.voiceModel = component.model;
+      section.dataset.voiceScope = component.scopeKey;
+      this._paint(section, `trigger:${component.scopeKey}`);
+    } else {
+      this._paint(section, `component:${component.name}`);
+    }
 
     // Name first (big), kind after (small): "lead  oscillator"
     const header = document.createElement('h2');
     const nameSpan = document.createElement('span');
     nameSpan.className = 'module-name';
-    nameSpan.textContent = component.name;
+    nameSpan.textContent = isVoice ? instrumentName(component) : component.name;
     const kindSpan = document.createElement('span');
     kindSpan.className = 'module-kind';
-    kindSpan.textContent = component.type;
+    kindSpan.textContent = isVoice && nameSpan.textContent !== component.model ? component.model : component.type;
     header.appendChild(nameSpan);
     header.appendChild(kindSpan);
     section.appendChild(header);
 
-    // Get component schema
-    const schema = this.schemas.SchemaUtils.getComponentSchema(component.type);
-    if (!schema) return null;
+    if (isVoice) this._addVoicePrint(section, component);
 
-    // Controls for the attributes the component writes, then for each
-    // inherited one it leaves unset, showing the value it takes
-    for (const attrName of shownAttributes(component.attributes, schema.attributes)) {
+    // A voice always offers its four controls in model order. An omitted
+    // setting shows its default and gets a text line only when moved.
+    const names = isVoice ? Object.keys(schema.attributes) : shownAttributes(component.attributes, schema.attributes);
+    for (const attrName of names) {
       const attrValue = component.attributes[attrName];
       const attrSchema = schema.attributes[attrName];
       if (!attrSchema) continue;
+      const ref = this._unwrap(attrValue);
+      if (isVoice && ref?.type === 'variable_ref' &&
+          this._voiceLinks.get(ref.value)?.some(d => d.scopeKey === component.scopeKey && d.attribute === attrName)) {
+        section.appendChild(this._createVoiceLink(component, attrName, ref.value));
+        continue;
+      }
 
       const control = this._createAttributeControl(
         attrName,
@@ -583,7 +729,12 @@ class UIGenerator {
           this._updateTextFromUI(component.type, component.name, attrName, value);
         },
         () => this.store.getComponent(component.name)?.attributes?.[attrName],
-        { inherit: this._inheritFor(attrSchema, attrName) }
+        isVoice ? {
+          resolve: () => {
+            const current = this.store.getComponent(component.name);
+            return current?.model === component.model ? voiceValues(this.store, current, component.scopeKey)[attrName] : attrSchema.default;
+          },
+        } : { inherit: this._inheritFor(attrSchema, attrName) }
       );
 
       if (control) {
@@ -601,17 +752,22 @@ class UIGenerator {
     const trigger = this.store.components.triggers[scopeKey];
     if (!trigger) return null;
 
-    const section = document.createElement('div');
-    section.className = 'controls-section trigger-section module-card module-trigger';
-    section.dataset.sectionName = scopeKey;
-    this._paint(section, `trigger:${scopeKey}`);
+    // The instrument and its voice share a card. Explicit envelope
+    // stages and any scoped processors follow the four voice settings.
+    const voice = triggerType === 'instrument' && this.store.getInstrumentVoice(scopeKey);
+    const section = voice ? this._createComponentSection(voice) : document.createElement('div');
+    if (!voice) {
+      section.className = 'controls-section trigger-section module-card module-trigger';
+      section.dataset.sectionName = scopeKey;
+      this._paint(section, `trigger:${scopeKey}`);
 
-    const header = document.createElement('h2');
-    const nameSpan = document.createElement('span');
-    nameSpan.className = 'module-name';
-    nameSpan.textContent = sectionTitle(scopeKey);
-    header.appendChild(nameSpan);
-    section.appendChild(header);
+      const header = document.createElement('h2');
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'module-name';
+      nameSpan.textContent = sectionTitle(scopeKey);
+      header.appendChild(nameSpan);
+      section.appendChild(header);
+    }
 
     // Get trigger schema
     const triggerSchema = this.schemas.SchemaUtils.getTriggerSchema(triggerType);
@@ -645,6 +801,7 @@ class UIGenerator {
     // Show components in this trigger
     for (const [typeKey, instances] of Object.entries(trigger.components)) {
       for (const [name, component] of Object.entries(instances)) {
+        if (component === voice) continue;
         const compSection = this._createComponentSection(component);
         if (compSection) {
           section.appendChild(compSection);
@@ -669,7 +826,8 @@ class UIGenerator {
     // Resolve current value: an inherited attribute left unset shows the
     // value it takes (master's, or its unset level)
     const inheritedNow = (raw) => (opts.inherit && this._isUnset(raw) ? opts.inherit() : null);
-    let currentValue = inheritedNow(attrValue)?.value ?? this._resolveDisplayValue(attrValue, attrSchema);
+    const resolve = opts.resolve || (raw => this._resolveDisplayValue(raw, attrSchema));
+    const currentValue = inheritedNow(attrValue)?.value ?? resolve(attrValue);
 
     // Check if this attribute uses a variable (handle both old and new structure)
     const actualValue = this._unwrap(attrValue);
@@ -740,7 +898,7 @@ class UIGenerator {
           element: control,
           refresh: () => {
             const raw = read();
-            const v = inheritedNow(raw)?.value ?? this._resolveDisplayValue(raw, attrSchema);
+            const v = inheritedNow(raw)?.value ?? resolve(raw);
             if (String(v) !== control.value) fill(v);
             showSource(raw);
           },
@@ -841,7 +999,7 @@ class UIGenerator {
           element: control,
           refresh: () => {
             const raw = read();
-            render(raw, inheritedNow(raw)?.value ?? this._resolveDisplayValue(raw, attrSchema));
+            render(raw, inheritedNow(raw)?.value ?? resolve(raw));
           },
         });
       }
@@ -977,7 +1135,7 @@ class UIGenerator {
    */
   _updateTextFromUI(componentType, componentName, attributeName, value) {
     if (typeof window.updateTextFromUIChange === 'function') {
-      window.updateTextFromUIChange(componentType, componentName, attributeName, value);
+      return window.updateTextFromUIChange(componentType, componentName, attributeName, value);
     }
   }
 

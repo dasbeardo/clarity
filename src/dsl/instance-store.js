@@ -261,6 +261,23 @@ class InstanceStore {
   }
 
   /**
+   * The model name is a literal, not a declaration. Give the component a
+   * stable internal name outside the identifier grammar so two instruments
+   * can use the same model and the editor can address each independently.
+   */
+  addInstrumentVoice(scopeKey, model) {
+    const name = `${scopeKey}:voice`;
+    if (!this.addComponent('voice', name, ScopeType.TRIGGER, scopeKey)) return null;
+    const voice = this.getComponent(name);
+    voice.model = model;
+    return voice;
+  }
+
+  getInstrumentVoice(scopeKey) {
+    return this.getComponent(`${scopeKey}:voice`);
+  }
+
+  /**
    * Get a component instance by name
    * @param {string} name - Instance name
    * @returns {object|null} Component instance or null
@@ -485,18 +502,18 @@ class InstanceStore {
     // Check for override in current scope first
     if (scopeKey) {
       const trigger = this.components.triggers[scopeKey];
-      if (trigger?.variableOverrides?.hasOwnProperty(name)) {
+      if (trigger?.variableOverrides && Object.hasOwn(trigger.variableOverrides, name)) {
         return trigger.variableOverrides[name];
       }
       // Check if variable is defined in this trigger scope
-      if (this.variables.triggers[scopeKey]?.hasOwnProperty(name)) {
+      if (this.variables.triggers[scopeKey] && Object.hasOwn(this.variables.triggers[scopeKey], name)) {
         const varData = this.variables.triggers[scopeKey][name];
         return typeof varData === 'object' ? varData.value : varData;
       }
     }
 
     // Fall back to global scope
-    if (this.variables.global.hasOwnProperty(name)) {
+    if (Object.hasOwn(this.variables.global, name)) {
       const varData = this.variables.global[name];
       return typeof varData === 'object' ? varData.value : varData;
     }
