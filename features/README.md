@@ -4,6 +4,9 @@
 
 Choose the name in the first column. The [picker](../pick.mjs) includes the dependencies in the middle column, including their own prerequisites. A dash means the file applies directly to Nick’s `fad9ae3`. Numbers count passing tests on the base plus that selection. Each of these selections also passed a production build.
 
+> [!WARNING]
+> **Kalimba and Aurora currently rely on [Jake Handy’s h1 firmware](../H1.md).** Both `h1-renderer` and `h1-daybreak` bundle this third-party code. Choosing `audition-study` also brings it in through `h1-daybreak`. All 16 fixes work without it.
+
 | Patch | Needs | What it adds | Tests |
 | --- | --- | --- | ---: |
 | [engine-tests](engine-tests.patch) | — | Adds real worklet loading and a second Plain Lead strike after silence to the browser test page. Use with 01 and 11 for eight passing checks on each engine. | 650 |

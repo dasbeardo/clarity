@@ -51,6 +51,9 @@ Click a name to review its commit. [Individual patch files and checks](fixes/REA
 
 These are smaller ports you can try on the original app. The [feature table](features/README.md) gives each dependency, test result and listening check.
 
+> [!WARNING]
+> **Kalimba and Aurora currently rely on [Jake Handy’s h1 firmware](H1.md).** The h1 renderer and Daybreak bundle this third-party code. All three audition designs require Daybreak. All 16 fixes work without h1.
+
 | Area | Pick from |
 | --- | --- |
 | [Experimental voices](H1.md) | [h1 renderer](features/h1-renderer.patch) alone or [Daybreak](features/h1-daybreak.patch) with Kalimba, Aurora, editable controls and the starter. [Three audition designs](features/audition-study.patch) are a separate study. |
