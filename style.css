@@ -1844,6 +1844,17 @@ body {
   text-decoration: underline;
 }
 
+/* Enlarge the touch target within the readout, keeping the label in place. */
+@media (any-pointer: coarse), (max-width: 760px) {
+  .engine-switch {
+    top: 0;
+    right: 0;
+    min-height: 44px;
+    padding-inline: var(--space-4);
+    touch-action: manipulation;
+  }
+}
+
 /* Keyboard strip along the bottom: chord keys, then every note key */
 .keyboard-strip {
   flex-shrink: 0;
