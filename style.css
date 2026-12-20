@@ -1686,12 +1686,65 @@ body {
   line-height: 1;
   color: var(--text);
 }
+/* Beside the wordmark: the instrument's name (a dot when unsaved), or for
+   a moment what just happened ("link copied", "recording 0:12") */
+.topbar-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 0 1 auto;
+  font-family: var(--font-ui);
+  font-size: var(--text-lg);
+  color: var(--text-muted);
+}
+.topbar-status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 32ch;
+}
+.topbar-status[data-kind="flash"],
+.topbar-status[data-kind="held"] { color: var(--text); }
+.topbar-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text);
+  align-self: center;
+}
+.topbar-status[data-kind="held"]::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--spray-red);
+  align-self: center;
+  animation: topbar-rec 1s steps(2, start) infinite;
+}
+@keyframes topbar-rec { to { visibility: hidden; } }
+.topbar-status button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--spot, var(--accent));
+  text-underline-offset: 3px;
+}
+
+/* A file dragged over the page: dropping it opens it */
+:root.file-over body { outline: 2px solid var(--spot, var(--accent)); outline-offset: -2px; }
+
 .topbar-links {
   margin-left: auto;
   display: flex;
   gap: var(--space-1);
 }
 .topbar-links button {
+  white-space: nowrap;
   background: none;
   border: 0;
   padding: var(--space-2) var(--space-2);

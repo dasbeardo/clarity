@@ -241,6 +241,7 @@ export const PRESETS = [
       '# vibrato, and a sustain pedal holds notes.',
       '# Turn a knob and the readout under "playing" shows its cc number:',
       '# change the cc lines below to match your controller.',
+      '# To connect it, choose "Connect MIDI" from the commands (Cmd/Ctrl-P).',
       '',
       'variable brightness = 2400 [200, 8000]',
       'variable bite = 3 [0, 20]',

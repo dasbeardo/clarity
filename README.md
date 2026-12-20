@@ -33,7 +33,7 @@ changes with it: the text is always the instrument.
   the other hand. The starting document puts chords on 1 to 8.
 - A `play` section strums or arpeggiates held chords and `bass` adds a bass
   line under them; both keep time with `master` `tempo`.
-- MIDI works without setup: notes with velocity, pitch bend (range set by
+- MIDI works once you choose *Connect MIDI* in the commands: notes with velocity, pitch bend (range set by
   `master` `bend`), the sustain pedal, pads on channel 10 (`pad 1` to
   `pad 16`, held like chord keys) and knobs (`cc 74` with `controls cutoff`
   drives a variable across its range).
@@ -253,20 +253,28 @@ oscillator air
 
 ## Commands
 
-Type `/` on an empty line, or press Cmd/Ctrl+P anywhere, for the command
-palette: *New* sections, the starters (*Open Starter: ...*), *Save
+Type `/` on an empty line, press Cmd/Ctrl+P anywhere, or choose *commands*
+in the top bar for the command palette: *New* sections, the starters (*Open Starter: ...*), *Save
 Instrument*, *Copy Share Link*, *Format Document*, recording, text size and
 layout.
 
+- The top bar shows the open instrument's name, with a dot when it has
+  unsaved changes, and for a moment what just happened ("link copied",
+  "saved", "recording 0:12").
 - Your document saves in the browser as you type. *Save Instrument*
   (Cmd/Ctrl+S) names it and adds it to your library; *Open Instrument*
   switches between saved ones.
+- *Save to File* downloads the instrument as a `.clarity` file (plain text);
+  *Open File* opens one, and so does dropping a file on the page.
 - *Copy Share Link* puts the whole instrument, compressed, into a URL.
   Opening a link, a starter or another instrument never loses unsaved work:
   it is kept in the library as "untitled" with a date, and a notice under
   the editor offers to go back.
 - *Start Recording* captures the output; *Stop Recording & Download* saves
-  it as a .webm file.
+  a compressed file (.webm, or .m4a in Safari) and *Stop Recording &
+  Download WAV* a full-quality one.
+- *Connect MIDI* asks the browser for your MIDI controller. Once allowed,
+  it connects by itself on later visits.
 
 ## Running it locally
 

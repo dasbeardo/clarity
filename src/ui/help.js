@@ -30,13 +30,15 @@ export function content() {
     <h3>make a sound</h3>
     <p>Click the keyboard strip along the bottom, then play your computer keys. The letter rows are notes,
     from C3 on <kbd>Z</kbd> upwards. In the starting document, hold a number key from <kbd>1</kbd> to <kbd>8</kbd>
-    for a chord while you play a letter for its root. A MIDI keyboard works too. <kbd>Esc</kbd> takes you back to the text.</p>
+    for a chord while you play a letter for its root. A MIDI keyboard works too: choose <em>Connect MIDI</em> in the commands. <kbd>Esc</kbd> takes you back to the text.</p>
     <p>Choose <em>+ loop</em> to write a phrase one key press at a time, then add tracks and arrange them into a song.
     Open the Dusk or First Light starters to hear one. Tap the visualizer to switch between Terrain and Trace.</p>
 
     <h3>commands</h3>
     <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere, for every command:
-    new sections, starters, saving, share links, recording. The top bar has the common ones.</p>
+    new sections, starters, saving (to the browser or a <code>.clarity</code> file), share links, recording.
+    The top bar has the common ones, and beside the wordmark it shows the instrument's name, with a dot when it has unsaved changes.
+    Drop a <code>.clarity</code> file on the page to open it.</p>
 
     <p class="help-more"><button class="help-link" data-action="syntax">Syntax reference and shortcuts</button>
     · <a href="${REPO_URL}#readme" target="_blank" rel="noopener">How it works, and running it on your computer</a></p>
