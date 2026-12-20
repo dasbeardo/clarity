@@ -1,5 +1,7 @@
 /**
- * Themes. Two kinds:
+ * Themes. The default is ruled (white paper, black hairlines, the process
+ * inks for voices and the setting being changed: see RULED_TOKENS). The
+ * older looks stay, of two kinds:
  *
  * - classic: the original Tomorrow-Night dark and its light twin, defined
  *   as token blocks in style.css (:root[data-theme="dark"|"light"]).
@@ -12,7 +14,7 @@
  */
 
 const STORAGE_KEY = 'clarity.theme';
-export const DEFAULT_THEME = 'spray';
+export const DEFAULT_THEME = 'ruled';
 
 // Themes are mothballed for now: colour comes from the sections (each has
 // its own, see src/ui/section-colors.js), so the app wears one fixed look.
@@ -43,6 +45,58 @@ export const RISO_THEMES = [
   { id: 'riso-mango-coral', name: 'Avion mango + Belari coral',    paper: '#15120D', ink: '#FF9F43', spot: '#FF5340' },
 ];
 
+// Ruled (Nick, Dec 20, board H2): white paper, black ink; structure is
+// black hairlines only. Cyan, magenta and yellow are the only colours:
+// one per sounding voice, and offset copies behind the setting being
+// changed. style.css styles :root[data-theme="ruled"].
+export const RULED_THEME = { id: 'ruled', name: 'Ruled', ruled: true };
+export const RULED_TOKENS = {
+  '--paper': '#ffffff',
+  '--ink': '#000000',
+  '--spot': '#ec008c',
+  '--spot-blend': 'multiply',
+  '--cyan': '#00aeef',
+  '--magenta': '#ec008c',
+  '--yellow': '#ffde00',
+  '--split': '-2px -1px 0 #00aeef, 2px 1px 0 #ec008c, 0.5px 2.5px 0 #ffde00',
+
+  '--bg-deep': '#ffffff',
+  '--bg-surface': '#ffffff',
+  '--bg-raised': '#ffffff',
+  '--border': '#000000',
+  '--border-strong': '#000000',
+  '--edge': '#000000',
+
+  '--text': '#000000',
+  '--text-body': '#444444',
+  '--text-muted': '#777777',
+  '--text-faint': '#777777',
+  '--text-off': '#999999',
+
+  '--accent': '#000000',
+  '--accent-soft': 'rgba(236, 0, 140, 0.16)',
+  '--accent-warm': '#ec008c',
+  '--accent-warm-bright': '#ec008c',
+  '--accent-warm-soft': 'rgba(236, 0, 140, 0.12)',
+
+  '--syntax-keyword': '#000000',
+  '--syntax-number': '#444444',
+  '--syntax-string': '#444444',
+  '--syntax-name': '#000000',
+  '--syntax-comment': '#777777',
+  '--syntax-link': '#ec008c',
+  '--syntax-attr': '#444444',
+
+  '--module-source': '#000000',
+  '--module-modulator': '#000000',
+  '--module-processor': '#000000',
+  '--module-trigger': '#000000',
+  '--module-variable': '#777777',
+
+  '--font-mono': "'JetBrains Mono', ui-monospace, monospace",
+  '--font-ui': "'Inter', ui-sans-serif, system-ui, sans-serif",
+};
+
 export const CLASSIC_THEMES = [
   { id: 'dark', name: 'Classic dark' },
   { id: 'light', name: 'Classic light' },
@@ -53,7 +107,7 @@ const CLASSIC_SWATCHES = {
   light: ['#f6f6f4', '#2c2f31', '#0e8a72'],
 };
 
-export const ALL_THEMES = [...RISO_THEMES, ...CLASSIC_THEMES];
+export const ALL_THEMES = [RULED_THEME, ...RISO_THEMES, ...CLASSIC_THEMES];
 
 // ---------------------------------------------------------------------------
 // Colour math
@@ -156,7 +210,7 @@ export function risoTokens({ paper, ink, spot }) {
   };
 }
 
-const RISO_TOKEN_NAMES = Object.keys(risoTokens(RISO_THEMES[0]));
+const RISO_TOKEN_NAMES = [...new Set([...Object.keys(risoTokens(RISO_THEMES[0])), ...Object.keys(RULED_TOKENS)])];
 
 // ---------------------------------------------------------------------------
 // Applying and persisting
@@ -168,6 +222,7 @@ const listeners = new Set();
 /** Is this theme a dark one (light text on a dark ground)? */
 export function themeIsDark(theme) {
   if (!theme) return false;
+  if (theme.ruled) return false;
   return theme.paper ? luminance(theme.paper) < 0.2 : theme.id === 'dark';
 }
 
@@ -196,7 +251,11 @@ export function applyTheme(id, { persist = true } = {}) {
 
   for (const name of RISO_TOKEN_NAMES) root.style.removeProperty(name);
 
-  if (theme.paper) {
+  if (theme.ruled) {
+    root.dataset.theme = 'ruled';
+    for (const [name, value] of Object.entries(RULED_TOKENS)) root.style.setProperty(name, value);
+    root.style.colorScheme = 'light';
+  } else if (theme.paper) {
     root.dataset.theme = 'riso';
     const tokens = risoTokens(theme);
     for (const [name, value] of Object.entries(tokens)) root.style.setProperty(name, value);
@@ -209,7 +268,7 @@ export function applyTheme(id, { persist = true } = {}) {
 
   current = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = theme.paper || getComputedStyle(root).getPropertyValue('--bg-deep').trim() || meta.content;
+  if (meta) meta.content = (theme.ruled ? RULED_TOKENS['--paper'] : theme.paper) || getComputedStyle(root).getPropertyValue('--bg-deep').trim() || meta.content;
   if (persist) {
     try { localStorage.setItem(STORAGE_KEY, theme.id); } catch (e) { /* best-effort */ }
   }
@@ -240,6 +299,9 @@ export function setClassicLook(on) {
       import('@fontsource/silkscreen/400.css');
     }
     root.dataset.egg = 'classic';
+    // (the one-bit look is drawn over the riso rules, whatever the theme)
+    root.dataset.theme = 'riso';
+    for (const name of RISO_TOKEN_NAMES) root.style.removeProperty(name);
     for (const [name, value] of Object.entries(risoTokens(CLASSIC_LOOK))) root.style.setProperty(name, value);
     root.style.setProperty('--text-faint', '#000000');
     root.style.setProperty('--text-muted', '#000000');
@@ -273,10 +335,13 @@ export function themeCommands() {
   if (!THEMES_ENABLED) return [];
   return ALL_THEMES.map(theme => ({
     name: `Theme: ${theme.name}`,
-    description: theme.paper
+    description: theme.ruled ? 'Black hairlines on white; cyan, magenta and yellow for what is playing'
+      : theme.paper
       ? `${theme.ink.toLowerCase()} + ${theme.spot.toLowerCase()} on ${theme.paper.toLowerCase()}`
       : 'The original Clarity colours, in JetBrains Mono',
-    preview: theme.paper
+    preview: theme.ruled
+      ? { paper: '#ffffff', ink: '#000000', spot: '#ec008c', blend: 'multiply', riso: false }
+      : theme.paper
       ? { paper: theme.paper, ink: theme.ink, spot: theme.spot, blend: luminance(theme.paper) < 0.2 ? 'screen' : 'multiply', riso: true }
       : { paper: CLASSIC_SWATCHES[theme.id][0], ink: CLASSIC_SWATCHES[theme.id][1], spot: 'transparent', blend: 'normal', riso: false },
     run: () => { applyTheme(theme.id); },

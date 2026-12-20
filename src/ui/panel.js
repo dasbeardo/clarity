@@ -427,9 +427,22 @@ class UIGenerator {
       },
     });
 
+    // Its range, in the cell's corner in the ruled look
+    const rangeText = document.createElement('span');
+    rangeText.className = 'value-range';
+    rangeText.setAttribute('aria-hidden', 'true');
+    const showRange = () => {
+      const minus = (n) => String(n).replace(/^-/, '−');
+      rangeText.textContent = `${minus(slider.min)}–${minus(slider.max)}`;
+    };
+    showRange();
+    slider.addEventListener('input', showRange);
+    this._refreshers.push({ element: rangeText, refresh: showRange });
+
     const head = document.createElement('div');
     head.className = 'control-head';
     head.appendChild(label);
+    head.appendChild(rangeText);
     head.appendChild(valueDisplay);
     sliderContainer.appendChild(head);
     sliderContainer.appendChild(slider);
@@ -710,6 +723,8 @@ class UIGenerator {
     const source = document.createElement('span');
     source.className = 'slider-source';
     const showSource = (raw) => {
+      // A live modulation moves this value: the ruled look marks it
+      container.classList.toggle('is-modulated', !!(raw && typeof raw === 'object' && raw.modulation));
       const inherited = inheritedNow(raw);
       if (inherited) {
         // Not set here: say where the value comes from
@@ -747,6 +762,22 @@ class UIGenerator {
       }
       // A value typed in the text that isn't a listed choice (a chord
       // written as intervals, `chord 0 4 7`) still shows as the choice
+      // A short list of choices is also a row of words (the ruled look
+      // shows the words, the others the dropdown): a click picks one
+      const words = values.length <= 6 ? document.createElement('div') : null;
+      if (words) {
+        words.className = 'choice-words';
+        words.setAttribute('role', 'group');
+        words.setAttribute('aria-label', label.textContent);
+        words.addEventListener('click', (e) => {
+          const word = e.target.closest('button[data-value]');
+          if (!word || word.dataset.value === control.value) return;
+          control.value = word.dataset.value;
+          control.dispatchEvent(new Event('change'));
+          for (const b of words.children) b.setAttribute('aria-pressed', String(b === word));
+        });
+        container.classList.add('has-words');
+      }
       const fill = (current) => {
         const list = [...new Set([...values.map(String), ...(current !== null && current !== undefined && current !== '' ? [String(current)] : [])])];
         control.replaceChildren();
@@ -757,6 +788,14 @@ class UIGenerator {
           if (value === String(current)) option.selected = true;
           control.appendChild(option);
         }
+        words?.replaceChildren(...list.map(value => {
+          const word = document.createElement('button');
+          word.type = 'button';
+          word.dataset.value = value;
+          word.textContent = value;
+          word.setAttribute('aria-pressed', String(value === String(current)));
+          return word;
+        }));
       };
       fill(currentValue);
 
@@ -775,6 +814,13 @@ class UIGenerator {
             showSource(raw);
           },
         });
+      }
+      if (words) {
+        container.appendChild(label);
+        container.appendChild(control);
+        container.appendChild(words);
+        container.appendChild(source);
+        return container;
       }
 
     } else if (attrSchema.type === this.schemas.AttributeType.COMPONENT_REF && Array.isArray(this._unwrap(attrValue))) {
@@ -843,9 +889,30 @@ class UIGenerator {
 
       const unit = this._unitFor(attrSchema);
 
-      // Create value display
+      // Create value display: the number, then its unit apart (the ruled
+      // look sets the number large and the unit small)
       const valueDisplay = document.createElement('span');
       valueDisplay.className = 'slider-value';
+      const showValue = (value) => {
+        const text = this._formatValue(value, unit);
+        const num = unit && text.endsWith(unit) ? text.slice(0, -unit.length).trimEnd() : text;
+        const rest = text.slice(num.length);
+        const n = document.createElement('span');
+        n.className = 'value-number';
+        n.textContent = num;
+        valueDisplay.replaceChildren(n, ...(rest ? [Object.assign(document.createElement('span'), { className: 'value-unit', textContent: rest })] : []));
+        // The widest number the range allows, so the ruled cell sizes the
+        // value once and it doesn't jump while dragged
+        const widest = Math.max(num.length, ...[control.min, control.max].map(v => this._formatValue(Number(v), unit).length - rest.length));
+        valueDisplay.style.setProperty('--chars', String(widest));
+        valueDisplay.style.setProperty('--unit-chars', String(rest.trim().length));
+      };
+      // Its range, as the ruled look writes it in the cell's corner
+      const range = document.createElement('span');
+      range.className = 'value-range';
+      range.setAttribute('aria-hidden', 'true');
+      const minus = (n) => String(n).replace(/^-/, '−');
+      range.textContent = `${minus(control.min)}–${minus(control.max)}`;
 
       const render = (raw, resolved) => {
         const actual = this._unwrap(raw);
@@ -855,7 +922,7 @@ class UIGenerator {
         control.value = shown;
         this._applySliderFill(control);
         const usesExpression = actual && typeof actual === 'object' && actual.type === 'expression';
-        valueDisplay.textContent = this._formatValue(usesExpression ? resolved : shown, unit);
+        showValue(usesExpression ? resolved : shown);
         showSource(raw);
         return usesExpression;
       };
@@ -868,7 +935,7 @@ class UIGenerator {
       control.addEventListener('input', () => {
         if (!this.isUpdatingFromText) {
           const value = parseFloat(control.value);
-          valueDisplay.textContent = this._formatValue(value, unit);
+          showValue(value);
           this._applySliderFill(control);
           // Moved, the value is written under this owner: set expressly now
           source.hidden = true;
@@ -890,7 +957,7 @@ class UIGenerator {
       if (!usesVariable && !usesExpression && attrSchema.default !== undefined) {
         container.addEventListener('dblclick', () => {
           control.value = attrSchema.default;
-          valueDisplay.textContent = this._formatValue(attrSchema.default, unit);
+          showValue(attrSchema.default);
           this._applySliderFill(control);
           onChange(attrSchema.default);
         });
@@ -900,6 +967,7 @@ class UIGenerator {
       const head = document.createElement('div');
       head.className = 'control-head';
       head.appendChild(label);
+      head.appendChild(range);
       head.appendChild(valueDisplay);
       container.appendChild(head);
       container.appendChild(control);

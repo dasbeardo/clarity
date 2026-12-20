@@ -1,0 +1,734 @@
+/* ==========================================================================
+   Ruled: the default look (Nick, Dec 20; Work card CL-50, board H2).
+   White paper, black ink. Structure is black hairlines only, with a 2px
+   rule at the very top and bottom: no fills, cards, bevels, shadows or
+   rounded corners. Cyan, magenta and yellow are the only colours: one per
+   sounding voice (a bar under its key), and offset copies behind the
+   setting being changed (--split), whose ruler bar turns magenta.
+   src/ui/themes.js sets data-theme="ruled" and these tokens again; the
+   block is here too so the first paint is already ruled.
+   The one-bit easter egg switches the page to data-theme="riso" while it's
+   on, so none of this applies under it.
+   ========================================================================== */
+
+:root[data-theme="ruled"] {
+  --paper: #ffffff;
+  --ink: #000000;
+  --spot: #ec008c;
+  --spot-blend: multiply;
+  --cyan: #00aeef;
+  --magenta: #ec008c;
+  --yellow: #ffde00;
+  --split: -2px -1px 0 #00aeef, 2px 1px 0 #ec008c, 0.5px 2.5px 0 #ffde00;
+  --bg-deep: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-raised: #ffffff;
+  --border: #000000;
+  --border-strong: #000000;
+  --edge: #000000;
+  --text: #000000;
+  --text-body: #444444;
+  --text-muted: #777777;
+  --text-faint: #777777;
+  --text-off: #999999;
+  --accent: #000000;
+  --accent-soft: rgba(236, 0, 140, 0.16);
+  --accent-warm: #ec008c;
+  --accent-warm-bright: #ec008c;
+  --accent-warm-soft: rgba(236, 0, 140, 0.12);
+  --syntax-keyword: #000000;
+  --syntax-number: #444444;
+  --syntax-string: #444444;
+  --syntax-name: #000000;
+  --syntax-comment: #777777;
+  --syntax-link: #ec008c;
+  --syntax-attr: #444444;
+  --module-source: #000000;
+  --module-modulator: #000000;
+  --module-processor: #000000;
+  --module-trigger: #000000;
+  --module-variable: #777777;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-ui: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  color-scheme: light;
+}
+
+/* Parts only the ruled look shows */
+:root:not([data-theme="ruled"]) .logo-cell,
+:root:not([data-theme="ruled"]) .topbar-meta,
+:root:not([data-theme="ruled"]) .value-range,
+:root:not([data-theme="ruled"]) .choice-words { display: none; }
+.topbar-title { display: contents; }
+
+/* Sizes */
+:root[data-theme="ruled"] {
+  --rule: 1px solid var(--ink);
+  --rule-bold: 2px solid var(--ink);
+  --page-pad: 32px;
+  --col-palette: 136px;
+  --col-doc: 384px;
+  --cell-pad: 18px 20px;
+  --label-size: 12px;
+  --value-size: 56px;
+  --chord-size: 88px;
+}
+
+/* Flat: nothing rounded, nothing casts a shadow */
+:root[data-theme="ruled"] *,
+:root[data-theme="ruled"] *::before,
+:root[data-theme="ruled"] *::after {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+:root[data-theme="ruled"] body {
+  font-family: var(--font-ui);
+  font-feature-settings: 'tnum' 1;
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-theme="ruled"] .overprint::after { content: none; }
+/* Section colours don't appear: the process inks are the only colour */
+:root[data-theme="ruled"] .has-section-color {
+  --spot: var(--magenta);
+  --accent-soft: rgba(236, 0, 140, 0.16);
+  --accent-warm-soft: rgba(236, 0, 140, 0.12);
+}
+:root[data-theme="ruled"] #parameters .cm-line.has-section-color::before,
+:root[data-theme="ruled"] .compact-keys .compact-row.has-section-color label::before { display: none; }
+
+/* --------------------------------------------------------------------------
+   Header: the logo cell, then the instrument's name over its tempo and
+   voices, then the links
+   -------------------------------------------------------------------------- */
+:root[data-theme="ruled"] .topbar {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: end;
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border-top: var(--rule-bold);
+  border-bottom: var(--rule);
+}
+:root[data-theme="ruled"] #wordmark { display: none; }
+.logo-cell {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding: 16px 20px 16px 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+/* (the inks are offset up to ~15px, so the cell leaves room around it) */
+.logo-cell img { display: block; height: 52px; width: auto; }
+.logo-cell:hover img { opacity: 0.85; }
+:root[data-theme="ruled"] .topbar-title {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 0 12px 24px;
+  border-left: var(--rule);
+  font-size: 13px;
+  line-height: 1.45;
+}
+:root[data-theme="ruled"] .topbar-status { font-size: 13px; color: var(--text); gap: 6px; }
+:root[data-theme="ruled"] .topbar-status-dot { width: 6px; height: 6px; background: var(--ink); }
+:root[data-theme="ruled"] .topbar-status[data-kind="held"]::before { background: var(--magenta); }
+:root[data-theme="ruled"] .topbar-status button { text-decoration-color: var(--magenta); }
+.topbar-meta { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+:root[data-theme="ruled"] .topbar-links {
+  margin: 0;
+  padding: 0 0 12px 24px;
+  gap: 24px;
+}
+:root[data-theme="ruled"] .topbar-links button,
+:root[data-theme="ruled"] .topbar-links a {
+  padding: 0;
+  min-height: 0;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+  text-decoration: none;
+}
+:root[data-theme="ruled"] .topbar-links button:hover,
+:root[data-theme="ruled"] .topbar-links a:hover { color: var(--magenta); text-decoration: none; }
+
+/* --------------------------------------------------------------------------
+   The page, wide: palette | document (Terrain under it) | instrument, the
+   chord cell over the instrument, the keyboard strip along the bottom
+   -------------------------------------------------------------------------- */
+:root[data-theme="ruled"][data-layout="wide"] body { padding: 24px var(--page-pad); }
+:root[data-theme="ruled"][data-layout="wide"] .topbar { grid-template-columns: calc(var(--col-palette) + var(--col-doc)) 1fr auto; height: 96px; }
+:root[data-theme="ruled"][data-layout="wide"] .container {
+  display: grid;
+  grid-template-columns: var(--col-palette) var(--col-doc) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+}
+:root[data-theme="ruled"][data-layout="wide"] .container > .palette-pane { grid-column: 1; grid-row: 1 / 4; }
+:root[data-theme="ruled"][data-layout="wide"] .container > .left-pane { grid-column: 2; grid-row: 1 / 3; }
+:root[data-theme="ruled"][data-layout="wide"] .container > .right-pane { display: contents; }
+:root[data-theme="ruled"][data-layout="wide"] #waveform-container { grid-column: 2; grid-row: 3; }
+:root[data-theme="ruled"][data-layout="wide"] #note-display { grid-column: 3; grid-row: 1; }
+:root[data-theme="ruled"][data-layout="wide"] .container > .middle-pane { grid-column: 3; grid-row: 2 / 4; }
+
+:root[data-theme="ruled"] .palette-pane,
+:root[data-theme="ruled"] .left-pane,
+:root[data-theme="ruled"] .middle-pane,
+:root[data-theme="ruled"] .right-pane {
+  width: auto;
+  min-width: 0;
+  height: auto;
+  background: none;
+  border: 0;
+}
+:root[data-theme="ruled"] .pane-header { display: none; }
+
+/* The palette: plain words in ruled groups */
+:root[data-theme="ruled"] .palette-pane { padding: 0 16px 16px 0; overflow-y: auto; }
+:root[data-theme="ruled"] .component-tray { gap: 0; padding: 0; }
+:root[data-theme="ruled"] .tray-group { gap: 0; padding: 14px 0 12px; border-bottom: var(--rule); }
+:root[data-theme="ruled"] .tray-group:last-child { border-bottom: 0; }
+:root[data-theme="ruled"] .tray-group-name {
+  margin: 0 0 6px;
+  font-family: var(--font-ui);
+  font-size: var(--label-size);
+  color: var(--text-muted);
+}
+:root[data-theme="ruled"] .tray-pieces { margin: 0; gap: 0; }
+:root[data-theme="ruled"] .tray-piece {
+  padding: 1px 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
+  color: var(--text);
+  text-decoration: none;
+  text-shadow: none;
+  transition: none;
+}
+:root[data-theme="ruled"] .tray-piece:hover,
+:root[data-theme="ruled"] .tray-piece:active { transform: none; color: var(--magenta); }
+:root[data-theme="ruled"] .tray-piece:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+:root[data-theme="ruled"] .tray-ghost {
+  rotate: none;
+  padding: 0;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+  text-decoration: none;
+  text-shadow: var(--split);
+}
+:root[data-theme="ruled"] .tray-drop { background: var(--magenta); }
+
+/* The document */
+:root[data-theme="ruled"] .left-pane { padding: 0; border-left: var(--rule); }
+:root[data-theme="ruled"] #parameters {
+  font-size: 13.5px;
+  line-height: 24px;
+  background: none;
+}
+:root[data-theme="ruled"] #parameters .cm-content {
+  padding: 20px 24px 20px 0; /* the fold gutter and the line's own 4px make the 24 */
+  font-family: var(--font-mono);
+  color: var(--text-body);
+}
+:root[data-theme="ruled"]:not([data-layout="wide"]) #parameters .cm-content { padding-top: 16px; }
+:root[data-theme="ruled"] #parameters .cm-line { padding-left: 4px; }
+:root[data-theme="ruled"] #parameters .cm-cursor { border-left: 2px solid var(--ink); }
+:root[data-theme="ruled"] #parameters .cm-gutters { background: none; border: 0; }
+:root[data-theme="ruled"] #parse-status,
+:root[data-theme="ruled"] #doc-notice { background: none; border-top: var(--rule); padding: 8px 24px; font-size: 12px; }
+:root[data-theme="ruled"] #parse-status { color: var(--magenta); }
+
+/* Terrain, under the document */
+:root[data-theme="ruled"] .waveform-container {
+  border: 0;
+  border-top: var(--rule);
+  border-left: var(--rule);
+  padding: 16px 24px;
+  background: none;
+}
+:root[data-theme="ruled"] #waveform-canvas { background: none; }
+:root[data-theme="ruled"][data-layout="wide"] #waveform-canvas { max-height: 172px; }
+
+/* --------------------------------------------------------------------------
+   The chord cell: what's playing (or master's chord) large
+   -------------------------------------------------------------------------- */
+:root[data-theme="ruled"] .note-display {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: 0 16px;
+  min-height: 160px;
+  margin: 0;
+  padding: 18px 24px 20px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-left: var(--rule);
+  border-bottom: var(--rule);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+}
+:root[data-theme="ruled"] .note-idle { font-size: 0; }
+:root[data-theme="ruled"] .note-idle::after { content: "\2014"; font-size: var(--value-size); font-weight: 300; line-height: 1; color: #cccccc; }
+:root[data-theme="ruled"] .note-label { grid-column: 1; grid-row: 1; font-size: var(--label-size); color: var(--text); }
+:root[data-theme="ruled"] #note-display-text {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  align-self: end;
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  color: var(--text-muted);
+  min-width: 0;
+}
+:root[data-theme="ruled"] .note-chord {
+  font-family: var(--font-ui);
+  font-size: var(--chord-size);
+  font-weight: 600;
+  line-height: 0.85;
+  letter-spacing: -4px;
+  color: var(--ink);
+  text-shadow: var(--split);
+  white-space: nowrap;
+}
+:root[data-theme="ruled"] .note-chord .chord-quality { font-size: 32px; font-weight: 400; letter-spacing: -0.5px; }
+:root[data-theme="ruled"] .note-chord.is-idle { text-shadow: none; }
+:root[data-theme="ruled"] .note-list { font-size: 13px; color: var(--text-muted); }
+:root[data-theme="ruled"] .note-played { color: var(--ink); font-weight: 500; }
+:root[data-theme="ruled"] .note-sep,
+:root[data-theme="ruled"] .note-synthetic { color: var(--text-muted); }
+/* the engine switch, MIDI and the controller, in the cell's top right */
+:root[data-theme="ruled"] .engine-switch,
+:root[data-theme="ruled"] .midi-status,
+:root[data-theme="ruled"] .controller-open {
+  position: static;
+  grid-column: 2;
+  justify-self: end;
+  font-family: var(--font-ui);
+  font-size: var(--label-size);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+:root[data-theme="ruled"] .engine-switch { grid-row: 1; }
+:root[data-theme="ruled"] .note-display > :is(.midi-status, .controller-open):not([hidden]) { grid-row: 1; margin-right: 0; }
+:root[data-theme="ruled"] .engine-switch:hover { color: var(--ink); }
+
+/* --------------------------------------------------------------------------
+   The instrument: each section a heading row, then its settings as ruled
+   cells, four across
+   -------------------------------------------------------------------------- */
+:root[data-theme="ruled"] .middle-pane { border-left: var(--rule); overflow: hidden; }
+:root[data-theme="ruled"] .panel-filter {
+  max-width: none;
+  margin: 0;
+  padding: 10px 24px;
+  border-bottom: var(--rule);
+}
+:root[data-theme="ruled"] .panel-filter input,
+:root[data-theme="ruled"] .panel-filter-ghost {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  padding: 2px 0;
+}
+:root[data-theme="ruled"] .panel-filter input { border: 0; background: none; color: var(--ink); }
+:root[data-theme="ruled"] .panel-filter input:focus { outline: none; }
+:root[data-theme="ruled"] .panel-filter input::placeholder { color: var(--text-muted); }
+:root[data-theme="ruled"] .panel-filter-list { background: var(--paper); border: var(--rule); }
+:root[data-theme="ruled"] .panel-filter-list li:hover,
+:root[data-theme="ruled"] .panel-filter-list li.is-active { background: none; text-decoration: underline 2px; text-underline-offset: 3px; }
+:root[data-theme="ruled"] .middle-pane .panel-scroll { overflow-x: hidden; }
+:root[data-theme="ruled"] .middle-pane #oscillators-container,
+:root[data-theme="ruled"][data-sheet="open"] .middle-pane #oscillators-container {
+  display: block;
+  columns: auto;
+  padding: 0;
+}
+
+:root[data-theme="ruled"] .controls-section.module-card,
+:root[data-theme="ruled"] .middle-pane #oscillators-container > .module-card {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 0 0 -1px; /* the first column's rule sits under the pane's own */
+  padding: 0;
+  border: 0; /* each cell closes its own foot */
+  break-inside: auto;
+}
+:root[data-theme="ruled"] .module-card .module-card { grid-column: 1 / -1; margin: 0; border-top: 0; }
+:root[data-theme="ruled"] .controls-section h2 {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 22px 24px 10px 25px;
+  border-bottom: var(--rule);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+:root[data-theme="ruled"] .controls-section h2::before { display: none; }
+:root[data-theme="ruled"] .controls-section h2 .module-name {
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+  text-shadow: none;
+}
+:root[data-theme="ruled"] .controls-section h2 .module-kind {
+  font-family: var(--font-ui);
+  font-size: var(--label-size);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+:root[data-theme="ruled"] .module-card.focus-pulse { animation: none; }
+:root[data-theme="ruled"] .module-card.focus-pulse h2 .module-name { text-shadow: var(--split); }
+
+/* A cell */
+:root[data-theme="ruled"] .slider-container,
+:root[data-theme="ruled"] .slider-container.compact-row {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(min-content, 1fr) minmax(0, max-content);
+  grid-template-rows: auto 1fr auto auto;
+  grid-template-areas:
+    "label range"
+    "value value"
+    "ruler ruler"
+    "source source";
+  align-items: end;
+  min-height: 136px;
+  margin: 0;
+  padding: var(--cell-pad);
+  border-bottom: var(--rule);
+  border-left: var(--rule);
+}
+:root[data-theme="ruled"] .slider-container.group-start { margin-top: 0; }
+:root[data-theme="ruled"] .slider-container label {
+  grid-area: label;
+  align-self: start;
+  font-family: var(--font-ui);
+  font-size: var(--label-size);
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--ink);
+  overflow-wrap: normal;
+}
+:root[data-theme="ruled"] .slider-container .value-range {
+  grid-area: range;
+  align-self: start;
+  justify-self: end;
+  padding-left: 8px;
+  font-size: var(--label-size);
+  line-height: 1.3;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-theme="ruled"] .slider-container .slider-value {
+  grid-area: value;
+  justify-self: start;
+  align-self: end;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-weight: 300;
+  text-align: left;
+}
+:root[data-theme="ruled"] .value-number {
+  font-family: var(--font-ui);
+  /* as large as the widest number of the range fits (panel sets --chars) */
+  font-size: min(var(--value-size), calc((100cqi - var(--unit-chars, 2) * 9px - 12px) / (var(--chars, 4) * 0.62)));
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme="ruled"] .value-unit {
+  margin-left: 4px;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+  white-space: pre;
+}
+:root[data-theme="ruled"] .slider-container.inherited .slider-value { color: var(--text-muted); }
+
+/* The ruler: ticks every 5% (longer at 50% and 100%), a 2px bar to the
+   value. The range input itself, so the cell still drags; it reaches up
+   over the number, so the number drags too. */
+:root[data-theme="ruled"] .slider-container input[type="range"] {
+  grid-area: ruler;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 52px;
+  margin: -40px 0 0;
+  background:
+    linear-gradient(var(--bar, var(--ink)), var(--bar, var(--ink))) left bottom / var(--fill) 2px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M0.5 8V0M10 8V5M20 8V5M30 8V5M40 8V5M50 8V3M60 8V5M70 8V5M80 8V5M90 8V5M100 8V0M110 8V5M120 8V5M130 8V5M140 8V5M150 8V3M160 8V5M170 8V5M180 8V5M190 8V5M199.5 8V0' stroke='%23000' stroke-width='1' vector-effect='non-scaling-stroke' fill='none'/%3E%3C/svg%3E") left bottom / 100% 10px no-repeat;
+  cursor: ew-resize;
+}
+:root[data-theme="ruled"] .slider-container input[type="range"]::-webkit-slider-thumb {
+  width: 12px;
+  height: 52px;
+  background: transparent;
+  cursor: ew-resize;
+}
+:root[data-theme="ruled"] .slider-container input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 52px;
+  background: transparent;
+  border: 0;
+}
+:root[data-theme="ruled"] .slider-container input[type="range"]:disabled { opacity: 1; cursor: default; }
+:root[data-theme="ruled"] .slider-container input[type="range"]:focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
+
+/* The setting being changed (dragged, or moved by a live modulation):
+   offset process-ink copies behind its number, its bar magenta */
+:root[data-theme="ruled"] .slider-container:has(input[type="range"]:active),
+:root[data-theme="ruled"] .slider-container.is-changing,
+:root[data-theme="ruled"] .slider-container.is-modulated { --bar: var(--magenta); }
+:root[data-theme="ruled"] .slider-container:has(input[type="range"]:active) .value-number,
+:root[data-theme="ruled"] .slider-container.is-changing .value-number,
+:root[data-theme="ruled"] .slider-container.is-modulated .value-number { text-shadow: var(--split); }
+
+:root[data-theme="ruled"] .slider-container .slider-source {
+  grid-area: source;
+  justify-self: start;
+  margin-top: 8px;
+  font-size: var(--label-size);
+  color: var(--text-muted);
+  text-align: left;
+}
+:root[data-theme="ruled"] .slider-source .var-link { color: var(--ink); }
+
+/* Choices: a row of words, the chosen one black and underlined */
+:root[data-theme="ruled"] .slider-container.has-words select { display: none; }
+:root[data-theme="ruled"] .slider-container:has(.choice-words > :nth-child(4)) { grid-column: span 2; }
+:root[data-theme="ruled"] .choice-words {
+  grid-area: value;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  align-self: end;
+}
+:root[data-theme="ruled"] .choice-words button {
+  padding: 0 0 2px;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  font-family: var(--font-ui);
+  font-size: 18px;
+  font-weight: 400;
+  color: var(--text-off);
+  cursor: pointer;
+}
+:root[data-theme="ruled"] .choice-words button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+:root[data-theme="ruled"] .choice-words button:hover { color: var(--ink); }
+
+/* A dropdown (a long list, or a component by name): flat, underlined */
+:root[data-theme="ruled"] .slider-container select {
+  grid-area: value;
+  justify-self: start;
+  align-self: end;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 0 22px 2px 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23000' fill='none'/%3E%3C/svg%3E") right 2px center / 10px 6px no-repeat;
+  border: 0;
+  border-bottom: 2px solid var(--ink);
+  font-family: var(--font-ui);
+  font-size: 18px;
+  color: var(--ink);
+  cursor: pointer;
+}
+:root[data-theme="ruled"] .slider-container .ref-chain { grid-area: value; align-self: end; font-size: 18px; }
+
+/* Rows left at master's values fold into one ruled line */
+:root[data-theme="ruled"] .inherited-fold {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+  margin: 0;
+  padding: 12px 24px 12px 25px;
+  border: 0;
+  border-bottom: var(--rule);
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--label-size);
+  color: var(--text-muted);
+}
+
+/* --------------------------------------------------------------------------
+   The keyboard: a ruled strip of cells; each sounding key takes the next
+   process ink as a bar along its foot
+   -------------------------------------------------------------------------- */
+:root[data-theme="ruled"]:not([data-layout="player"]) .keyboard-strip {
+  padding: 0;
+  background: none;
+  border-top: var(--rule);
+  border-bottom: var(--rule-bold);
+}
+:root[data-theme="ruled"] #virtual-keyboard {
+  gap: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+:root[data-theme="ruled"] #virtual-keyboard:focus { outline: none; }
+:root[data-theme="ruled"]:not([data-layout="player"]) .keyboard-side {
+  flex: 0 0 var(--col-palette);
+  align-self: stretch;
+  justify-content: space-between;
+  padding: 8px 10px 8px 0;
+  font-size: var(--label-size);
+}
+:root[data-theme="ruled"] .keyboard-hint { color: var(--text-muted); font-size: var(--label-size); }
+:root[data-theme="ruled"] #virtual-keyboard:focus .keyboard-hint { color: var(--ink); font-weight: 600; }
+:root[data-theme="ruled"] .octave-shift { font-size: var(--label-size); color: var(--text-muted); }
+:root[data-theme="ruled"] .octave-shift button { font-size: 15px; font-weight: 400; }
+:root[data-theme="ruled"]:not([data-layout="player"]) #virtual-keyboard .keyboard-layout {
+  display: grid;
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+  gap: 0;
+  flex-wrap: nowrap;
+  border-left: var(--rule);
+}
+:root[data-theme="ruled"]:not([data-layout="player"]) #virtual-keyboard .key-label,
+:root[data-theme="ruled"]:not([data-layout="player"]) #virtual-keyboard .key-label.has-definition {
+  position: relative;
+  height: 48px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 8px 8px;
+  background: none;
+  border: 0;
+  border-left: var(--rule);
+  font-family: var(--font-ui);
+  font-size: var(--label-size);
+  font-weight: 400;
+  color: var(--ink);
+  text-transform: lowercase;
+}
+:root[data-theme="ruled"]:not([data-layout="player"]) #virtual-keyboard .key-label:nth-child(20n + 1) { border-left: 0; }
+:root[data-theme="ruled"]:not([data-layout="player"]) #virtual-keyboard .key-label:nth-child(n + 21) { border-top: var(--rule); }
+:root[data-theme="ruled"] #virtual-keyboard .key-label.has-definition { font-weight: 600; }
+:root[data-theme="ruled"] #virtual-keyboard .key-label::after {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--text-muted);
+  opacity: 1;
+}
+:root[data-theme="ruled"] #virtual-keyboard .key-label[data-chord]::after { font-family: var(--font-ui); font-weight: 500; color: var(--ink); }
+:root[data-theme="ruled"] #virtual-keyboard .key-label.active,
+:root[data-theme="ruled"] #virtual-keyboard .key-label.has-definition.active { background: none; color: var(--ink); }
+:root[data-theme="ruled"] #virtual-keyboard .key-label.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--voice, var(--cyan));
+}
+:root[data-theme="ruled"] .key-label[data-voice="0"] { --voice: var(--cyan); }
+:root[data-theme="ruled"] .key-label[data-voice="1"] { --voice: var(--magenta); }
+:root[data-theme="ruled"] .key-label[data-voice="2"] { --voice: var(--yellow); }
+:root[data-theme="ruled"]:not([data-layout="player"]) #virtual-keyboard .key-label[data-key="0"] { margin-right: 0; }
+
+/* --------------------------------------------------------------------------
+   Narrow windows: the same ruled look, one pane at a time (tabs) or the
+   phone player
+   -------------------------------------------------------------------------- */
+:root[data-theme="ruled"]:not([data-layout="wide"]) .topbar { padding: 0 16px; border-top: 0; }
+:root[data-theme="ruled"]:not([data-layout="wide"]) .logo-cell { padding: 10px 16px 10px 0; }
+:root[data-theme="ruled"]:not([data-layout="wide"]) .logo-cell img { height: 32px; }
+:root[data-theme="ruled"]:not([data-layout="wide"]) .topbar-title { padding: 10px 0 10px 16px; align-self: center; }
+:root[data-theme="ruled"]:not([data-layout="wide"]) .topbar-links { padding: 10px 0 10px 16px; gap: 16px; align-self: center; }
+:root[data-theme="ruled"] .pane-tabs { background: none; border-bottom: var(--rule); }
+:root[data-theme="ruled"] .pane-tabs button { font-family: var(--font-ui); font-size: 13px; color: var(--text-muted); }
+:root[data-theme="ruled"] .pane-tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+:root[data-theme="ruled"][data-layout="tabs"] .container > .palette-pane { padding-left: 16px; border-right: var(--rule); }
+:root[data-theme="ruled"][data-layout="tabs"] .left-pane,
+:root[data-theme="ruled"][data-layout="tabs"] .middle-pane { border-left: 0; }
+:root[data-theme="ruled"][data-layout="tabs"] .right-pane { padding: 16px; }
+:root[data-theme="ruled"][data-layout="tabs"] .waveform-container,
+:root[data-theme="ruled"][data-layout="tabs"] .note-display { border-left: 0; }
+:root[data-theme="ruled"][data-layout="tabs"] .middle-pane #oscillators-container > .module-card,
+:root[data-theme="ruled"][data-layout="tabs"] .controls-section.module-card { grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); }
+:root[data-theme="ruled"][data-layout="tabs"] #virtual-keyboard .keyboard-layout { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+:root[data-theme="ruled"][data-layout="tabs"] #virtual-keyboard .key-label:nth-child(20n + 1) { border-left: var(--rule); }
+:root[data-theme="ruled"][data-layout="tabs"] #virtual-keyboard .key-label:nth-child(10n + 1) { border-left: 0; }
+:root[data-theme="ruled"][data-layout="tabs"] #virtual-keyboard .key-label:nth-child(n + 11) { border-top: var(--rule); }
+:root[data-theme="ruled"]:not([data-layout="wide"]) .keyboard-side { flex-basis: 64px; padding-left: 12px; }
+:root[data-theme="ruled"][data-layout="player"] .player-starters button { font-family: var(--font-ui); border-bottom-color: transparent; }
+:root[data-theme="ruled"][data-layout="player"] .player-starters button[aria-current="true"] { border-bottom-color: var(--ink); }
+
+/* Scrollbars: a hairline track, a black thumb, no chrome */
+:root[data-theme="ruled"] * { scrollbar-width: thin; scrollbar-color: #bbbbbb transparent; }
+:root[data-theme="ruled"] ::-webkit-scrollbar { width: 3px; height: 3px; background: transparent; }
+:root[data-theme="ruled"] ::-webkit-scrollbar-thumb { background: var(--ink); border-radius: 0; }
+
+/* Tabs: the keyboard's four rows of ten stay short, the note beside the key */
+:root[data-theme="ruled"][data-layout="tabs"] #virtual-keyboard .key-label,
+:root[data-theme="ruled"][data-layout="tabs"] #virtual-keyboard .key-label.has-definition {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 8px;
+}
+:root[data-theme="ruled"][data-layout="tabs"] .keyboard-strip { flex-shrink: 0; }
+
+/* Player: the phone keyboard keeps its piano layout, drawn in hairlines */
+:root[data-theme="ruled"][data-layout="player"] .topbar-meta { display: none; }
+:root[data-theme="ruled"][data-layout="player"] .logo-cell img { height: 32px; }
+:root[data-theme="ruled"][data-layout="player"] .keyboard-strip { border-top: var(--rule); }
+:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label {
+  background: none;
+  border: var(--rule);
+  font-family: var(--font-ui);
+}
+:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label:is([data-key="f"], [data-key="h"], [data-key="l"], [data-key="q"], [data-key="e"]):not(.active):not(.has-definition) {
+  background: none;
+  border-color: var(--ink);
+  border-width: 1px 1px 4px;
+}
+:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label.active::after { color: var(--ink); }
+:root[data-theme="ruled"][data-layout="player"] .octave-shift button { border: var(--rule); background: none; }
+:root[data-theme="ruled"][data-layout="player"] .keyboard-strip { background: none; border-bottom: var(--rule-bold); }
+/* the phone's header: the logo, then the links on their own row */
+:root[data-theme="ruled"][data-layout="player"] .topbar { grid-template-columns: auto 1fr; row-gap: 0; }
+:root[data-theme="ruled"][data-layout="player"] .topbar-title { border-left: 0; }
+:root[data-theme="ruled"][data-layout="player"] .topbar-links {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  padding: 8px 0 10px;
+  border-top: var(--rule);
+  gap: 0;
+}
+:root[data-theme="ruled"][data-layout="player"] .topbar-links button,
+:root[data-theme="ruled"][data-layout="player"] .topbar-links a { padding: 0; font-size: 14px; }
+:root[data-theme="ruled"][data-layout="player"] .player-starters { margin: 0; padding: 0 16px; border-bottom: var(--rule); }
+:root[data-theme="ruled"][data-layout="player"] .left-pane { border-left: 0; }

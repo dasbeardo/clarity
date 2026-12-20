@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="riso">
+<html lang="en" data-theme="ruled">
 <head>
   <meta charset="UTF-8">
   <meta name="author" content="Nick Pyati">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Clarity</title>
   <meta name="description" content="Clarity is a synthesizer you play in the browser and build by writing: type a few lines and the instrument, its controls and its keyboard appear.">
-  <meta name="theme-color" content="#F3F1EC">
+  <meta name="theme-color" content="#ffffff">
   <meta property="og:title" content="Clarity: a synthesizer you write">
   <meta property="og:description" content="Type a few lines and an instrument appears. Play it with your keyboard or a MIDI controller.">
   <meta property="og:type" content="website">
@@ -18,17 +18,25 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <!-- The two faces the first screen is set in, fetched before the script asks for them -->
-  <link rel="preload" as="font" type="font/woff2" crossorigin href="./node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2">
-  <link rel="preload" as="font" type="font/woff2" crossorigin href="./node_modules/@fontsource-variable/fredoka/files/fredoka-latin-wdth-normal.woff2">
+  <!-- The faces the first screen is set in, fetched before the script asks for them -->
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="./node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="./node_modules/@fontsource/inter/files/inter-latin-300-normal.woff2">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="./node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2">
   <link rel="stylesheet" href="style.css">
+  <!-- The ruled look (the default), after style.css so its rules win -->
+  <link rel="stylesheet" href="ruled.css">
   <!-- The window-size layout, set before the first paint (see src/ui/layout.js) -->
   <script>document.documentElement.dataset.layout = innerWidth < 600 ? 'player' : innerWidth < 900 ? 'tabs' : 'wide';</script>
 </head>
 <body>
   <header class="topbar">
+    <!-- The logo (the ruled look); the drawn wordmark is the older looks' -->
+    <button id="logo" class="logo-cell" title="About Clarity, help and shortcuts"><img src="./hotmix-line-level.svg" alt="Clarity" width="518" height="102"></button>
     <button id="wordmark" class="wordmark overprint" data-t="clarity" data-wordmark title="About Clarity, help and shortcuts">clarity</button>
-    <span id="topbar-status" class="topbar-status" role="status" aria-live="polite"></span>
+    <div class="topbar-title">
+      <span id="topbar-status" class="topbar-status" role="status" aria-live="polite"></span>
+      <span id="topbar-meta" class="topbar-meta"></span>
+    </div>
     <nav class="topbar-links" aria-label="Clarity">
       <button data-action="loop" title="Add a loop to this instrument">+ loop</button>
       <button data-action="share" title="Copy a link that opens this exact instrument">share</button>
@@ -85,7 +93,7 @@
       <!-- Note Display -->
       <div id="note-display" class="note-display">
         <span class="note-label" id="note-display-label">playing</span>
-        <span id="note-display-text" role="status" aria-live="polite" aria-labelledby="note-display-label">--</span>
+        <span id="note-display-text" role="status" aria-live="polite" aria-labelledby="note-display-label"><span class="note-idle">--</span></span>
         <!-- MIDI device and last control: outside the live region, it changes with every knob turn -->
         <span id="midi-status" class="midi-status" hidden></span>
         <button type="button" id="controller-open" class="controller-open" hidden title="Draw the controller and map its knobs, pads and keys">controller</button>

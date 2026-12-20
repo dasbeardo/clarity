@@ -12,6 +12,28 @@ export function noteName(frequency) {
   return `${NOTE_NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
 }
 
+// "c major" -> root "C", quality "maj" (as the chord keys write it)
+const QUALITY = {
+  major: 'maj', minor: 'min', diminished: 'dim', augmented: 'aug',
+  major7: 'maj7', minor7: 'm7', dominant7: '7', minor7b5: 'm7b5',
+  diminished7: 'dim7', major6: '6', minor6: 'm6', major9: 'maj9', minor9: 'm9',
+};
+
+/**
+ * A chord label as the readout shows it: the root big, the quality after
+ * it. Several chords ("c major, g major") are shown as written.
+ */
+export function chordHTML(label, { idle = false } = {}) {
+  const m = /^([a-g][#b]?)\s+(\S+)$/i.exec(label.trim());
+  const root = m && m[1][0].toUpperCase() + m[1].slice(1);
+  const quality = m && (QUALITY[m[2]] || m[2]);
+  const inner = m
+    ? `<span class="chord-root">${esc(root)}</span> <span class="chord-quality">${esc(quality)}</span>`
+    : esc(label);
+  // (data-t is the riso overprint's second pass: the text as shown)
+  return `<span class="note-chord overprint${idle ? ' is-idle' : ''}" data-t="${esc(m ? `${root} ${quality}` : label)}">${inner}</span>`;
+}
+
 const esc = (t) => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 /**
@@ -24,9 +46,7 @@ const esc = (t) => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
  */
 export function readoutHTML({ voices, labels = [], holding = false, previous = null }) {
   const chords = [...new Set(labels)].filter(l => /\s/.test(l));
-  const chord = chords.length
-    ? `<span class="note-chord overprint" data-t="${esc(chords.join(', '))}">${esc(chords.join(', '))}</span>`
-    : '';
+  const chord = chords.length ? chordHTML(chords.join(', ')) : '';
   if (voices.length === 0) {
     // Between the steps of an arpeggio or a bass rhythm nothing sounds for
     // a moment, but the chord is still held: keep showing it

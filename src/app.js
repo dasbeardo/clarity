@@ -38,7 +38,8 @@ import { changeFontSize, changeLineHeight } from './editor/appearance.js';
 import { toggleCheatsheet } from './ui/cheatsheet.js';
 import { toggleHelp } from './ui/help.js';
 import { initClaudePanel } from './ui/claude-panel.js';
-import { readoutHTML } from './ui/readout.js';
+import { readoutHTML, chordHTML } from './ui/readout.js';
+import { tempoOf } from './engine/resolve.js';
 import { initTheme, themeCommands, themeIsDark, currentTheme, onThemeApplied, setClassicLook } from './ui/themes.js';
 import { mountWordmarks } from './ui/wordmark.js';
 import { sectionColors } from './ui/section-colors.js';
@@ -402,7 +403,18 @@ setInterval(() => {
   const sounding = heldNotes.size > 0 || (audioEngine && audioEngine.voices.size > 0);
   if (sounding || noteDisplayLive) updateNoteDisplay();
   noteDisplayLive = !!sounding;
+  updateTopbarMeta();
 }, 120);
+
+// Under the instrument's name: its tempo and how many voices sound now
+let lastMeta = null;
+function updateTopbarMeta() {
+  const el = document.getElementById('topbar-meta');
+  if (!el || !audioEngine) return;
+  const voices = audioEngine.voices.size;
+  const text = `${Math.round(tempoOf(instanceStore))} bpm · ${voices} ${voices === 1 ? 'voice' : 'voices'}`;
+  if (text !== lastMeta) el.textContent = lastMeta = text;
+}
 
 // The keyboard plays the selected track's instrument. A re-voiced note
 // keeps the instrument it started with, and isn't written into the score
@@ -467,7 +479,15 @@ function updateNoteDisplay() {
   });
   if (html === lastNoteDisplay) return;
   lastNoteDisplay = html;
-  noteDisplayText.innerHTML = html;
+  // At rest the readout shows master's chord, if it names one, quietly
+  noteDisplayText.innerHTML = html === '--' ? (masterChordHTML() || '<span class="note-idle">--</span>') : html;
+}
+
+function masterChordHTML() {
+  const chord = instanceStore.getTriggerAttribute('master', 'chord');
+  if (!chord || chord === 'none' || typeof chord !== 'string') return null;
+  const register = String(instanceStore.getTriggerAttribute('master', 'register') || 'c4');
+  return chordHTML(`${register.replace(/-?\d+$/, '')} ${chord}`, { idle: true });
 }
 
 // ============================================================================
@@ -851,6 +871,8 @@ document.addEventListener('click', (e) => {
   }
 });
 
+let nextVoiceInk = 0;
+
 // Shared by physical keys and pointer taps on the on-screen keys
 function pressKey(key) {
   if (!audioEngine || activeKeys.has(key)) return false;
@@ -859,7 +881,12 @@ function pressKey(key) {
 
   activeKeys.add(key);
   const keyElement = document.querySelector(`.key-label[data-key="${key}"]`);
-  if (keyElement) keyElement.classList.add('active');
+  if (keyElement) {
+    // Each key pressed takes the next of the three inks (the ruled look
+    // shows it as a bar under the key)
+    keyElement.dataset.voice = String(nextVoiceInk++ % 3);
+    keyElement.classList.add('active');
+  }
 
   // A key with trigger definitions is a modifier: it plays no note but
   // its actions apply to notes played while it is held
@@ -1502,6 +1529,7 @@ function wireTopBar() {
     if (actions[action]) actions[action]();
   });
   document.getElementById('wordmark')?.addEventListener('click', toggleHelp);
+  document.getElementById('logo')?.addEventListener('click', toggleHelp);
 }
 
 function createAppEditor(initialDoc) {

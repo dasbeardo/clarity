@@ -44,7 +44,7 @@ describe('playing readout', () => {
 
   it('shows the chord and notes, and -- when nothing is held or sounding', () => {
     const html = readoutHTML({ voices: [{ frequency: c4, isSynthetic: false }], labels: ['c major'], holding: true });
-    expect(html).toContain('c major');
+    expect(html).toContain('<span class="chord-root">C</span> <span class="chord-quality">maj</span>');
     expect(html).toContain('c4');
     expect(readoutHTML({ voices: [], labels: [], holding: false, previous: html })).toBe('--');
   });
@@ -54,7 +54,7 @@ describe('playing readout', () => {
     expect(readoutHTML({ voices: [], labels: ['c major'], holding: true, previous: playing })).toBe(playing);
     // before the first step sounds: the chord alone
     const first = readoutHTML({ voices: [], labels: ['c major'], holding: true, previous: '--' });
-    expect(first).toContain('c major');
+    expect(first).toContain('chord-quality">maj<');
     expect(first).not.toBe('--');
   });
 

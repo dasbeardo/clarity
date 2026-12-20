@@ -3,6 +3,13 @@
    the files). */
 @import '@fontsource-variable/archivo/wdth.css';
 @import '@fontsource-variable/fredoka/wdth.css';
+/* Ruled, the default look: Inter for the interface, JetBrains Mono for the document */
+@import '@fontsource/inter/300.css';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/700.css';
 
 /* ==========================================================================
    Design tokens — the single source of truth for color, type, and spacing.

@@ -40,6 +40,21 @@ export function visualizerPalette(display = {}) {
   const words = !display.slices || display.slices === 'plain' ? []
     : display.slices === 'colors' ? PALETTE_NAMES : String(display.slices).split(/\s+/);
   const slices = words.map(canvasColor).filter(Boolean);
+  // Ruled: black contours on white paper, the front ridge in magenta
+  if (typeof document !== 'undefined' && document.documentElement.dataset.theme === 'ruled') {
+    const magenta = canvasColor(display.front) || token('--magenta', '#ec008c');
+    return {
+      paper, ink,
+      grid: ink,
+      center: mix(paper, ink, 0.5),
+      label: token('--text-muted', '#777777'),
+      ridge: paper,
+      contours: Array.from({ length: 27 }, (_, i) => i === 26 ? magenta : mix(paper, ink, 0.45 + i / 26 * 0.55)),
+      slices,
+      trace: magenta,
+      blend: 'multiply',
+    };
+  }
   return {
     paper, ink,
     grid: mix(paper, ink, 0.15),

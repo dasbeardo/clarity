@@ -135,7 +135,12 @@ export const clarityLanguage = StreamLanguage.define({
         }
       }
       // `modulation` is a setting of the attribute above it, not a section,
-      // so it falls through and is styled like any attribute word
+      // so it falls through and is styled like any attribute word; the
+      // modulators it names are links (the ruled look prints them magenta)
+      if (matchWord(stream, 'modulation')) {
+        state.role = 'modref';
+        return 'propertyName';
+      }
       state.role = 'value';
       if (stream.match(/^[a-zA-Z_][\w]*/)) return 'propertyName';
     }
@@ -157,6 +162,7 @@ export const clarityLanguage = StreamLanguage.define({
     if (stream.match(/^-?\d+\.?\d*/)) return 'number';
     if (stream.match(/^[+\-*/()=\[\],]/)) return 'operator';
     if (stream.match(/^[a-zA-Z_][\w]*/)) {
+      if (state.role === 'modref') return 'link';
       if (state.role === 'decl') return 'variableName';
       if (state.role === 'event') return 'string';
       return ENUM_VALUES.has(stream.current()) ? 'string' : 'variableName';
@@ -181,7 +187,8 @@ export const clarityHighlightStyle = HighlightStyle.define([
     textUnderlineOffset: '3px',
     textDecorationSkipInk: 'none',
   },
-  { tag: t.propertyName, color: 'var(--syntax-keyword)' },
+  { tag: t.propertyName, color: 'var(--syntax-attr, var(--syntax-keyword))' },
+  { tag: t.link, color: 'var(--syntax-link, var(--syntax-name))' },
   { tag: t.number, color: 'var(--syntax-number)', fontWeight: 'var(--num-weight, inherit)' },
   { tag: t.string, color: 'var(--syntax-string)' },
   { tag: t.variableName, color: 'var(--syntax-name)' },

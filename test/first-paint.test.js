@@ -1,13 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_THEME, findTheme, risoTokens } from '../src/ui/themes.js';
+import { DEFAULT_THEME, findTheme, RULED_TOKENS } from '../src/ui/themes.js';
 
 const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+const ruledCss = readFileSync(new URL('../ruled.css', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
-// The declarations of the stylesheet's `:root[data-theme="riso"] { ... }` block
-function risoDefaults() {
-  const m = /:root\[data-theme="riso"\]\s*\{([^}]*)\}/.exec(css);
+// The declarations of ruled.css's `:root[data-theme="ruled"] { ... }` block
+function ruledDefaults() {
+  const m = /:root\[data-theme="ruled"\]\s*\{([^}]*)\}/.exec(ruledCss);
   if (!m) return null;
   const out = {};
   for (const decl of m[1].split(';')) {
@@ -22,24 +23,26 @@ describe('first paint', () => {
   const theme = findTheme(DEFAULT_THEME);
 
   it('the page starts in the default theme', () => {
-    expect(theme.paper).toBeTruthy(); // a riso theme
-    expect(html).toMatch(/<html[^>]*data-theme="riso"/);
-    expect(html).toContain(`<meta name="theme-color" content="${theme.paper}">`);
+    expect(theme.ruled).toBe(true);
+    expect(html).toMatch(/<html[^>]*data-theme="ruled"/);
+    expect(html).toContain('<meta name="theme-color" content="#ffffff">');
   });
 
-  it("the stylesheet's riso defaults are the default theme's tokens", () => {
-    const defaults = risoDefaults();
+  it("the stylesheet's ruled block is the default theme's tokens", () => {
+    const defaults = ruledDefaults();
     expect(defaults).not.toBeNull();
-    for (const [name, value] of Object.entries(risoTokens(theme))) {
+    for (const [name, value] of Object.entries(RULED_TOKENS)) {
       expect(defaults[name], name).toBe(value);
     }
     expect(defaults['color-scheme']).toBe('light');
+    // linked after style.css, so its rules win at equal specificity
+    expect(html.indexOf('href="ruled.css"')).toBeGreaterThan(html.indexOf('href="style.css"'));
   });
 
-  it('preloads the two faces the first screen uses', () => {
-    expect(html).toMatch(/rel="preload"[^>]*archivo-latin-wdth-normal\.woff2/);
-    expect(html).toMatch(/rel="preload"[^>]*fredoka-latin-wdth-normal\.woff2/);
-    expect(css).toMatch(/@import '@fontsource-variable\/archivo\/wdth\.css'/);
-    expect(css).toMatch(/@import '@fontsource-variable\/fredoka\/wdth\.css'/);
+  it('preloads the faces the first screen uses', () => {
+    expect(html).toMatch(/rel="preload"[^>]*inter-latin-400-normal\.woff2/);
+    expect(html).toMatch(/rel="preload"[^>]*jetbrains-mono-latin-400-normal\.woff2/);
+    expect(css).toMatch(/@import '@fontsource\/inter\/400\.css'/);
+    expect(css).toMatch(/@import '@fontsource\/jetbrains-mono\/400\.css'/);
   });
 });
