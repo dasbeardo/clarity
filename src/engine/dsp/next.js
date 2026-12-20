@@ -9,11 +9,11 @@
  */
 
 const STORAGE_KEY = 'clarity.engine';
-// 'synth' (not yet the default; ?engine=synth) is the new engine with its
-// notes played by the Rust synth in one node (../synth-host.js) instead of
-// a graph of nodes per note
+// 'synth' (the default since Dec 20) is the new engine with its notes played
+// by the Rust synth in one node (../synth-host.js) instead of a graph of
+// nodes per note; 'new' (?engine=new) keeps the graph, for comparison
 export const ENGINES = ['new', 'classic', 'synth'];
-export const DEFAULT_ENGINE = 'new';
+export const DEFAULT_ENGINE = 'synth';
 
 const state = {
   chosen: readChoice(),
@@ -32,12 +32,15 @@ function readChoice() {
     const fromUrl = new URLSearchParams(globalThis.location?.search || '').get('engine');
     if (ENGINES.includes(fromUrl)) return fromUrl;
     const saved = globalThis.localStorage?.getItem(STORAGE_KEY);
+    // 'new' was saved only by switching back from classic, when it was the
+    // default: it now means the default, the synth
+    if (saved === 'new') return DEFAULT_ENGINE;
     if (ENGINES.includes(saved)) return saved;
   } catch (e) { /* no storage: the default */ }
   return DEFAULT_ENGINE;
 }
 
-/** The engine chosen ('new' or 'classic'), whether or not it can run */
+/** The engine chosen ('synth', 'new' or 'classic'), whether or not it can run */
 export function chosenEngine() {
   return state.chosen;
 }

@@ -64,10 +64,10 @@ const end = (engine, ...ids) => engine._synthHost._receive({ ended: ids });
 const SIMPLE = lines('oscillator tone', '  wave sawtooth', '  volume 80', 'master', '  release 300');
 
 describe('The synth engine', () => {
-  it('is a third choice, never the default', async () => {
+  it('is the default; new and classic stay as choices', async () => {
     const next = await import('../src/engine/dsp/next.js');
     expect(next.ENGINES).toEqual(['new', 'classic', 'synth']);
-    expect(next.DEFAULT_ENGINE).toBe('new');
+    expect(next.DEFAULT_ENGINE).toBe('synth');
   });
 
   it('plays a note in one synth node, with no browser oscillators', () => {

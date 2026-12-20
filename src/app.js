@@ -16,7 +16,7 @@ import { uiGenerator, initializeUIGenerator } from './ui/panel.js';
 import { initializeVisualizer } from './ui/visualizer.js';
 import { audioEngine, initializeAudioEngine } from './engine/engine.js';
 import { Transport } from './engine/transport.js';
-import { loadNewEngine, chosenEngine, chooseEngine, onEngineChange } from './engine/dsp/next.js';
+import { loadNewEngine, chosenEngine, chooseEngine, onEngineChange, DEFAULT_ENGINE } from './engine/dsp/next.js';
 import workletUrl from './engine/dsp/worklet.js?worker&url';
 import { PRESETS } from './presets.js';
 import { initLayout } from './ui/layout.js';
@@ -1478,9 +1478,9 @@ function wireEngineSwitch() {
     button.textContent = `${chosen} engine`;
     button.setAttribute('aria-pressed', String(chosen !== 'classic'));
   };
-  // Between new and classic; the synth engine (?engine=synth) goes to classic
+  // Between the default (the synth) and classic; ?engine=new also goes to classic
   button.addEventListener('click', () => {
-    chooseEngine(chosenEngine() === 'classic' ? 'new' : 'classic');
+    chooseEngine(chosenEngine() === 'classic' ? DEFAULT_ENGINE : 'classic');
   });
   onEngineChange(show);
   show();
