@@ -10,6 +10,8 @@ controller.
 
 ## Unified edition
 
+See the [focused editor study](docs/FOCUSED.md) for this branch’s local preview, individual changes and compatibility checks.
+
 This fork combines [Nick Pyati’s December update](https://github.com/npyati/clarity/commit/3b18066a94cb0b57297b1099484b14fbc4277e56) with Wire, Parts and Fourths. See [how they fit together](docs/UNIFIED.md) for the code map, build commands and compatibility checks. Start with **starters → First Light · Wire**. Choose the grid beside the keyboard for **Fourths**, or select complete events on one track and choose **hear**. For a different sound, choose **parts…** in the track’s sound menu and turn the dial. A preview leaves the score alone until you choose **keep**.
 
 - [Wire](wire/README.md) is an original plucked-string instrument. Point and hardness shape the next attack. Damp and pair change the strings as they ring.
