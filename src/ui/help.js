@@ -25,7 +25,23 @@ npm run dev</pre>
     <li>Open the address it prints (usually <code>localhost:5173</code>). The Claude button is live there.</li>
   </ol>`;
 
-export function content() {
+const lessons = new Map([
+  ['Fourths', 'Move a chord shape across the pads'],
+  ['Parts', 'Try, save and reuse a sound or riff'],
+  ['Hear selection', 'Play a few written lines once'],
+  ['Wire', 'Shape the attack and the ringing strings'],
+]);
+
+// Prefer what is on screen over the kind of instrument in the score.
+// The full set of chapters stays available in the Music guide.
+export function currentLesson(page) {
+  if (page.documentElement.dataset.performing === 'fourths') return 'Fourths';
+  if (page.querySelector('#tape:not([hidden])')) return 'Parts';
+  if (page.querySelector('#loop-hear:not([hidden])')) return 'Hear selection';
+  if (page.documentElement.hasAttribute('data-wire')) return 'Wire';
+}
+
+export function content(lesson) {
   return `
     <p class="help-lede">Clarity is a synthesizer you write. Change a number to hear the difference.
     Move a control and the text follows.</p>
@@ -36,14 +52,14 @@ export function content() {
     <p>Tap the grid icon beside the keys for a larger piano or <strong>Fourths</strong>.
     In either view, tap the Clarity logo for help. The crossed speaker silences everything.</p>
 
-    <nav class="help-lessons" aria-label="Music guide lessons">
-      <button data-chapter="Fourths"><strong>Fourths</strong><span>Move a chord shape across the pads</span></button>
-      <button data-chapter="Wire"><strong>Wire</strong><span>Shape the attack and the ringing strings</span></button>
-      <button data-chapter="Hear selection"><strong>Hear selection</strong><span>Play a few written lines once</span></button>
-      <button data-chapter="Parts"><strong>Parts</strong><span>Try, save and reuse a sound or riff</span></button>
+    <nav class="help-more" aria-label="Learning Clarity">
+      <a href="./docs/" target="_blank" rel="noopener">Clarity docs</a>
+      <button class="help-link" data-action="syntax">Syntax and shortcuts</button>
+      <button class="help-link" data-action="guide">Music guide</button>
     </nav>
-    <p><button class="help-link" type="button" data-action="guide"><strong>Music guide</strong></button>
-    · loops, songs, MIDI and live playing</p>
+    ${lessons.has(lesson) ? `<nav class="help-lessons" aria-label="Music guide lesson">
+      <button data-chapter="${lesson}"><strong>${lesson}</strong><span>${lessons.get(lesson)}</span></button>
+    </nav>` : ''}
 
     <h3>commands</h3>
     <p>Type <kbd>/</kbd> on an empty line or press <kbd>Cmd/Ctrl + P</kbd> to save, share, record or connect MIDI.
@@ -63,12 +79,11 @@ export function content() {
       Hold <kbd>2</kbd> and <kbd>3</kbd> together for minor7. The chord lasts until you lift the root.</p>
       <p>Choose <strong>Connect MIDI</strong> for velocity, aftertouch and pitch bend.
       Use <strong>Controller</strong> to draw the device and map a knob, pad or key.
+      Use <strong>Learn</strong> beside a variable to assign one knob directly.
       A <code>key c1</code> section can turn a low MIDI key into a chord key.</p>
     </details>
 
-    <p class="help-more"><button class="help-link" data-action="syntax">Syntax reference and shortcuts</button>
-    <a href="./docs/" target="_blank" rel="noopener">Clarity docs and language reference</a>
-    <a href="${REPO_URL}#readme" target="_blank" rel="noopener">Run the original Clarity locally</a></p>
+    <p><a href="${REPO_URL}#readme" target="_blank" rel="noopener">Run the original Clarity locally</a></p>
 
     <p class="help-foot">Built in 2026 by Nick Pyati · <a href="${REPO_URL}" target="_blank" rel="noopener">source</a>.
     The sequencer, the First Light starters and the Terrain and Trace displays are by Corey Bricker.
@@ -108,7 +123,7 @@ export function toggleHelp() {
   openDialog('About Clarity');
   dialog.innerHTML = `
     <div class="cheat-header"><strong>clarity</strong><button class="cheat-close" aria-label="Close help">close</button></div>
-    <div class="cheat-body help-body">${content()}</div>`;
+    <div class="cheat-body help-body">${content(currentLesson(document))}</div>`;
 
   // The short links work immediately. Build portable copies of the actual
   // scores only if the player asks for the list, never during playback setup.

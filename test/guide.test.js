@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EditorState } from '@codemirror/state';
-import { content as help } from '../src/ui/help.js';
+import { content as help, currentLesson } from '../src/ui/help.js';
 import { selectionSpan } from '../src/editor/selection-audition.js';
 import { rowNotes, shapes } from '../src/ui/guide/fourths.js';
 import { PRESETS } from '../src/presets.js';
@@ -20,10 +20,26 @@ const score = name => examples.find(({ text }) => text.split('\n').includes(`loo
 
 describe('Music guide', () => {
   it('opens a real guide chapter from each Help shortcut', () => {
-    const lessons = [...help().matchAll(/data-chapter="([^"]+)"/g)].map(match => match[1]);
-    expect(lessons).toEqual(['Fourths', 'Wire', 'Hear selection', 'Parts']);
     const { chapters } = readGuide(source);
-    for (const title of lessons) expect(chapters.filter(c => c.title === title)).toHaveLength(1);
+    const page = {
+      documentElement: { dataset: {}, hasAttribute: key => key === 'data-wire' },
+      querySelector: () => false,
+    };
+    const check = title => {
+      const lesson = currentLesson(page);
+      expect(lesson).toBe(title);
+      expect([...help(lesson).matchAll(/data-chapter="([^"]+)"/g)].map(m => m[1])).toEqual([title]);
+      expect(chapters.filter(c => c.title === title)).toHaveLength(1);
+    };
+    expect(help()).not.toContain('data-chapter');
+    expect(help()).toContain('data-action="guide"');
+    check('Wire');
+    page.querySelector = query => query.startsWith('#loop-hear');
+    check('Hear selection');
+    page.querySelector = () => true;
+    check('Parts');
+    page.documentElement.dataset.performing = 'fourths';
+    check('Fourths');
     for (const [, name] of source.matchAll(/\*\*starters → ([^*]+)\*\*/g)) {
       expect(PRESETS.some(p => p.name === name)).toBe(true);
     }
