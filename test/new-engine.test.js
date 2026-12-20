@@ -121,6 +121,16 @@ describe('The new engine', () => {
     expect(oldFilter.port.messages).toContainEqual({ stop: true });
   });
 
+  it('retains stereo master tails without converting a mono source before a panner', () => {
+    const create = effect => setup(lines('master', '  filter warm', '  effect fx',
+      'lowpass warm', effect + ' fx', 'oscillator note1')).ctx.created;
+    const worklet = (nodes, name) => nodes.find(n => n.name === 'clarity-' + name);
+    const stereo = create('distortion');
+    expect(worklet(stereo, 'filter').options.outputChannelCount).toEqual([2]);
+    expect(worklet(stereo, 'drive').options.outputChannelCount).toEqual([2]);
+    expect(worklet(create('pan'), 'filter').options.outputChannelCount).toBeUndefined();
+  });
+
   it('a note filter is the new filter too, and stops with the note', () => {
     const doc = lines(
       'oscillator tone',

@@ -43,3 +43,44 @@ describe('worklet processors stay alive until told to stop', () => {
     });
   }
 });
+
+describe('disconnected sources leave no frozen history', () => {
+  for (const name of ['clarity-filter', 'clarity-drive']) {
+    const controls = name === 'clarity-filter'
+      ? { frequency: Float32Array.of(55), resonance: Float32Array.of(20) }
+      : params[name];
+    const run = (node, input, channels = 2) => {
+      const out = Array.from({ length: channels }, block);
+      node.process([input], [out], controls);
+      return out;
+    };
+    const hit = block();
+    hit[127] = 0.5;
+
+    it(`${name} drains in time, on the original side, even with no input channels`, () => {
+      const actual = make(name);
+      const control = make(name);
+      for (const node of [actual, control]) run(node, [block(), hit]);
+      const first = run(actual, []);
+      expect(first[0].every(v => v === 0)).toBe(true);
+      expect(first[1].some(v => v !== 0)).toBe(true);
+      expect(first).toEqual(run(control, [block()]));
+      let error = 0;
+      for (let i = 0; i < 750; i++) {
+        const absent = run(actual, [])[1];
+        const silent = run(control, [block()])[1];
+        for (let j = 0; j < 128; j++) error = Math.max(error, Math.abs(absent[j] - silent[j]));
+      }
+      expect(error).toBeLessThan(1e-7);
+      const resumed = run(actual, [block()]);
+      expect(resumed.every(ch => ch.every(v => v === 0))).toBe(true);
+    });
+
+    it(`${name} cannot replay a retired right channel when stereo returns`, () => {
+      const node = make(name);
+      run(node, [block(), hit]);
+      run(node, [block()], 1);
+      expect(run(node, [block(), block()])[1].every(v => v === 0)).toBe(true);
+    });
+  }
+});

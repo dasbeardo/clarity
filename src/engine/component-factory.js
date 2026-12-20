@@ -425,12 +425,13 @@ function workletNode(ctx, name, options) {
   return node;
 }
 
-function buildFilter(ctx, store, component, scopeKey) {
+function buildFilter(ctx, store, component, scopeKey, stereo) {
   const num = reader(store, component, scopeKey);
   if (usesNewEngine(ctx)) {
     // The new engine's state-variable filter: same cutoff and resonance,
     // smoother sweeps and a resonance that rounds off instead of whistling
     const filter = workletNode(ctx, 'clarity-filter', {
+      ...(stereo && { outputChannelCount: [2] }),
       processorOptions: { mode: component.type },
       parameterData: { frequency: num('frequency'), resonance: num('resonance') },
     });
@@ -733,7 +734,7 @@ function distortionCurve(amount) {
   return curve;
 }
 
-function buildDistortion(ctx, store, component, scopeKey) {
+function buildDistortion(ctx, store, component, scopeKey, stereo) {
   const num = reader(store, component, scopeKey);
   const shell = wetDryShell(ctx, num('mix'));
   let amount = num('amount');
@@ -745,7 +746,10 @@ function buildDistortion(ctx, store, component, scopeKey) {
   if (usesNewEngine(ctx)) {
     // The same curve, run at four times the sample rate: heavy settings
     // stay free of the harsh aliasing a plain waveshaper adds
-    const shaper = workletNode(ctx, 'clarity-drive', { parameterData: { amount } });
+    const shaper = workletNode(ctx, 'clarity-drive', {
+      ...(stereo && { outputChannelCount: [2] }),
+      parameterData: { amount },
+    });
     driveGain.connect(shaper);
     shaper.connect(shell.wet);
     const amountParam = shaper.parameters.get('amount');
@@ -845,13 +849,13 @@ export function processorSignature(component, store = null, ctx = null) {
  * The result: { input, output, params, signature, refresh(), release(when),
  * stop(at), tail(), dispose() }.
  */
-export function createProcessor(ctx, store, component, scopeKey, { when = ctx.currentTime, env = {} } = {}) {
+export function createProcessor(ctx, store, component, scopeKey, { when = ctx.currentTime, env = {}, stereo = false } = {}) {
   const build = PROCESSOR_BUILDERS[component.type];
   if (!build) {
     console.warn(`No processor builder for component type "${component.type}"`);
     return null;
   }
-  const built = build(ctx, store, component, scopeKey);
+  const built = build(ctx, store, component, scopeKey, stereo);
   const modulators = [];
 
   for (const { attr, ref, unit } of liveModulationsOf(store, component)) {

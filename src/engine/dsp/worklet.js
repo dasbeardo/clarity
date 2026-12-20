@@ -20,6 +20,9 @@ import { SVFilter, FDNReverb, Drive } from './kernel.js';
 if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 'function') {
   /** Per-channel state, grown when the input gains channels */
   const perChannel = (list, count, make) => {
+    // A variable-width node can lose a channel. Never restore its old
+    // history into a later, unrelated stereo note, or fold left into right.
+    if (count < list.length) freeAll(list);
     while (list.length < count) list.push(make());
     return list;
   };
@@ -41,6 +44,7 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
       super();
       this.mode = options?.processorOptions?.mode || 'lowpass';
       this.filters = [];
+      this.ringing = false;
       this.stopped = false;
       this.port.onmessage = (e) => {
         if (e.data?.stop) this.stopped = true;
@@ -60,11 +64,23 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
         freeAll(this.filters);
         return false;
       }
-      if (!input || input.length === 0) return true;
+      const connected = !!input?.length;
+      if (!connected && !this.ringing) return true;
       const filters = perChannel(this.filters, output.length, () => new SVFilter(sampleRate, this.mode));
+      this.ringing = connected;
       for (let ch = 0; ch < output.length; ch++) {
-        filters[ch].process(input[Math.min(ch, input.length - 1)], output[ch], params.frequency, params.resonance);
+        // The kernel copies input before writing output. Reuse the output
+        // as a zero block to advance time without allocating on the audio thread.
+        const out = output[ch];
+        const source = connected ? input[Math.min(ch, input.length - 1)] : out.fill(0);
+        filters[ch].process(source, out, params.frequency, params.resonance);
+        if (!this.ringing) {
+          for (let i = 0; i < out.length; i++) {
+            if (Math.abs(out[i]) > 1e-9) { this.ringing = true; break; }
+          }
+        }
       }
+      if (!this.ringing) for (const filter of filters) filter.reset();
       return true;
     }
   }
@@ -104,6 +120,7 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
     constructor() {
       super();
       this.drives = [];
+      this.remaining = 0;
       this.stopped = false;
       this.port.onmessage = (e) => { if (e.data?.stop) this.stopped = true; };
     }
@@ -114,11 +131,16 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
         freeAll(this.drives);
         return false;
       }
-      if (!input || input.length === 0) return true;
+      // Two 48-tap filters at 4x rate have at most 24 frames of history.
+      const connected = !!input?.length;
+      if (!connected && !this.remaining) return true;
       const drives = perChannel(this.drives, output.length, () => new Drive());
       for (let ch = 0; ch < output.length; ch++) {
-        drives[ch].process(input[Math.min(ch, input.length - 1)], output[ch], params.amount[0]);
+        const out = output[ch];
+        const source = connected ? input[Math.min(ch, input.length - 1)] : out.fill(0);
+        drives[ch].process(source, out, params.amount[0]);
       }
+      this.remaining = connected ? 24 : Math.max(0, this.remaining - (output[0]?.length ?? 0));
       return true;
     }
   }

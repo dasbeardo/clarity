@@ -291,11 +291,14 @@ export class AudioEngine {
       tail = processor.output;
       chain.processors.push({ name, processor });
     };
+    // A master tail can outlast the last stereo voice. Keep its width
+    // unless a downstream panner needs the distinction between mono and stereo.
+    const stereo = !refs.effect || this.store.getComponent(refs.effect)?.type !== 'pan';
     for (const name of [refs.compressor, refs.filter, refs.effect]) {
       if (!name) continue;
       const component = this.store.getComponent(name);
       if (!component || roleOf(component.type) !== ComponentRole.PROCESSOR) continue;
-      const processor = createProcessor(ctx, this.store, component, null, { when: t, env: this._masterEnv() });
+      const processor = createProcessor(ctx, this.store, component, null, { when: t, env: this._masterEnv(), stereo });
       if (processor) append(name, processor);
     }
     if (this._masterSetting('limiter') === 'on') append(null, createLimiter(ctx));
