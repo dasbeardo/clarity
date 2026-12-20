@@ -33,7 +33,8 @@ changes with it: the text is always the instrument.
   the other hand. The starting document puts chords on 1 to 8.
 - A `play` section strums or arpeggiates held chords and `bass` adds a bass
   line under them; both keep time with `master` `tempo`.
-- MIDI works once you choose *Connect MIDI* in the commands: notes with velocity, pitch bend (range set by
+- MIDI works once you choose *Connect MIDI* in the commands: notes with velocity (its curve set by
+  `master` `velocity`), aftertouch (`modulation pressure`), pitch bend (range set by
   `master` `bend`), the sustain pedal, pads on channel 10 (`pad 1` to
   `pad 16`, held like chord keys) and knobs (`cc 74` with `controls cutoff`
   drives a variable across its range).
@@ -53,8 +54,13 @@ spaces, and a `modulation` line under an attribute is indented four.
   instrument goes through; an oscillator's own `filter tone` gives each of
   its notes a filter.
 - **Movement:** `lfo`, `envelope` and `noise`, plus the built-in sources
-  `velocity`, `key` and `bend`. Almost every number can take a `modulation`, at a
-  depth (`modulation vibrato * 0.5`) that can itself be a variable.
+  `velocity`, `key`, `bend` and `pressure`. Almost every number can take a `modulation`, at a
+  depth (`modulation vibrato * 0.5`) that can itself be a variable. A delay
+  time or lfo rate written in bars or beats (`time 1/8 bar`, `rate 1 beat`)
+  follows `master` `tempo`.
+- **Playing:** `master` `voices mono` plays one note at a time, and `glide`
+  slides each new note in from the last. An oscillator's `unison 5` sounds
+  five copies, `spread` cents apart and `width` across the stereo field.
 - **Variables:** `variable cutoff = 2000 [200, 8000]` is a value with a
   range. Attributes can use it by name or in math (`cutoff * 2`), and a
   modulation under a variable moves everything that uses it.

@@ -199,6 +199,10 @@ function assembleModulator(ctx, store, component, scopeKey, env, seen, core) {
       for (const s of subs) s.sub.refresh();
     },
     tracker: core.tracker,
+    retrigger(when) {
+      if (core.retrigger) core.retrigger(when);
+      for (const s of subs) s.sub.retrigger(when);
+    },
     release(when) {
       let end = when;
       const own = core.release ? core.release(when) : undefined;
@@ -292,18 +296,35 @@ function buildEnvelopeModulator(ctx, store, component, scopeKey, env) {
   shape.offset.value = 0;
   const tracker = new EnvelopeTracker(shape.offset);
   let releaseTime = num('release') / 1000;
+  const times = (when) => {
+    const info = noteInfo(env, when);
+    const at = (attr) => noteValue(store, component, attr, scopeKey, info);
+    releaseTime = at('release') / 1000;
+    return { attack: at('attack') / 1000, decay: at('decay') / 1000, sustain: at('sustain') / 100 };
+  };
 
   return {
     output: shape,
     depthOf: () => num('depth'),
     start(when) {
-      const info = noteInfo(env, when);
-      const at = (attr) => noteValue(store, component, attr, scopeKey, info);
       shape.start(when);
-      scheduleADS(tracker, { attack: at('attack') / 1000, decay: at('decay') / 1000, sustain: at('sustain') / 100 }, when);
-      releaseTime = at('release') / 1000;
+      // On the master chain with no note held, it waits for the next one
+      if (env.idle && env.idle(when)) {
+        tracker.setValueAt(0, when);
+        return;
+      }
+      scheduleADS(tracker, times(when), when);
     },
     tracker,
+    // Master's envelopes start again at a note played after silence,
+    // from wherever they are (no jump, so no click)
+    retrigger(when) {
+      const { attack, decay, sustain } = times(when);
+      tracker.holdAt(when);
+      const attackEnd = when + Math.max(0.003, attack);
+      tracker.rampTo(1, attackEnd);
+      tracker.rampTo(sustain, attackEnd + Math.max(0.003, decay));
+    },
     release(when) {
       return tracker.release(when, releaseTime);
     },
@@ -313,11 +334,31 @@ function buildEnvelopeModulator(ctx, store, component, scopeKey, env) {
   };
 }
 
-/** velocity and key: a constant for the note; bend: the controller wheel */
+/**
+ * velocity and key: a constant for the note; bend: the controller wheel;
+ * pressure: aftertouch, the channel's plus the key's own, summed
+ */
 function buildBuiltIn(ctx, name, env) {
   if (name === 'bend') {
     if (!env.bendNode) return null;
     return { output: env.bendNode, depthOf: () => BUILT_IN_DEPTH, start() {}, shared: true };
+  }
+  if (name === 'pressure') {
+    const nodes = typeof env.pressureNodes === 'function' ? env.pressureNodes() : (env.pressureNodes || []);
+    if (!nodes.length) return null;
+    const sum = ctx.createGain();
+    sum.gain.value = 1;
+    for (const node of nodes) node.connect(sum);
+    return {
+      output: sum,
+      depthOf: () => BUILT_IN_DEPTH,
+      start() {},
+      dispose() {
+        for (const node of nodes) {
+          try { node.disconnect(sum); } catch (e) { /* fine */ }
+        }
+      },
+    };
   }
   const value = name === 'velocity'
     ? (env.velocity == null ? null : env.velocity / 127)
@@ -343,6 +384,7 @@ export function noteInfo(env = {}, when = 0) {
     velocity: env.velocity,
     midi: env.midi,
     bend: env.bend ? env.bend() : 0,
+    pressure: env.pressure ? env.pressure() : 0,
     seed: env.seed || 0,
   };
 }
@@ -845,6 +887,9 @@ export function createProcessor(ctx, store, component, scopeKey, { when = ctx.cu
       if (built.update) built.update();
       for (const modulator of modulators) modulator.refresh();
     },
+    retrigger(at) {
+      for (const modulator of modulators) modulator.retrigger(at);
+    },
     release(at) {
       for (const modulator of modulators) modulator.release(at);
     },
@@ -900,6 +945,7 @@ export function createLimiter(ctx) {
     signature: 'limiter',
     latency: 0.006, // the compressor's lookahead
     refresh() {},
+    retrigger() {},
     release() {},
     stop() {},
     tail: () => 0,

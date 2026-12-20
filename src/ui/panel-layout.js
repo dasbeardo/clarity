@@ -106,7 +106,8 @@ export function inheritedValue(attrSchema, attrName, { triggers = {}, triggerSch
 export function shownAttributes(written = {}, schemaAttributes = {}) {
   const names = Object.keys(written);
   for (const [name, attrSchema] of Object.entries(schemaAttributes)) {
-    if (!(name in written) && isInherited(attrSchema)) names.push(name);
+    // (`hideUnset`: shown only once written, like unison on an oscillator)
+    if (!(name in written) && isInherited(attrSchema) && !attrSchema.ui?.hideUnset) names.push(name);
   }
   return names;
 }

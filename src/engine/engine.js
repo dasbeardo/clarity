@@ -36,6 +36,7 @@ const CHAIN_FADE = 0.03;     // crossfade between old and new master chains
 const CHAIN_PREROLL = 0.012; // new chain runs silently this long before fading in
 const MIN_STEP = 0.03;       // arp / bass rhythm floor, seconds per step
 const TAIL_PRESSURE = 0.75;  // share of the voice cap where arp tails shorten
+const MONO_HANDOFF = 0.02;   // one note at a time: the last note's release, cut short
 
 export function midiToNoteName(midiNote) {
   const octave = Math.floor(midiNote / 12) - 1;
@@ -96,7 +97,61 @@ export class AudioEngine {
       this.bendPosition.start();
     }
 
+    // Aftertouch (`modulation pressure`): the channel's pressure, 0..1,
+    // feeds every note; a key's own (poly) pressure feeds its notes only
+    this.pressureNode = null;
+    this._pressure = 0;
+    if (typeof audioContext.createConstantSource === 'function') {
+      this.pressureNode = audioContext.createConstantSource();
+      this.pressureNode.offset.value = 0;
+      this.pressureNode.start();
+    }
+
     this._rebuildBus();
+  }
+
+  /**
+   * Aftertouch from a controller, 0..1: channel pressure (no note) moves
+   * every note, poly pressure (a MIDI note number) the notes of that key
+   */
+  setPressure(amount, midiNote = null) {
+    const value = Math.max(0, Math.min(1, Number(amount) || 0));
+    const t = this.audioContext.currentTime;
+    const glideTo = (param) => {
+      param.cancelScheduledValues(t);
+      param.setTargetAtTime(value, t, 0.01);
+    };
+    if (midiNote === null || midiNote === undefined) {
+      this._pressure = value;
+      if (this.pressureNode) glideTo(this.pressureNode.offset);
+      return;
+    }
+    for (const handle of this.handles.values()) {
+      if (handle.midi !== midiNote) continue;
+      handle.pressure = value;
+      if (handle.pressureNode) glideTo(handle.pressureNode.offset);
+    }
+  }
+
+  /** A key's own aftertouch, made when a `pressure` modulation first needs it */
+  _polyPressureNode(handle) {
+    if (!handle.pressureNode && typeof this.audioContext.createConstantSource === 'function') {
+      handle.pressureNode = this.audioContext.createConstantSource();
+      handle.pressureNode.offset.value = handle.pressure || 0;
+      handle.pressureNode.start();
+    }
+    return handle.pressureNode;
+  }
+
+  /** Master `velocity`: how the force of playing maps to velocity */
+  _curveVelocity(velocity) {
+    const v = Math.max(0, Math.min(1, (Number(velocity) || 0) / 127));
+    switch (this._masterSetting('velocity')) {
+      case 'soft': return 127 * Math.sqrt(v);
+      case 'hard': return 127 * v * v;
+      case 'full': return 127;
+      default: return 127 * v;
+    }
   }
 
   /**
@@ -120,7 +175,50 @@ export class AudioEngine {
 
   /** What a modulator on the master chain can use: the wheel, no note */
   _masterEnv() {
-    return { bendNode: this.bendPosition, bend: () => this._bend };
+    return {
+      bendNode: this.bendPosition,
+      bend: () => this._bend,
+      pressureNodes: () => (this.pressureNode ? [this.pressureNode] : []),
+      // An envelope on master waits for a note when none is held
+      idle: (t) => !this._heldAt(t),
+    };
+  }
+
+  /** Whether any note is held (started, not yet released) at time t */
+  _heldAt(t, except = null) {
+    for (const voice of this.voices.values()) {
+      if (voice === except || voice._hardStopped) continue;
+      if (voice.startTime <= t + 1e-9 && voice.releaseAt > t) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Envelopes on the master chain (a filter sweep, a swell on master
+   * volume) follow the playing: they start again when a note begins after
+   * silence, and release when the last held note does. Legato playing
+   * (a new note while another is held) doesn't restart them.
+   */
+  _masterGate(on, t) {
+    if (!this._chain) return;
+    const each = (fn) => {
+      for (const { processor } of this._chain.processors) fn(processor);
+      for (const modulator of this._chain.modulators) fn(modulator);
+    };
+    if (on) each(m => m.retrigger?.(t));
+    else each(m => m.release?.(t));
+  }
+
+  /** After a release booked at t: master lets go if nothing is held then */
+  _masterReleased(t) {
+    if (this._heldAt(t)) return;
+    this._masterGate(false, t);
+    // A note already booked to start later still restarts it
+    let next = Infinity;
+    for (const voice of this.voices.values()) {
+      if (!voice._hardStopped && voice.startTime > t && voice.startTime < next) next = voice.startTime;
+    }
+    if (Number.isFinite(next)) this._masterGate(true, next);
   }
 
   setTransport(transport) {
@@ -311,7 +409,7 @@ export class AudioEngine {
 
   /** The moment a note-time value is read: the key press and now */
   _info(handleInfo, at) {
-    return handleInfo ? { ...handleInfo, at, bend: this._bend } : null;
+    return handleInfo ? { ...handleInfo, at, bend: this._bend, pressure: this._pressure } : null;
   }
 
   _barSeconds(info = null) {
@@ -434,7 +532,11 @@ export class AudioEngine {
     };
 
     // Trigger-scoped components only (no global merge — global processors
-    // are patched via master references, not per voice)
+    // are patched via master references, not per voice). `note c` (every
+    // C) comes first, then `note c4`, which wins where both name one
+    const classScope = noteScope.replace(/-?\d+$/, '');
+    const classComponents = classScope !== noteScope ? this.store.getTriggerScopedComponents(classScope) : {};
+    components = merge(classComponents);
     const noteComponents = this.store.getTriggerScopedComponents(noteScope);
     components = merge(noteComponents);
     let keyComponents = {};
@@ -444,7 +546,7 @@ export class AudioEngine {
     }
 
     const scopedProcessors = [];
-    for (const scoped of [noteComponents, keyComponents]) {
+    for (const scoped of [classComponents, noteComponents, keyComponents]) {
       for (const instances of Object.values(scoped)) {
         for (const component of Object.values(instances)) {
           if (roleOf(component.type) === ComponentRole.PROCESSOR) {
@@ -476,21 +578,62 @@ export class AudioEngine {
     // The keyboard can play a loop track's instrument
     const patch = this.instrumentFor(instrument);
     const { notes, label } = this.chordNotes(midiNote, keyScope);
-    const rootPc = ((midiNote % 12) + 12) % 12;
+    velocity = this._curveVelocity(velocity);
 
     // What note-time modulation reads: the key press, how hard, which key
     const handleInfo = { origin: t, velocity, midi: midiNote, seed: Math.random() };
 
     const handle = {
       id: `h${this._handleSeq++}`,
+      midi: midiNote,
       root: noteName,
       label,
       notes,
+      keyScope,
+      patch,
+      velocity,
+      info: handleInfo,
       voices: [],
       events: [],
       stopped: false,
+      pressure: 0,
+      pressureNode: null,
       off: (opts = {}) => this.noteOff(handle, opts),
     };
+
+    if (this._masterSetting('voices') === 'mono') {
+      handle.mono = true;
+      this._monoOn(handle, t);
+    } else {
+      this._soundHandle(handle, t, this._glideFrom(midiNote, t, handleInfo));
+    }
+    this._lastPlayed = midiNote;
+    this.handles.set(handle.id, handle);
+    return handle;
+  }
+
+  /** Master `glide`, in seconds, as a note starts */
+  _glideTime(info) {
+    const raw = this._rawAttr('master', 'glide');
+    return Math.max(0, this._noteNumber('master', 'glide', raw, 0, null, info)) / 1000;
+  }
+
+  /**
+   * With `glide` set, a new note slides in from the last one played:
+   * { from: frequency ratio, time } for its voices, or null
+   */
+  _glideFrom(midiNote, t, handleInfo) {
+    if (this._lastPlayed === undefined || this._lastPlayed === midiNote) return null;
+    const time = this._glideTime(this._info(handleInfo, t));
+    if (!(time > 0)) return null;
+    return { from: Math.pow(2, (this._lastPlayed - midiNote) / 12), time };
+  }
+
+  /** Start a handle's voices: its chord, in each play group, and the bass */
+  _soundHandle(handle, t, glide = null) {
+    const { midi: midiNote, root: noteName, notes, keyScope, patch, velocity, info: handleInfo } = handle;
+    const rootPc = ((midiNote % 12) + 12) % 12;
+    handle.stopped = false;
 
     // All chord voices use the played note's scope (note_c4 overrides apply).
     // `chordSize` is how many tones sound together, for master `balance`.
@@ -500,8 +643,10 @@ export class AudioEngine {
         velocity, keyScope, patch, when: at, part, playGroup, chordSize,
         isSynthetic: ((m % 12) + 12) % 12 !== rootPc,
         origin: t, seed: handleInfo.seed,
+        glide: glide && at <= t + 1e-9 ? glide : null,
+        handle,
       });
-      handle.voices.push({ voiceId, frequency, isRoot: m === midiNote, repeating: handle.repeating });
+      handle.voices.push({ voiceId, frequency, m, part, isRoot: m === midiNote, repeating: handle.repeating });
       return voiceId;
     };
 
@@ -513,9 +658,98 @@ export class AudioEngine {
     }
 
     this._startBass(handle, midiNote, t, (m, at, part, size) => sound(m, at, part, '', size), handleInfo);
+  }
 
-    this.handles.set(handle.id, handle);
-    return handle;
+  // --------------------------------------------------------------------
+  // One note at a time (master `voices mono`)
+  // --------------------------------------------------------------------
+  // The newest key sounds. Played legato (a key down while another is
+  // held), the sounding voices move to the new note without starting
+  // again, gliding there over master `glide`; let go, and the line returns
+  // to the key still held. An arpeggio, a bass rhythm or a note section
+  // with its own components starts the note fresh instead.
+
+  _monoOn(handle, t) {
+    const stack = (this._monoStack || []).filter(h => this.handles.has(h.id));
+    const current = this._monoSounding && this.handles.has(this._monoSounding.id) ? this._monoSounding : null;
+    this._monoStack = [...stack, handle];
+    this._monoMove(current, handle, t);
+  }
+
+  _monoOff(handle, t) {
+    this._monoStack = (this._monoStack || []).filter(h => h !== handle && this.handles.has(h.id));
+    if (this._monoSounding !== handle) {
+      // Not sounding: its voices already moved on
+      this._silence(handle, t);
+      return;
+    }
+    const back = this._monoStack.at(-1);
+    if (back) {
+      this._monoMove(handle, back, t);
+    } else {
+      this._silence(handle, t);
+      this._monoSounding = null;
+    }
+  }
+
+  /** Hand the line from one key to another: legato if it can, else afresh */
+  _monoMove(from, to, t) {
+    this._monoSounding = to;
+    if (from && this._legato(from, to, t)) return;
+    if (from) this._silence(from, t, MONO_HANDOFF);
+    to.voices = [];
+    to.events = [];
+    const glide = from ? this._monoGlide(from, to, t) : this._glideFrom(to.midi, t, to.info);
+    this._soundHandle(to, t, glide);
+  }
+
+  _monoGlide(from, to, t) {
+    const time = this._glideTime(this._info(to.info, t));
+    if (!(time > 0) || from.midi === to.midi) return null;
+    return { from: Math.pow(2, (from.midi - to.midi) / 12), time };
+  }
+
+  /** Whether a note section gives this note components of its own */
+  _hasNoteComponents(noteName) {
+    const has = (scope) => Object.keys(this.store.getTriggerScopedComponents(scope)).length > 0;
+    return has(`note_${noteName}`) || has(`note_${noteName.replace(/-?\d+$/, '')}`);
+  }
+
+  /** Move `from`'s voices to `to`'s notes without restarting them */
+  _legato(from, to, t) {
+    if (from.events.length || from.keyScope !== to.keyScope || from.patch?.name !== to.patch?.name) return false;
+    if (from.notes.length !== to.notes.length) return false;
+    if (this._hasNoteComponents(from.root) || this._hasNoteComponents(to.root)) return false;
+    const info = this._info(to.info, t);
+    for (const group of this._playGroups(to.root, to.keyScope, to.patch)) {
+      if (this._playSettings(to.keyScope, group, info).mode === 'arp') return false;
+    }
+    const bass = this._bassSettings(info);
+    if (bass.mode !== 'off' && bass.rhythm > 0) return false;
+    const moves = [];
+    for (const entry of from.voices) {
+      const voice = this.voices.get(entry.voiceId);
+      if (!voice || voice.released || voice.startTime > t) return false;
+      const k = from.notes.indexOf(entry.m);
+      const m = entry.part === 'bass' ? entry.m + (to.midi - from.midi) : to.notes[k];
+      if (m === undefined || (entry.part !== 'bass' && k < 0)) return false;
+      moves.push({ voice, entry, m });
+    }
+    if (!moves.length) return false;
+    const time = this._glideTime(info);
+    for (const { voice, entry, m } of moves) {
+      const frequency = midiToFrequency(m);
+      voice.glideTo(frequency, t, time);
+      voice.noteName = to.root;
+      to.voices.push({ ...entry, frequency, m, isRoot: m === to.midi });
+    }
+    from.voices = [];
+    from.stopped = true;
+    to.stopped = false;
+    // Its aftertouch moves with it
+    to.pressureNode = from.pressureNode;
+    from.pressureNode = null;
+    return true;
   }
 
   /**
@@ -623,11 +857,13 @@ export class AudioEngine {
   noteOff(handle, { when = 0 } = {}) {
     if (!handle || !this.handles.has(handle.id)) return;
     const t = this._time(when);
-    this._silence(handle, t);
     this.handles.delete(handle.id);
+    if (handle.mono) this._monoOff(handle, t);
+    else this._silence(handle, t);
   }
 
-  _silence(handle, t) {
+  /** Release a handle's voices; `maxRelease` cuts their tails short */
+  _silence(handle, t, maxRelease = Infinity) {
     handle.stopped = true;
     if (this.transport) {
       for (const event of handle.events) this.transport.cancel(event);
@@ -640,9 +876,21 @@ export class AudioEngine {
         voice.cancel();
         continue;
       }
+      // Handing a mono line on: a step already booked to end later ends now
+      if (voice && voice.released && Number.isFinite(maxRelease) && voice.releaseAt > t) {
+        voice.stop(t);
+        continue;
+      }
       // A strummed tone that hasn't started yet still releases after it starts
       const at = voice && voice.startTime > t ? voice.startTime + 0.005 : t;
-      this.voiceOff(voiceId, { when: at });
+      this.voiceOff(voiceId, { when: at, maxRelease });
+    }
+    // A key's own aftertouch stops once its notes have died away
+    if (handle.pressureNode) {
+      let end = t;
+      for (const { voiceId } of handle.voices) end = Math.max(end, this.voices.get(voiceId)?.endTime ?? t);
+      try { handle.pressureNode.stop(end + 0.1); } catch (e) { /* fine */ }
+      handle.pressureNode = null;
     }
   }
 
@@ -651,7 +899,7 @@ export class AudioEngine {
    */
   voiceOn(noteName, frequency, {
     velocity = 127, keyScope = null, when = 0, isSynthetic = false, part = 'chord', playGroup = '', chordSize = 1,
-    origin = null, seed = 0, patch = null,
+    origin = null, seed = 0, patch = null, glide = null, handle = null,
   } = {}) {
     this._resumeIfNeeded();
     const t = this._time(when);
@@ -684,18 +932,23 @@ export class AudioEngine {
       playGroup,
       chordSize,
       bendSource: this.bendSource,
-      // What its modulations can read: how hard, which note, the wheel
+      glide,
+      // What its modulations can read: how hard, which note, the wheel,
+      // aftertouch (the channel's, plus its key's own when played live)
       env: {
         velocity,
         midi: 69 + 12 * Math.log2(frequency / 440),
         bendNode: this.bendPosition,
         bend: () => this._bend,
+        pressureNodes: () => [this.pressureNode, handle && this._polyPressureNode(handle)].filter(Boolean),
+        pressure: () => this._pressure + (handle?.pressure || 0),
         origin: origin ?? t,
         seed,
       },
       onEnded: (v) => this.voices.delete(v.id),
     });
 
+    if (!this._heldAt(t)) this._masterGate(true, t);
     voice.start(this.busIn, t);
     this.voices.set(voice.id, voice);
     return voice.id;
@@ -717,7 +970,10 @@ export class AudioEngine {
   voiceOff(voiceId, { when = 0, maxRelease = Infinity } = {}) {
     const voice = this.voices.get(voiceId);
     if (!voice) return;
-    voice.release(this._time(when), { maxRelease });
+    const t = this._time(when);
+    const first = !voice.released;
+    voice.release(t, { maxRelease });
+    if (first) this._masterReleased(t);
     // The voice deletes itself from the map when it actually ends
   }
 
@@ -727,7 +983,10 @@ export class AudioEngine {
     for (const voice of this.voices.values()) {
       voice.release(t);
     }
+    this._masterReleased(t);
     this.handles.clear();
+    this._monoStack = [];
+    this._monoSounding = null;
   }
 
   /**
@@ -748,7 +1007,8 @@ export class AudioEngine {
 
   /** Names of the chords currently held, e.g. ['d minor7'] */
   heldChordLabels() {
-    return [...this.handles.values()].map(h => h.label);
+    // (one note at a time: only the key that sounds)
+    return [...this.handles.values()].filter(h => !h.mono || h === this._monoSounding).map(h => h.label);
   }
 }
 

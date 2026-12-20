@@ -463,7 +463,7 @@ function updateNoteDisplay() {
 // ============================================================================
 
 // Everything a controller like the Arturia MiniLab sends:
-//   keys       note on/off with velocity
+//   keys       note on/off with velocity; aftertouch (channel or poly pressure)
 //   pads       notes on channel 10, numbered from 1 (MiniLab: notes 36-51);
 //              a `pad N` section makes a pad act like a held chord key
 //   knobs      CC, routed by `cc <number>` sections to a variable
@@ -585,6 +585,13 @@ function handleMIDIMessage(message) {
   } else if (kind === 0xb0) {
     handleMIDIControlChange(data1, data2);
     showMIDIActivity(`cc ${data1} · ${data2}`);
+  } else if (kind === 0xd0 || kind === 0xa0) {
+    // Aftertouch: channel pressure moves every note, poly pressure one key's
+    // (`modulation pressure`)
+    const poly = kind === 0xa0;
+    const value = poly ? data2 : data1;
+    if (audioEngine) audioEngine.setPressure(value / 127, poly ? data1 : null);
+    showMIDIActivity(`pressure ${value}`);
   } else if (kind === 0xe0) {
     const raw = ((data2 << 7) | data1) - 8192;
     if (audioEngine) audioEngine.setBend(raw / (raw < 0 ? 8192 : 8191));
@@ -624,7 +631,10 @@ function releaseMIDIState() {
     }
   }
   if (padsChanged) revoiceHeldNotes();
-  if (audioEngine) audioEngine.setBend(0);
+  if (audioEngine) {
+    audioEngine.setBend(0);
+    audioEngine.setPressure(0);
+  }
 }
 
 // Bind every input, and again whenever a device is plugged in or removed
