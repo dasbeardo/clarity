@@ -3,7 +3,7 @@
 
 use super::modulator::{lfo_shape, Envelope, Rng, SmoothNoise};
 use super::patch::{delta_for, ModKind, ModParam, OscParam, Patch, Target, MAX_MODS, MAX_OSCS, MAX_UNISON};
-use super::Live;
+use super::{Live, Overrides};
 use crate::filter::{Mode, SvFilter};
 use crate::oscillator::{Oscillator, Wave};
 use std::f64::consts::FRAC_PI_2;
@@ -40,6 +40,7 @@ pub struct ModState {
 
 pub struct Voice {
     pub id: u32,
+    pub slot: usize, // which of the synth's patches it plays
     pub active: bool,
     pub released: bool,
     pub started_at: u64,
@@ -81,6 +82,7 @@ impl Voice {
         let noise = SmoothNoise::new(&mut rng);
         Voice {
             id: 0,
+            slot: 0,
             active: false,
             released: false,
             started_at: 0,
@@ -103,8 +105,21 @@ impl Voice {
 
     /// Start a note on this voice, reading the patch's note-time values
     #[allow(clippy::too_many_arguments)]
-    pub fn start(&mut self, patch: &Patch, sample_rate: f64, id: u32, freq: f64, gain: f64, velocity: f64, midi: f64, frame: u64) {
+    pub fn start(
+        &mut self,
+        patch: &Patch,
+        slot: usize,
+        sample_rate: f64,
+        id: u32,
+        freq: f64,
+        gain: f64,
+        velocity: f64,
+        midi: f64,
+        frame: u64,
+        overrides: &Overrides,
+    ) {
         self.id = id;
+        self.slot = slot;
         self.active = true;
         self.released = false;
         self.started_at = frame;
@@ -118,10 +133,14 @@ impl Voice {
         self.fade_step = 0.0;
         self.control_left = 0;
         self.osc_count = patch.oscs.len();
-        for (o, p) in self.oscs.iter_mut().zip(patch.oscs.iter()) {
+        for ((o, p), own) in self.oscs.iter_mut().zip(patch.oscs.iter()).zip(overrides.0.iter()) {
+            let or = |field: usize, patch_value: f64| {
+                let v = own[field];
+                if v.is_nan() { patch_value } else { v as f64 }
+            };
             o.wave = p.wave;
-            o.octave_ratio = 2f64.powi(p.octave);
-            o.unison = p.unison;
+            o.octave_ratio = 2f64.powi(or(0, p.octave as f64).round() as i32);
+            o.unison = (or(5, p.unison as f64).round() as usize).clamp(1, MAX_UNISON);
             o.filter = p.filter;
             o.drift = (self.rng.next() * 2.0 - 1.0) * patch.drift;
             for c in o.copies.iter_mut() {
@@ -133,7 +152,7 @@ impl Voice {
                 f.reset();
             }
             let e = p.envelope;
-            o.envelope.start(sample_rate, e.attack, e.decay, e.sustain, e.release);
+            o.envelope.start(sample_rate, or(1, e.attack), or(2, e.decay), or(3, e.sustain), or(4, e.release));
             o.tremolo_from = 1.0;
             o.tremolo_to = 1.0;
         }
@@ -151,13 +170,15 @@ impl Voice {
         }
     }
 
-    pub fn release(&mut self) {
+    /// Let go; the oscillators' releases take at most `max_samples`
+    /// (infinite: their own)
+    pub fn release(&mut self, max_samples: f64) {
         if self.released {
             return;
         }
         self.released = true;
         for o in self.oscs.iter_mut().take(self.osc_count) {
-            o.envelope.release();
+            o.envelope.release_within(max_samples);
         }
         for m in self.mods.iter_mut().take(self.mod_count) {
             m.envelope.release();

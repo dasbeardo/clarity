@@ -95,6 +95,15 @@ impl Envelope {
         self.pos = 0.0;
     }
 
+    /// Let go, taking no longer than `max_samples` (arpeggio tails when
+    /// voices run short; voice.js release's maxRelease)
+    pub fn release_within(&mut self, max_samples: f64) {
+        if max_samples.is_finite() {
+            self.release = self.release.min(max_samples.max(1.0));
+        }
+        self.release();
+    }
+
     pub fn finished(&self) -> bool {
         matches!(self.stage, Stage::Done | Stage::Idle)
     }

@@ -21,7 +21,8 @@
 import { CHORD_DEFINITIONS } from '../dsl/chords.js';
 import { InstanceStore } from '../dsl/instance-store.js';
 import { Voice, playGroupOf } from './voice.js';
-import { onEngineChange } from './dsp/next.js';
+import { onEngineChange, usesSynth } from './dsp/next.js';
+import { SynthHost } from './synth-host.js';
 import { createProcessor, createModulatorFor, createLimiter, processorSignature, roleOf } from './component-factory.js';
 import { modulationRefs, amountOf, amountKey, controlValue } from './modulation.js';
 import { resolveAttr, resolveNumeric } from './resolve.js';
@@ -130,12 +131,19 @@ export class AudioEngine {
     if (midiNote === null || midiNote === undefined) {
       this._pressure = value;
       if (this.pressureNode) glideTo(this.pressureNode.offset);
+      this._synthHost?.setPressure(value);
       return;
     }
     for (const handle of this.handles.values()) {
       if (handle.midi !== midiNote) continue;
       handle.pressure = value;
       if (handle.pressureNode) glideTo(handle.pressureNode.offset);
+      if (this._synthHost) {
+        for (const { voiceId } of handle.voices) {
+          const voice = this.voices.get(voiceId);
+          if (voice?.synthId) this._synthHost.setNotePressure(voice, value);
+        }
+      }
     }
   }
 
@@ -167,6 +175,7 @@ export class AudioEngine {
   setBend(amount) {
     const position = Math.max(-1, Math.min(1, Number(amount) || 0));
     this._bend = position;
+    this._synthHost?.setBend(position);
     if (!this.bendSource) return;
     const semitones = this._num('master', 'bend', 2);
     const cents = position * semitones * 100;
@@ -372,6 +381,7 @@ export class AudioEngine {
     // Held notes follow the document too: a knob, a strip or a typed
     // number moves vibrato depth, oscillator levels, note filters...
     for (const voice of this.voices.values()) voice.refresh(this.store);
+    this._synthHost?.refresh(this.store);
 
     const volume = resolveNumeric(this.store, this.store.getTriggerAttribute('master', 'volume'), null,
       TRIGGER_SCHEMAS.master.attributes.volume.default);
@@ -1072,7 +1082,8 @@ export class AudioEngine {
     const noteScope = `note_${noteName}`;
     const { components, scopedProcessors } = this._componentsForNote(noteScope, keyScope, patch);
 
-    const voice = new Voice(this.audioContext, patch?.store ?? this.store, {
+    const store = patch?.store ?? this.store;
+    const options = {
       id: `v${this._voiceSeq++}`,
       instrument: patch?.name,
       noteName,
@@ -1101,12 +1112,28 @@ export class AudioEngine {
         seed,
       },
       onEnded: (v) => this.voices.delete(v.id),
-    });
+    };
+
+    // The synth engine plays the note in its one node when it can; a note
+    // or key section's own effects stay on browser nodes
+    const synth = scopedProcessors.length === 0 ? this._synth() : null;
+    const instrumentScope = patch?.name ? `instrument_${patch.name}` : null;
+    const voice = synth?.makeVoice({
+      store, components, noteScope, keyScope, instrumentScope, part, playGroup,
+      scopeKey: instrumentScope || keyScope || noteScope, env: options.env, when: t,
+    }, { ...options, store }) || new Voice(this.audioContext, store, options);
 
     if (!this._heldAt(t)) this._masterGate(true, t);
     voice.start(this.busIn, t);
     this.voices.set(voice.id, voice);
     return voice.id;
+  }
+
+  /** The synth node, when the synth engine is chosen and loaded */
+  _synth() {
+    if (!usesSynth(this.audioContext)) return null;
+    this._synthHost ??= new SynthHost(this.audioContext, this.busIn);
+    return this._synthHost;
   }
 
   _stealCandidate() {

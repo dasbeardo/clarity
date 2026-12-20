@@ -11,7 +11,8 @@ use crate::filter::{resonance_to_q, soft_clip, Mode, SvFilter};
 use crate::oscillator::{Oscillator, Wave};
 use crate::reverb::FdnReverb;
 use crate::synth::patch::Patch;
-use crate::synth::Synth;
+use crate::synth::patch::MAX_OSCS;
+use crate::synth::{Overrides, Synth, MAX_PATCHES, OVERRIDE_FIELDS};
 use crate::tone::{Tone, CONTROLS};
 use std::slice;
 
@@ -277,34 +278,69 @@ pub unsafe extern "C" fn synth_free(s: *mut Synth) {
     }
 }
 
-/// A patch in its flat form (dsp/PATCH.md). Returns 1 if taken, 0 if malformed.
+/// A patch in its flat form (dsp/PATCH.md) for slot `slot` (0..32).
+/// Returns 1 if taken, 0 if malformed.
 #[no_mangle]
-pub unsafe extern "C" fn synth_set_patch(s: *mut Synth, data: *const f32, len: u32) -> u32 {
+pub unsafe extern "C" fn synth_set_patch(s: *mut Synth, slot: u32, data: *const f32, len: u32) -> u32 {
     let Some(data) = input(data, len) else { return 0 };
     match Patch::decode(data) {
-        Some(patch) => {
-            (*s).set_patch(patch);
+        Some(patch) if (slot as usize) < MAX_PATCHES => {
+            (*s).set_patch(slot as usize, patch);
             1
         }
-        None => 0,
+        _ => 0,
     }
 }
 
 /// kind 0 oscillator (0 detune, 1 volume, 2 cutoff, 3 resonance, 4 spread,
 /// 5 width), 1 modulator (0 rate, 1 depth), 2 route amount (param ignored)
 #[no_mangle]
-pub unsafe extern "C" fn synth_set_param(s: *mut Synth, kind: u32, index: u32, param: u32, value: f64) {
-    (*s).set_param(kind, index as usize, param as usize, value);
+pub unsafe extern "C" fn synth_set_param(s: *mut Synth, slot: u32, kind: u32, index: u32, param: u32, value: f64) {
+    (*s).set_param(slot as usize, kind, index as usize, param as usize, value);
 }
 
+/// Start note `id` on patch `slot`. `overrides` is null, or 6 values per
+/// oscillator (octave, attack, decay, sustain, release, unison; NaN keeps
+/// the patch's), `len` values in all.
 #[no_mangle]
-pub unsafe extern "C" fn synth_note_on(s: *mut Synth, id: u32, freq: f64, gain: f64, velocity: f64, midi: f64, frame: f64) {
-    (*s).note_on(id, freq, gain, velocity, midi, frame.max(0.0) as u64);
+pub unsafe extern "C" fn synth_note_on(
+    s: *mut Synth,
+    id: u32,
+    slot: u32,
+    freq: f64,
+    gain: f64,
+    velocity: f64,
+    midi: f64,
+    frame: f64,
+    overrides: *const f32,
+    len: u32,
+) {
+    let mut own = Overrides::none();
+    if let Some(values) = input(overrides, len) {
+        for (i, v) in values.iter().enumerate().take(MAX_OSCS * OVERRIDE_FIELDS) {
+            own.0[i / OVERRIDE_FIELDS][i % OVERRIDE_FIELDS] = *v;
+        }
+    }
+    (*s).note_on(id, slot as usize, freq, gain, velocity, midi, frame.max(0.0) as u64, own);
 }
 
+/// Set the synth's clock to the host's frame (an AudioWorklet's currentFrame)
 #[no_mangle]
-pub unsafe extern "C" fn synth_note_off(s: *mut Synth, id: u32, frame: f64) {
-    (*s).note_off(id, frame.max(0.0) as u64);
+pub unsafe extern "C" fn synth_set_frame(s: *mut Synth, frame: f64) {
+    (*s).set_frame(frame.max(0.0) as u64);
+}
+
+/// Release note `id` at `frame`; its release takes at most `max_release`
+/// seconds (Infinity: its envelopes' own)
+#[no_mangle]
+pub unsafe extern "C" fn synth_note_off(s: *mut Synth, id: u32, frame: f64, max_release: f64) {
+    (*s).note_off(id, frame.max(0.0) as u64, max_release);
+}
+
+/// Take back events queued for note `id`: mask 1 start, 2 release, 4 stop, 8 glide
+#[no_mangle]
+pub unsafe extern "C" fn synth_unschedule(s: *mut Synth, id: u32, mask: u32) {
+    (*s).unschedule(id, mask);
 }
 
 #[no_mangle]

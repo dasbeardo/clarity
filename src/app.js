@@ -1474,12 +1474,13 @@ function wireEngineSwitch() {
   const button = document.getElementById('engine-switch');
   if (!button) return;
   const show = () => {
-    const isNew = chosenEngine() === 'new';
-    button.textContent = isNew ? 'new engine' : 'classic engine';
-    button.setAttribute('aria-pressed', String(isNew));
+    const chosen = chosenEngine();
+    button.textContent = `${chosen} engine`;
+    button.setAttribute('aria-pressed', String(chosen !== 'classic'));
   };
+  // Between new and classic; the synth engine (?engine=synth) goes to classic
   button.addEventListener('click', () => {
-    chooseEngine(chosenEngine() === 'new' ? 'classic' : 'new');
+    chooseEngine(chosenEngine() === 'classic' ? 'new' : 'classic');
   });
   onEngineChange(show);
   show();

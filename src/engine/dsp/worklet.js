@@ -11,11 +11,13 @@
  *                   high-frequency damping and slow modulation of the lines
  *   clarity-drive   the distortion curve run at 4x the sample rate, so
  *                   heavy settings stay free of aliasing
+ *   clarity-synth   every note the synth engine plays, in one node: the
+ *                   crate's synth (dsp/src/synth), driven by messages
  *
  * This file is bundled with its imports (Vite in the web app, esbuild in
  * the iPhone app), so it loads as one module.
  */
-import { SVFilter, FDNReverb, Drive } from './kernel.js';
+import { SVFilter, FDNReverb, Drive, Synth } from './kernel.js';
 
 if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 'function') {
   /** Per-channel state, grown when the input gains channels */
@@ -123,7 +125,60 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
     }
   }
 
+  /**
+   * The synth engine's notes, all of them, in one node. The page sends
+   * lists of commands (synth-host.js); frames are the context's own
+   * (when x sampleRate), so notes start on their sample. Ended notes are
+   * posted back as { ended: [ids] }. Lives until told { dispose }.
+   */
+  class SynthProcessor extends AudioWorkletProcessor {
+    constructor() {
+      super();
+      this.synth = new Synth(sampleRate);
+      this.synth.setFrame(currentFrame);
+      this.right = new Float32Array(128);
+      this.port.onmessage = (e) => {
+        if (!this.synth) return;
+        for (const command of e.data) this.run(command);
+      };
+    }
+    run(c) {
+      const s = this.synth;
+      switch (c[0]) {
+        case 'patch': try { s.setEncodedPatch(c[2], c[1]); } catch (e) { this.port.postMessage({ refused: c[1] }); } break;
+        case 'on': s.noteOn(c[1], c[3], { slot: c[2], gain: c[4], velocity: c[5], midi: c[6], frame: c[7], overrides: c[8] || null }); break;
+        case 'off': s.noteOff(c[1], c[2], c[3] ?? Infinity); break;
+        case 'stop': s.stop(c[1], c[2]); break;
+        case 'glide': s.glide(c[1], c[2], c[3], c[4]); break;
+        case 'unschedule': s.unschedule(c[1], c[2]); break;
+        case 'bend': s.setBend(c[1]); break;
+        case 'pressure': s.setPressure(c[1]); break;
+        case 'notePressure': s.setNotePressure(c[1], c[2]); break;
+        case 'dispose': s.free(); this.synth = null; break;
+        default: break;
+      }
+    }
+    process(inputs, outputs) {
+      const s = this.synth;
+      if (!s) return false;
+      const out = outputs[0];
+      const left = out[0];
+      if (!left) return true;
+      let right = out[1];
+      if (!right) {
+        if (this.right.length !== left.length) this.right = new Float32Array(left.length);
+        right = this.right;
+      }
+      s.setFrame(currentFrame);
+      s.render(left, right);
+      const ended = s.takeEnded();
+      if (ended.length) this.port.postMessage({ ended });
+      return true;
+    }
+  }
+
   registerProcessor('clarity-filter', FilterProcessor);
   registerProcessor('clarity-reverb', ReverbProcessor);
   registerProcessor('clarity-drive', DriveProcessor);
+  registerProcessor('clarity-synth', SynthProcessor);
 }

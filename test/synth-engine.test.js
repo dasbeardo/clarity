@@ -1,0 +1,334 @@
+/**
+ * The synth engine (?engine=synth): notes become commands to one
+ * 'clarity-synth' node instead of a graph of browser nodes per note.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS,
+  SchemaUtils, initializeChordValues,
+} from '../src/dsl/schemas.js';
+import { InstanceStore } from '../src/dsl/instance-store.js';
+import { Parser } from '../src/dsl/parser.js';
+import { AudioEngine } from '../src/engine/engine.js';
+import { Voice } from '../src/engine/voice.js';
+import { SynthVoice } from '../src/engine/synth-voice.js';
+import { buildPatch } from '../src/engine/synth-patch.js';
+import { encodePatch } from '../src/engine/dsp/patch-format.js';
+import { _markLoaded, _setChosen, usesSynth, usesNewEngine } from '../src/engine/dsp/next.js';
+import { fakeContext, manualTransport, installFakeWorklet } from './helpers/fake-audio.js';
+
+initializeChordValues();
+const SCHEMAS = { AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils };
+const lines = (...l) => l.join('\n');
+
+let uninstall;
+beforeEach(() => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  uninstall = installFakeWorklet();
+});
+afterEach(() => {
+  uninstall();
+  _setChosen('new');
+});
+
+function setup(doc, { engine = 'synth', loaded = true } = {}) {
+  _setChosen(engine);
+  const store = new InstanceStore();
+  const parser = new Parser(SCHEMAS, store);
+  const result = parser.parse(doc);
+  const ctx = fakeContext();
+  if (loaded) _markLoaded(ctx);
+  const audio = new AudioEngine(ctx, store);
+  audio.setTransport(manualTransport(ctx));
+  audio.applySnapshot();
+  const reparse = (text) => {
+    parser.parse(text);
+    audio.applySnapshot();
+  };
+  return { ctx, engine: audio, store, result, reparse };
+}
+
+const synthNodes = (ctx) => ctx.nodesOf('worklet:clarity-synth');
+/** Every command posted to the synth so far (flushing what's queued) */
+function commands(engine) {
+  const host = engine._synthHost;
+  if (!host) return [];
+  host.flush();
+  return host.node.port.messages.flat();
+}
+const ofKind = (engine, kind) => commands(engine).filter(c => c[0] === kind);
+const voicesOf = (engine, handle) => handle.voices.map(v => engine.voices.get(v.voiceId)).filter(Boolean);
+const end = (engine, ...ids) => engine._synthHost._receive({ ended: ids });
+
+const SIMPLE = lines('oscillator tone', '  wave sawtooth', '  volume 80', 'master', '  release 300');
+
+describe('The synth engine', () => {
+  it('is a third choice, never the default', async () => {
+    const next = await import('../src/engine/dsp/next.js');
+    expect(next.ENGINES).toEqual(['new', 'classic', 'synth']);
+    expect(next.DEFAULT_ENGINE).toBe('new');
+  });
+
+  it('plays a note in one synth node, with no browser oscillators', () => {
+    const { ctx, engine } = setup(SIMPLE);
+    expect(usesSynth(ctx)).toBe(true);
+    expect(usesNewEngine(ctx)).toBe(true);
+    const handle = engine.noteOn(60, { velocity: 100 });
+    expect(synthNodes(ctx)).toHaveLength(1);
+    expect(ctx.nodesOf('oscillator')).toHaveLength(0);
+    const [voice] = voicesOf(engine, handle);
+    expect(voice).toBeInstanceOf(SynthVoice);
+    const [patch] = ofKind(engine, 'patch');
+    expect(patch[1]).toBe(0);
+    expect(patch[2]).toBeInstanceOf(Float32Array);
+    const [on] = ofKind(engine, 'on');
+    // ['on', id, slot, freq, gain, velocity, midi, frame, overrides]
+    expect(on[2]).toBe(0);
+    expect(on[3]).toBeCloseTo(261.63, 1);
+    expect(on[4]).toBeCloseTo(100 / 127);
+    expect(on[5]).toBe(100);
+    expect(on[6]).toBeCloseTo(60);
+    expect(on[8]).toBeInstanceOf(Float32Array);
+    // A second note reuses the node and the patch
+    engine.noteOn(64);
+    expect(synthNodes(ctx)).toHaveLength(1);
+    expect(ofKind(engine, 'patch')).toHaveLength(1);
+    expect(ofKind(engine, 'on')).toHaveLength(2);
+  });
+
+  it('connects its node to the engine bus, so master effects still apply', () => {
+    const { ctx, engine } = setup(SIMPLE);
+    engine.noteOn(60);
+    expect(synthNodes(ctx)[0].connections).toContain(engine.busIn);
+    expect(synthNodes(ctx)[0].options.outputChannelCount).toEqual([2]);
+  });
+
+  it('times are frames on the context clock', () => {
+    const { ctx, engine } = setup(SIMPLE);
+    ctx.currentTime = 1;
+    const handle = engine.noteOn(60, { when: 1.5 });
+    const [on] = ofKind(engine, 'on');
+    expect(on[7]).toBe(1.5 * 48000);
+    engine.noteOff(handle, { when: 2 });
+    const [off] = ofKind(engine, 'off');
+    expect(off[2]).toBe(2 * 48000);
+  });
+
+  it('classic and new are untouched: no synth node, browser voices', () => {
+    for (const choice of ['classic', 'new']) {
+      const { ctx, engine } = setup(SIMPLE, { engine: choice });
+      const handle = engine.noteOn(60);
+      expect(synthNodes(ctx)).toHaveLength(0);
+      expect(engine._synthHost).toBeUndefined();
+      expect(voicesOf(engine, handle)[0]).toBeInstanceOf(Voice);
+      expect(ctx.nodesOf('oscillator').length).toBeGreaterThan(0);
+    }
+  });
+
+  it('waits for the worklet: before it loads, notes are browser voices', () => {
+    const { ctx, engine } = setup(SIMPLE, { loaded: false });
+    const handle = engine.noteOn(60);
+    expect(synthNodes(ctx)).toHaveLength(0);
+    expect(voicesOf(engine, handle)[0]).toBeInstanceOf(Voice);
+  });
+
+  it('reaps a note when the synth says it has ended', () => {
+    const { engine } = setup(SIMPLE);
+    const handle = engine.noteOn(60);
+    const [voice] = voicesOf(engine, handle);
+    engine.noteOff(handle);
+    expect(engine.voices.size).toBe(1);
+    expect(voice.endTime).toBeCloseTo(0.3 + 0.05);
+    end(engine, voice.synthId);
+    expect(engine.voices.size).toBe(0);
+    // A late or unknown id does nothing
+    end(engine, voice.synthId, 999);
+    expect(engine.voices.size).toBe(0);
+  });
+
+  it('a release can be shortened (arp tails)', () => {
+    const { engine } = setup(SIMPLE);
+    const handle = engine.noteOn(60);
+    const [voice] = voicesOf(engine, handle);
+    engine.voiceOff(voice.id, { when: 0.5, maxRelease: 0.1 });
+    const [off] = ofKind(engine, 'off');
+    expect(off[3]).toBe(0.1);
+    expect(voice.endTime).toBeCloseTo(0.5 + 0.1 + 0.05);
+  });
+
+  it('steals with the synth\'s fade, and keeps the engine\'s voice count', () => {
+    const doc = SIMPLE;
+    const { engine, store } = setup(doc);
+    const small = new AudioEngine(engine.audioContext, store, { maxVoices: 2 });
+    small.setTransport(manualTransport(engine.audioContext));
+    small.applySnapshot();
+    const a = small.voiceOn('c4', 261.6);
+    small.voiceOn('e4', 329.6);
+    const first = small.voices.get(a);
+    small.voiceOn('g4', 392);
+    expect(small.voices.size).toBe(2);
+    expect(small.voices.has(a)).toBe(false);
+    const stops = ofKind(small, 'stop');
+    expect(stops).toHaveLength(1);
+    expect(stops[0][1]).toBe(first.synthId);
+    expect(first.released).toBe(true);
+  });
+
+  it('a step that hasn\'t started is taken back and reaped at once', () => {
+    const { ctx, engine } = setup(SIMPLE);
+    const id = engine.voiceOn('c4', 261.6, { when: 1 });
+    const voice = engine.voices.get(id);
+    voice.cancel();
+    expect(ofKind(engine, 'unschedule')).toContainEqual(['unschedule', voice.synthId, 15]);
+    expect(engine.voices.has(id)).toBe(false);
+    // Stopping a future note does the same (a loop's pending notes)
+    const later = engine.voices.get(engine.voiceOn('d4', 293.7, { when: 2 }));
+    later.stop(ctx.currentTime);
+    expect(ofKind(engine, 'unschedule')).toContainEqual(['unschedule', later.synthId, 15]);
+    expect(engine.voices.has(later.id)).toBe(false);
+  });
+
+  it('brings a booked release forward, and can take that back', () => {
+    const { engine } = setup(SIMPLE);
+    const voice = engine.voices.get(engine.voiceOn('c4', 261.6));
+    voice.release(4);
+    const undo = voice.bookEarlierRelease(2);
+    expect(voice.releaseAt).toBe(2);
+    let sent = commands(engine).filter(c => c[1] === voice.synthId && c[0] !== 'on');
+    expect(sent.slice(-2)).toEqual([['unschedule', voice.synthId, 2], ['off', voice.synthId, 96000, Infinity]]);
+    undo();
+    expect(voice.releaseAt).toBe(4);
+    sent = commands(engine).filter(c => c[1] === voice.synthId);
+    expect(sent.slice(-2)).toEqual([['unschedule', voice.synthId, 2], ['off', voice.synthId, 192000, Infinity]]);
+  });
+
+  it('glides in, and glides a held note on', () => {
+    const { engine } = setup(SIMPLE);
+    const voice = engine.voices.get(engine.voiceOn('c4', 200, { glide: { from: 0.5, time: 0.1 } }));
+    const [on] = ofKind(engine, 'on');
+    expect(on[3]).toBe(100);
+    expect(ofKind(engine, 'glide')[0]).toEqual(['glide', voice.synthId, 200, 0, 0.1]);
+    voice.glideTo(300, 1, 0.05);
+    expect(ofKind(engine, 'glide')[1]).toEqual(['glide', voice.synthId, 300, 48000, 0.05]);
+    expect(voice.frequency).toBe(300);
+  });
+
+  it('forwards the bend wheel and aftertouch', () => {
+    const { engine } = setup(SIMPLE);
+    const handle = engine.noteOn(60);
+    engine.setBend(0.5);
+    engine.setPressure(0.25);
+    engine.setPressure(0.75, 60);
+    const [voice] = voicesOf(engine, handle);
+    expect(ofKind(engine, 'bend')).toEqual([['bend', 0.5]]);
+    expect(ofKind(engine, 'pressure')).toEqual([['pressure', 0.25]]);
+    expect(ofKind(engine, 'notePressure')).toEqual([['notePressure', voice.synthId, 0.75]]);
+  });
+
+  it('sends a changed patch again on an edit, so held notes glide; an unchanged one not', () => {
+    const doc = (v) => lines('oscillator tone', '  wave sawtooth', `  volume ${v}`);
+    const { engine, reparse } = setup(doc(80));
+    engine.noteOn(60);
+    expect(ofKind(engine, 'patch')).toHaveLength(1);
+    reparse(doc(80));
+    expect(ofKind(engine, 'patch')).toHaveLength(1);
+    reparse(doc(40));
+    const patches = ofKind(engine, 'patch');
+    expect(patches).toHaveLength(2);
+    expect(patches[1][1]).toBe(patches[0][1]);
+    // volume is the oscillator's 4th field, after the header of 8
+    expect(patches[1][2][8 + 3]).toBe(40);
+  });
+
+  it('each sound gets its own slot: parts, plays, key sections and instruments', () => {
+    const doc = lines(
+      'oscillator lead', '  wave sawtooth', '  plays chord',
+      'oscillator low', '  wave sine', '  plays bass',
+      'bass', '  mode root',
+      'key 1', '  chord minor', '  pitch 12',
+      'instrument bright', '  oscillator bell', '    wave triangle',
+    );
+    const { engine } = setup(doc);
+    engine.noteOn(60);
+    engine.noteOn(62, { keyScope: 'key_1' });
+    engine.noteOn(64, { instrument: 'bright' });
+    const slots = new Set(ofKind(engine, 'on').map(c => c[2]));
+    // chord and bass, for the plain note, the key and the instrument
+    expect([...engine._synthHost.slots.keys()]).toEqual([
+      '|chord|', '|bass|', 'key_1|chord|', 'key_1|bass|', 'instrument_bright|chord|', 'instrument_bright|bass|',
+    ]);
+    expect(slots.size).toBe(6);
+    expect(ofKind(engine, 'patch')).toHaveLength(6);
+    for (const v of engine.voices.values()) expect(v).toBeInstanceOf(SynthVoice);
+  });
+
+  it('a slot no note uses is given to a new sound when all are taken', () => {
+    const { engine } = setup(SIMPLE);
+    const host = (engine.noteOn(60), engine._synthHost);
+    host.free = [];
+    // Every slot taken, one idle: it is reused
+    const [entry] = host.slots.values();
+    entry.live = 0;
+    const voice = host.makeVoice({ ...entry.note, keyScope: 'key_x' }, { id: 'x', store: entry.note.store });
+    expect(voice).not.toBeNull();
+    expect(voice.slot).toBe(entry.slot);
+    // None free, none idle: the note plays on browser nodes
+    expect(host.makeVoice({ ...entry.note, keyScope: 'key_y' }, { id: 'y' })).toBeNull();
+  });
+
+  it('a note carries its own note-time values: octave, envelope and unison', () => {
+    const doc = lines('oscillator tone', '  wave sawtooth', '  octave 1', '  unison 3', '  attack 40',
+      'oscillator sub', '  wave sine', '  octave -1', 'master', '  release 200');
+    const { engine } = setup(doc);
+    engine.noteOn(60);
+    const [on] = ofKind(engine, 'on');
+    const o = on[8];
+    // octave, attack, decay, sustain, release, unison per oscillator
+    expect([o[0], o[1], o[4], o[5]].map(x => +x.toFixed(3))).toEqual([1, 0.04, 0.2, 3]);
+    expect([o[6], o[11]]).toEqual([-1, 1]);
+  });
+
+  it('notes the synth can\'t play yet stay on browser nodes', () => {
+    const cases = {
+      'effects in a key section': [lines('oscillator a', '  wave sine', 'key q', '  delay echo', '    time 300'), { keyScope: 'key_q' }],
+      'effects in a note section': [lines('oscillator a', '  wave sine', 'note c4', '  reverb room'), {}],
+    };
+    for (const [name, [doc, opts]] of Object.entries(cases)) {
+      const { engine, result } = setup(doc);
+      expect(result.errors, name).toEqual([]);
+      const handle = engine.noteOn(60, opts);
+      expect(voicesOf(engine, handle)[0], name).toBeInstanceOf(Voice);
+    }
+  });
+
+  it('an oscillator filter that isn\'t a filter: the editor drops it, and the patch builder refuses it', () => {
+    const { engine, store, result } = setup(lines('oscillator a', '  wave sine', '  filter grit', 'distortion grit'));
+    expect(result.errors).toHaveLength(1);
+    // Dropped by the parser, so both engines play the plain oscillator
+    expect(voicesOf(engine, engine.noteOn(60))[0]).toBeInstanceOf(SynthVoice);
+    // Were it there, the synth would leave the note to voice.js
+    const components = engine._componentsForNote('note_c4', null).components;
+    store.getComponent('a').attributes.filter = { value: 'grit', modulation: null };
+    expect(buildPatch({ store, components, scopeKey: 'note_c4', env: { velocity: 127, midi: 60 } })).toBeNull();
+  });
+
+  it('the patch builder reads oscillators, filters and routes from the document', () => {
+    const doc = lines(
+      'oscillator tone', '  wave square', '  detune 7', '  filter soft',
+      '  pitch 0', '    modulation vib',
+      'lowpass soft', '  frequency 900', '  resonance 3', '    modulation sweep',
+      'lfo vib', '  rate 5', '  depth 10',
+      'envelope sweep', '  attack 100', '  depth 50',
+    );
+    const { engine, store } = setup(doc);
+    const components = engine._componentsForNote('note_c4', null).components;
+    const built = buildPatch({ store, components, scopeKey: 'note_c4', env: { velocity: 127, midi: 60 } });
+    const { patch } = built;
+    expect(patch.oscillators[0]).toMatchObject({ wave: 'square', detune: 7, filter: { mode: 'lowpass', cutoff: 900, resonance: 3 } });
+    expect(patch.modulators.map(m => m.kind)).toEqual(['envelope', 'lfo']);
+    expect(patch.routes).toContainEqual(expect.objectContaining({ target: { oscillator: 0, param: 'resonance' } }));
+    expect(patch.routes).toContainEqual(expect.objectContaining({ target: { oscillator: 0, param: 'detune' }, unit: 'cents' }));
+    expect(() => encodePatch(patch)).not.toThrow();
+  });
+});

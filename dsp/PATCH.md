@@ -66,7 +66,7 @@ All numbers are 32-bit floats. Indices and enums are whole numbers.
 | Modulator | 8 each | kind (0 lfo, 1 noise, 2 envelope, 3 velocity, 4 key, 5 bend, 6 pressure), lfo wave (as above), rate, depth, attack, decay, sustain, release |
 | Route | 8 each | source, target kind (0 oscillator, 1 modulator), target index, param (oscillator: 0 detune, 1 volume, 2 cutoff, 3 resonance; modulator: 0 rate, 1 depth), unit (0 absolute, 1 cents, 2 percentage, 3 frequency, 4 steps), amount, 0, 0 |
 
-Limits: 8 oscillators, 8 unison copies, 16 modulators, 32 routes, 64
+Limits: 8 oscillators, 8 unison copies, 16 modulators, 32 routes, 80
 notes at once. A patch past them, or with a route to a part that isn't
 there, is refused (`synth_set_patch` returns 0).
 

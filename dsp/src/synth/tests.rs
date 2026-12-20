@@ -2,7 +2,7 @@
 //! modulation.js, component-factory.js)
 
 use super::patch::*;
-use super::Synth;
+use super::{Overrides, Synth};
 use crate::filter::Mode;
 use crate::oscillator::Wave;
 
@@ -59,8 +59,8 @@ fn envelope_ramps_as_scheduled_and_release_ends_the_note() {
     let mut s = Synth::new(SR);
     let mut p = osc(Wave::Square);
     p.envelope = Adsr { attack: 0.1, decay: 0.1, sustain: 0.5, release: 0.1 };
-    s.set_patch(patch(vec![p]));
-    s.note_on(7, 100.0, 1.0, 100.0, 60.0, 0);
+    s.set_patch(0, patch(vec![p]));
+    s.note_on(7, 0, 100.0, 1.0, 100.0, 60.0, 0, Overrides::none());
     let (l, _) = render(&mut s, 48000);
     let sq = 1.0 / 1.179; // the square's level, matched to the browser's
     // Half way up the attack: half level
@@ -69,7 +69,7 @@ fn envelope_ramps_as_scheduled_and_release_ends_the_note() {
     assert!((peak(&l[4700..4900]) as f64 - sq).abs() < 0.03);
     // Sustain
     assert!((peak(&l[20000..21000]) as f64 - 0.5 * sq).abs() < 0.02);
-    s.note_off(7, 48000);
+    s.note_off(7, 48000, f64::INFINITY);
     assert_eq!(s.active_voices(), 1);
     let (l, _) = render(&mut s, 2400);
     // Half way down the release (from 0.5): a quarter
@@ -86,8 +86,8 @@ fn stages_are_at_least_3_ms() {
     let mut s = Synth::new(SR);
     let mut p = osc(Wave::Square);
     p.envelope = Adsr { attack: 0.0, decay: 0.0, sustain: 1.0, release: 0.0 };
-    s.set_patch(patch(vec![p]));
-    s.note_on(1, 100.0, 1.0, 100.0, 60.0, 0);
+    s.set_patch(0, patch(vec![p]));
+    s.note_on(1, 0, 100.0, 1.0, 100.0, 60.0, 0, Overrides::none());
     let (l, _) = render(&mut s, 400);
     // 3 ms = 144 samples: at sample 72 half way
     assert!((l[72].abs() as f64 - 0.5 / 1.179).abs() < 0.02, "{}", l[72]);
@@ -98,8 +98,8 @@ fn notes_start_on_their_sample_and_stop_fades_in_8_ms() {
     let mut s = Synth::new(SR);
     let mut p = osc(Wave::Square);
     p.envelope = Adsr { attack: 0.0, decay: 0.0, sustain: 1.0, release: 1.0 };
-    s.set_patch(patch(vec![p]));
-    s.note_on(1, 100.0, 1.0, 100.0, 60.0, 300);
+    s.set_patch(0, patch(vec![p]));
+    s.note_on(1, 0, 100.0, 1.0, 100.0, 60.0, 300, Overrides::none());
     let (l, _) = render(&mut s, 1000);
     assert!(l[..300].iter().all(|v| *v == 0.0));
     assert!(l[302] != 0.0);
@@ -119,8 +119,8 @@ fn an_lfo_on_detune_is_cents_and_on_volume_a_percentage() {
     p.oscs[0].envelope.sustain = 1.0;
     p.mods.push(ModPatch { kind: ModKind::Lfo, wave: 1, rate: 1.0, depth: 100.0, envelope: Adsr::default() });
     p.routes.push(Route { source: 0, target: Target::Osc(0, OscParam::Detune), unit: Unit::Cents, amount: 1.0 });
-    s.set_patch(p);
-    s.note_on(1, 440.0, 1.0, 100.0, 60.0, 0);
+    s.set_patch(0, p);
+    s.note_on(1, 0, 440.0, 1.0, 100.0, 60.0, 0, Overrides::none());
     let (l, _) = render(&mut s, 24000);
     let f = pitch(&l[4800..19200]);
     assert!((f - 440.0 * 2f64.powf(100.0 / 1200.0)).abs() < 1.0, "{}", f);
@@ -131,8 +131,8 @@ fn an_lfo_on_detune_is_cents_and_on_volume_a_percentage() {
     p.oscs[0].envelope.sustain = 1.0;
     p.mods.push(ModPatch { kind: ModKind::Lfo, wave: 1, rate: 1.0, depth: 50.0, envelope: Adsr::default() });
     p.routes.push(Route { source: 0, target: Target::Osc(0, OscParam::Volume), unit: Unit::Percentage, amount: 1.0 });
-    s.set_patch(p);
-    s.note_on(1, 440.0, 1.0, 100.0, 60.0, 0);
+    s.set_patch(0, p);
+    s.note_on(1, 0, 440.0, 1.0, 100.0, 60.0, 0, Overrides::none());
     let (l, _) = render(&mut s, 48000);
     assert!((peak(&l[4800..20000]) - 1.5).abs() < 0.02);
     assert!((peak(&l[28800..44000]) - 0.5).abs() < 0.02);
@@ -149,15 +149,15 @@ fn frequency_unit_scales_with_the_cutoff_and_velocity_counts_as_depth_100() {
     p.oscs[0].envelope.sustain = 1.0;
     p.mods.push(ModPatch { kind: ModKind::Velocity, wave: 0, rate: 0.0, depth: 100.0, envelope: Adsr::default() });
     p.routes.push(Route { source: 0, target: Target::Osc(0, OscParam::Cutoff), unit: Unit::Frequency, amount: 1.0 });
-    a.set_patch(p.clone());
-    a.note_on(1, 110.0, 1.0, 127.0, 60.0, 0);
+    a.set_patch(0, p.clone());
+    a.note_on(1, 0, 110.0, 1.0, 127.0, 60.0, 0, Overrides::none());
     let (la, _) = render(&mut a, 9600);
 
     let mut b = Synth::new(SR);
     let mut q = patch(vec![p.oscs[0]]);
     q.oscs[0].cutoff = 1000.0;
-    b.set_patch(q);
-    b.note_on(1, 110.0, 1.0, 127.0, 60.0, 0);
+    b.set_patch(0, q);
+    b.note_on(1, 0, 110.0, 1.0, 127.0, 60.0, 0, Overrides::none());
     let (lb, _) = render(&mut b, 9600);
     for i in 4800..9600 {
         assert!((la[i] - lb[i]).abs() < 1e-3);
@@ -175,8 +175,8 @@ fn an_envelope_modulator_and_steps_and_key() {
     p.oscs[0].envelope.sustain = 1.0;
     p.mods.push(ModPatch { kind: ModKind::Key, wave: 0, rate: 0.0, depth: 100.0, envelope: Adsr::default() });
     p.routes.push(Route { source: 0, target: Target::Osc(0, OscParam::Detune), unit: Unit::Cents, amount: 12.0 });
-    s.set_patch(p);
-    s.note_on(1, 220.0, 1.0, 100.0, 72.0, 0);
+    s.set_patch(0, p);
+    s.note_on(1, 0, 220.0, 1.0, 100.0, 72.0, 0, Overrides::none());
     let (l, _) = render(&mut s, 9600);
     assert!((pitch(&l[2000..9600]) - 440.0).abs() < 1.0);
 }
@@ -189,8 +189,8 @@ fn unison_spreads_pitch_and_places_copies_across_the_field() {
     p.spread = 1200.0; // an octave from lowest to highest: -600 and +600 cents
     p.width = 100.0;
     p.envelope.sustain = 1.0;
-    s.set_patch(patch(vec![p]));
-    s.note_on(1, 440.0, 1.0, 100.0, 60.0, 0);
+    s.set_patch(0, patch(vec![p]));
+    s.note_on(1, 0, 440.0, 1.0, 100.0, 60.0, 0, Overrides::none());
     let (l, r) = render(&mut s, 24000);
     // The lowest copy is hard left, the highest hard right
     assert!((pitch(&l[4800..24000]) - 440.0 * 2f64.powf(-0.5)).abs() < 1.0);
@@ -205,11 +205,11 @@ fn typed_edits_glide_while_notes_sound() {
     let mut p = osc(Wave::Square);
     p.envelope.sustain = 1.0;
     p.volume = 50.0;
-    s.set_patch(patch(vec![p]));
-    s.note_on(1, 100.0, 1.0, 100.0, 60.0, 0);
+    s.set_patch(0, patch(vec![p]));
+    s.note_on(1, 0, 100.0, 1.0, 100.0, 60.0, 0, Overrides::none());
     render(&mut s, 4800);
     p.volume = 100.0;
-    s.set_patch(patch(vec![p]));
+    s.set_patch(0, patch(vec![p]));
     let (l, _) = render(&mut s, 9600);
     let sq = 1.0 / 1.179;
     assert!(peak(&l[0..100]) < 0.6 * sq as f32);
@@ -221,8 +221,8 @@ fn glide_moves_the_pitch() {
     let mut s = Synth::new(SR);
     let mut p = osc(Wave::Sine);
     p.envelope.sustain = 1.0;
-    s.set_patch(patch(vec![p]));
-    s.note_on(1, 220.0, 1.0, 100.0, 60.0, 0);
+    s.set_patch(0, patch(vec![p]));
+    s.note_on(1, 0, 220.0, 1.0, 100.0, 60.0, 0, Overrides::none());
     s.glide(1, 440.0, 4800, 0.1);
     let (l, _) = render(&mut s, 24000);
     assert!((pitch(&l[1000..4800]) - 220.0).abs() < 1.0);
@@ -232,9 +232,9 @@ fn glide_moves_the_pitch() {
 #[test]
 fn a_full_pool_steals_the_oldest() {
     let mut s = Synth::new(SR);
-    s.set_patch(patch(vec![osc(Wave::Sine)]));
+    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
     for id in 0..(super::MAX_VOICES as u32 + 1) {
-        s.note_on(id, 220.0, 0.1, 100.0, 60.0, id as u64);
+        s.note_on(id, 0, 220.0, 0.1, 100.0, 60.0, id as u64, Overrides::none());
     }
     render(&mut s, 256);
     let mut ended = [0u32; 4];
@@ -248,4 +248,67 @@ fn malformed_patches_are_refused() {
     assert!(Patch::decode(&[1.0, 9.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).is_none());
     assert!(Patch::decode(&[2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).is_none());
     assert!(Patch::decode(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).is_some());
+}
+
+
+#[test]
+fn notes_play_the_patch_of_their_slot() {
+    let mut s = Synth::new(SR);
+    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
+    let mut quiet = osc(Wave::Sine);
+    quiet.volume = 0.0;
+    s.set_patch(1, patch(vec![quiet]));
+    s.note_on(1, 1, 440.0, 1.0, 100.0, 60.0, 0, Overrides::none());
+    let (l, _) = render(&mut s, 2400);
+    assert!(peak(&l[1200..]) < 1e-6, "slot 1 is silent");
+    s.note_on(2, 0, 440.0, 1.0, 100.0, 60.0, 2400, Overrides::none());
+    let (l, _) = render(&mut s, 2400);
+    assert!(peak(&l[1200..]) > 0.1, "slot 0 sounds");
+}
+
+#[test]
+fn a_note_brings_its_own_octave_and_envelope() {
+    let mut s = Synth::new(SR);
+    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
+    let mut own = Overrides::none();
+    own.0[0][0] = 1.0; // an octave up
+    own.0[0][1] = 0.2; // a 200 ms attack
+    s.note_on(1, 0, 220.0, 1.0, 100.0, 60.0, 0, own);
+    let (l, _) = render(&mut s, 9600);
+    // Still rising at 100 ms, near full by 200 ms
+    let early = peak(&l[4700..4900]);
+    let later = peak(&l[9400..9600]);
+    assert!(early < later * 0.7, "attack {} {}", early, later);
+    // 440 Hz: count rising zero crossings over the last 100 ms
+    let crossings = l[4800..9600].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+    assert!((42..=46).contains(&crossings), "{} crossings", crossings);
+}
+
+#[test]
+fn the_clock_can_follow_the_host() {
+    let mut s = Synth::new(SR);
+    s.set_patch(0, patch(vec![osc(Wave::Square)]));
+    s.set_frame(48_000);
+    s.note_on(1, 0, 220.0, 1.0, 100.0, 60.0, 48_064, Overrides::none());
+    let (l, _) = render(&mut s, 128);
+    assert_eq!(peak(&l[..64]), 0.0);
+    assert!(peak(&l[64..]) > 0.0);
+}
+
+
+#[test]
+fn a_release_can_be_shortened_and_a_queued_start_taken_back() {
+    let mut s = Synth::new(SR);
+    let mut p = osc(Wave::Sine);
+    p.envelope = Adsr { attack: 0.001, decay: 0.001, sustain: 1.0, release: 1.0 };
+    s.set_patch(0, patch(vec![p]));
+    s.note_on(1, 0, 220.0, 1.0, 100.0, 60.0, 0, Overrides::none());
+    s.note_off(1, 480, 0.01); // 10 ms, not its own second
+    render(&mut s, 2400);
+    let mut ended = [0u32; 4];
+    assert_eq!(s.take_ended(&mut ended), 1);
+    s.note_on(2, 0, 220.0, 1.0, 100.0, 60.0, 4800, Overrides::none());
+    s.unschedule(2, 1);
+    let (l, _) = render(&mut s, 4800);
+    assert_eq!(peak(&l), 0.0);
 }

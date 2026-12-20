@@ -103,8 +103,8 @@ describe('the worklet processors', () => {
 
   const block = (fill) => new Float32Array(128).fill(fill);
 
-  it('registers the filter, the room and the drive', () => {
-    expect(Object.keys(registered).sort()).toEqual(['clarity-drive', 'clarity-filter', 'clarity-reverb']);
+  it('registers the filter, the room, the drive and the synth', () => {
+    expect(Object.keys(registered).sort()).toEqual(['clarity-drive', 'clarity-filter', 'clarity-reverb', 'clarity-synth']);
   });
 
   it('the filter passes DC on both channels, idles without input, and ends when told to stop', () => {

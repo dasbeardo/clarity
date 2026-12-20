@@ -9,7 +9,13 @@ pub mod voice;
 use patch::{Patch, MAX_MODS, MAX_OSCS, MAX_ROUTES};
 use voice::{Globals, Voice};
 
-pub const MAX_VOICES: usize = 64;
+/// Notes at once: the engine's 64, plus room for the ones it steals to
+/// finish their 8 ms fade
+pub const MAX_VOICES: usize = 80;
+/// Sounds one synth holds at once (plays, the bass part, instruments, key sections)
+pub const MAX_PATCHES: usize = 32;
+/// Per-note values, per oscillator: octave, attack, decay, sustain, release, unison (NaN: the patch's)
+pub const OVERRIDE_FIELDS: usize = 6;
 const MAX_EVENTS: usize = 1024;
 /// Typed edits glide over about this long (param.js smoothSet)
 const SMOOTH_SECONDS: f64 = 0.02;
@@ -122,10 +128,22 @@ impl Live {
     }
 }
 
+/// A note's own note-time values, read as it starts (octave, envelope
+/// times and unison moved by velocity or key): per oscillator, NaN keeps
+/// the patch's
+#[derive(Clone, Copy, Debug)]
+pub struct Overrides(pub [[f32; OVERRIDE_FIELDS]; MAX_OSCS]);
+
+impl Overrides {
+    pub fn none() -> Overrides {
+        Overrides([[f32::NAN; OVERRIDE_FIELDS]; MAX_OSCS])
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Action {
-    On { freq: f64, gain: f64, velocity: f64, midi: f64 },
-    Off,
+    On { slot: usize, freq: f64, gain: f64, velocity: f64, midi: f64, overrides: Overrides },
+    Off { max_release: f64 },
     Stop,
     Glide { freq: f64, seconds: f64 },
 }
@@ -140,8 +158,8 @@ struct Event {
 pub struct Synth {
     sample_rate: f64,
     frame: u64,
-    patch: Patch,
-    live: Live,
+    patches: Vec<Patch>,
+    lives: Vec<Live>,
     voices: Vec<Voice>,
     events: Vec<Event>,
     ended: Vec<u32>,
@@ -154,12 +172,14 @@ impl Synth {
         Synth {
             sample_rate,
             frame: 0,
-            patch: Patch::default(),
-            live: Live {
-                osc: [[Smooth::default(); 6]; MAX_OSCS],
-                mods: [[Smooth::default(); 2]; MAX_MODS],
-                amounts: [Smooth::default(); MAX_ROUTES],
-            },
+            patches: (0..MAX_PATCHES).map(|_| Patch::default()).collect(),
+            lives: (0..MAX_PATCHES)
+                .map(|_| Live {
+                    osc: [[Smooth::default(); 6]; MAX_OSCS],
+                    mods: [[Smooth::default(); 2]; MAX_MODS],
+                    amounts: [Smooth::default(); MAX_ROUTES],
+                })
+                .collect(),
             voices: (0..MAX_VOICES).map(|i| Voice::new(sample_rate, 0x9E37_79B9_7F4A_7C15 ^ (i as u64 + 1))).collect(),
             events: Vec::with_capacity(MAX_EVENTS),
             ended: Vec::with_capacity(MAX_VOICES * 4),
@@ -173,24 +193,34 @@ impl Synth {
         self.frame
     }
 
+    /// Set the clock (an AudioWorklet's currentFrame), so events can be
+    /// scheduled in the host's frames
+    pub fn set_frame(&mut self, frame: u64) {
+        self.frame = frame;
+    }
+
     /// A new patch. Notes already sounding keep their note-time values
     /// (waves, octaves, envelope times, unison); the live values (detune,
     /// volume, cutoff, resonance, spread, width, rates, depths, amounts)
     /// glide to the new ones when the patch has the same parts, else jump.
-    pub fn set_patch(&mut self, patch: Patch) {
-        let glide = self.patch.same_shape(&patch) && self.voices.iter().any(|v| v.active);
-        self.live.set(&patch, glide);
+    pub fn set_patch(&mut self, slot: usize, patch: Patch) {
+        if slot >= MAX_PATCHES {
+            return;
+        }
+        let glide = self.patches[slot].same_shape(&patch) && self.voices.iter().any(|v| v.active && v.slot == slot);
+        self.lives[slot].set(&patch, glide);
         // A note started under a patch with fewer parts reads only those
-        self.patch = patch;
+        self.patches[slot] = patch;
     }
 
     /// One live value, gliding: kind 0 oscillator (OSC_*), 1 modulator
     /// (MOD_*), 2 a route's amount
-    pub fn set_param(&mut self, kind: u32, index: usize, param: usize, value: f64) {
+    pub fn set_param(&mut self, patch: usize, kind: u32, index: usize, param: usize, value: f64) {
+        let Some(live) = self.lives.get_mut(patch) else { return };
         let slot = match kind {
-            0 if index < MAX_OSCS && param < 6 => &mut self.live.osc[index][param],
-            1 if index < MAX_MODS && param < 2 => &mut self.live.mods[index][param],
-            2 if index < MAX_ROUTES => &mut self.live.amounts[index],
+            0 if index < MAX_OSCS && param < 6 => &mut live.osc[index][param],
+            1 if index < MAX_MODS && param < 2 => &mut live.mods[index][param],
+            2 if index < MAX_ROUTES => &mut live.amounts[index],
             _ => return,
         };
         slot.target = value;
@@ -210,12 +240,31 @@ impl Synth {
     /// Start note `id` at `frame`. `gain` is the note's level (velocity x
     /// balance, as the host reckons it); velocity (0..127) and midi feed
     /// the velocity and key sources.
-    pub fn note_on(&mut self, id: u32, freq: f64, gain: f64, velocity: f64, midi: f64, frame: u64) {
-        self.schedule(frame, id, Action::On { freq, gain, velocity, midi });
+    #[allow(clippy::too_many_arguments)]
+    pub fn note_on(&mut self, id: u32, slot: usize, freq: f64, gain: f64, velocity: f64, midi: f64, frame: u64, overrides: Overrides) {
+        let slot = slot.min(MAX_PATCHES - 1);
+        self.schedule(frame, id, Action::On { slot, freq, gain, velocity, midi, overrides });
     }
 
-    pub fn note_off(&mut self, id: u32, frame: u64) {
-        self.schedule(frame, id, Action::Off);
+    /// Release note `id` at `frame`, its release taking at most
+    /// `max_release` seconds (infinite: the envelopes' own)
+    pub fn note_off(&mut self, id: u32, frame: u64, max_release: f64) {
+        self.schedule(frame, id, Action::Off { max_release });
+    }
+
+    /// Take back events still queued for note `id`: mask 1 its start, 2 its
+    /// release, 4 a stop, 8 a glide (a cancelled arpeggio step; a release
+    /// booked early and then withdrawn)
+    pub fn unschedule(&mut self, id: u32, mask: u32) {
+        self.events.retain(|e| {
+            let bit = match e.action {
+                Action::On { .. } => 1,
+                Action::Off { .. } => 2,
+                Action::Stop => 4,
+                Action::Glide { .. } => 8,
+            };
+            !(e.id == id && mask & bit != 0)
+        });
     }
 
     /// Fade note `id` out in 8 ms and end it
@@ -260,7 +309,7 @@ impl Synth {
     fn apply(&mut self, e: Event) {
         let sr = self.sample_rate;
         match e.action {
-            Action::On { freq, gain, velocity, midi } => {
+            Action::On { slot: patch, freq, gain, velocity, midi, overrides } => {
                 // A free voice, else the oldest (cut at once: the host keeps
                 // its own count and steals with a fade before this happens)
                 let slot = self.voices.iter().position(|v| !v.active).unwrap_or_else(|| {
@@ -268,11 +317,11 @@ impl Synth {
                     self.ended.push(self.voices[i].id);
                     i
                 });
-                self.voices[slot].start(&self.patch, sr, e.id, freq, gain, velocity, midi, e.frame);
+                self.voices[slot].start(&self.patches[patch], patch, sr, e.id, freq, gain, velocity, midi, e.frame, &overrides);
             }
-            Action::Off => {
+            Action::Off { max_release } => {
                 for v in self.voices.iter_mut().filter(|v| v.active && v.id == e.id) {
-                    v.release();
+                    v.release(max_release * sr);
                 }
             }
             Action::Stop => {
@@ -293,7 +342,10 @@ impl Synth {
         let n = out_l.len().min(out_r.len());
         out_l[..n].fill(0.0);
         out_r[..n].fill(0.0);
-        self.live.step(1.0 - (-(n as f64) / (SMOOTH_SECONDS * self.sample_rate)).exp());
+        let k = 1.0 - (-(n as f64) / (SMOOTH_SECONDS * self.sample_rate)).exp();
+        for live in self.lives.iter_mut() {
+            live.step(k);
+        }
         let globals = Globals { sample_rate: self.sample_rate, bend: self.bend, pressure: self.pressure };
         let mut pos = 0;
         while pos < n {
@@ -310,7 +362,7 @@ impl Synth {
             let end = next.max(pos + 1).min(n);
             for v in self.voices.iter_mut().filter(|v| v.active) {
                 let mut ended = false;
-                v.render(&self.patch, &self.live, &globals, &mut out_l[pos..end], &mut out_r[pos..end], &mut ended);
+                v.render(&self.patches[v.slot], &self.lives[v.slot], &globals, &mut out_l[pos..end], &mut out_r[pos..end], &mut ended);
                 if ended && self.ended.len() < self.ended.capacity() {
                     self.ended.push(v.id);
                 }

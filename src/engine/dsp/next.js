@@ -9,7 +9,10 @@
  */
 
 const STORAGE_KEY = 'clarity.engine';
-export const ENGINES = ['new', 'classic'];
+// 'synth' (not yet the default; ?engine=synth) is the new engine with its
+// notes played by the Rust synth in one node (../synth-host.js) instead of
+// a graph of nodes per note
+export const ENGINES = ['new', 'classic', 'synth'];
 export const DEFAULT_ENGINE = 'new';
 
 const state = {
@@ -55,7 +58,12 @@ export function onEngineChange(listener) {
 
 /** Whether new processors should be built on this context now */
 export function usesNewEngine(ctx) {
-  return state.chosen === 'new' && !!ctx && state.loaded.has(ctx);
+  return state.chosen !== 'classic' && !!ctx && state.loaded.has(ctx);
+}
+
+/** Whether notes on this context should be played by the synth node */
+export function usesSynth(ctx) {
+  return state.chosen === 'synth' && !!ctx && state.loaded.has(ctx);
 }
 
 /**
