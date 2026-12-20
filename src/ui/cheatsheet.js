@@ -29,6 +29,11 @@ const GENERAL = [
   ['delay echo\n  time 1/8 bar', 'in bars or beats a delay time or lfo rate follows master tempo (1/4d bar dotted, 1/8t bar triplet, rate 1 beat)'],
   ['key 1\n  chord 0 4 7', 'a chord by name (major, minor7...) or by semitones above the root'],
   ['note c\n  chord minor', 'every C in any octave, with its components and variables; note c4 is that one note'],
+  ['key 1\n  chord minor\nkey 2\n  chord dominant7', 'hold both for one chord (minor7); a chord lasts as long as its note, and another chord key changes it'],
+  ['key c1\n  chord minor', 'a MIDI keyboard key, by its note, held as a chord key'],
+  ['cc 20\n  chord minor7', 'a controller button (a CC) held as a chord key'],
+  ['play\n  mode arp\n  sync off', 'arpeggios and bass lines step together on the beat of master tempo, from the next step; sync off starts them at the key press'],
+  ['bass\n  mode walk', 'a walking bass through the chord, each fourth step a semitone into the root'],
   ['display\n  front pink\n  slices colors', "Terrain's colours: the front slice's fill, and a palette colour for each slice (or name them: slices pink blue)"],
   ['# comment', 'ignored, on its own line or after a value'],
 ];
@@ -140,6 +145,9 @@ const BASICS = [
   ['lfo pulse\n  rate 1 beat\n\ndelay echo\n  time 1/4d bar\n\nmaster\n  tempo 120\n  effect echo', 'a delay time or lfo rate in bars or beats follows master tempo: 1/8 bar, 2 bars, 1 beat, d for dotted, t for triplet'],
   ['oscillator lead\n  wave sawtooth\n  volume 50\n    modulation pressure', 'pressure is aftertouch on a MIDI keyboard, 0 to 1: the channel\'s pressure plus the key\'s own'],
   ['oscillator lead\n\nlowpass haze\n  frequency 500\n    modulation sweep\n\nenvelope sweep\n  decay 400\n  sustain 10\n\nmaster\n  filter haze', 'an envelope on master starts again with a note played after silence (not on a legato one) and releases with the last note'],
+  ['key 1\n  chord minor\n\nkey 2\n  chord dominant7', 'hold two chord keys for one chord: minor and dominant7 make minor7. A chord lasts as long as its note; pressing another chord key changes it'],
+  ['key c1\n  chord minor\n\ncc 20\n  chord minor7', 'a MIDI key by its note, or a controller button that sends a CC, held as a chord key'],
+  ['play\n  mode arp\n  sync off\n\nbass\n  mode walk\n  rhythm 1/4', 'arpeggio and bass steps fall on one beat of master tempo, starting on the next step; sync off starts them at the key press. A walk steps through the chord into the root'],
   ['play\n  mode arp\n  rate 1/8\n    modulation speed\n\nlfo speed\n  rate 0.1\n  depth 50', 'note-time numbers (arpeggio, strum, envelope times) are read as each note or step starts'],
   ['# a comment on its own line\noscillator lead\n  volume 50   # or after a value', 'comments are ignored by the parser'],
 ];
