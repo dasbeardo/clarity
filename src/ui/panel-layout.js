@@ -110,3 +110,13 @@ export function shownAttributes(written = {}, schemaAttributes = {}) {
   }
   return names;
 }
+
+/**
+ * The one line a card's folded inherited rows show: their names, then
+ * where they come from ("attack, decay, sustain, release from master"), or
+ * "inherited" when they come from different places.
+ */
+export function foldLabel(names, sources) {
+  const from = new Set(sources);
+  return `${names.join(', ')} ${from.size === 1 ? [...from][0] : 'inherited'}`;
+}

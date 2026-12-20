@@ -17,6 +17,8 @@
   <link rel="preload" as="font" type="font/woff2" crossorigin href="./node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="./node_modules/@fontsource-variable/fredoka/files/fredoka-latin-wdth-normal.woff2">
   <link rel="stylesheet" href="style.css">
+  <!-- The window-size layout, set before the first paint (see src/ui/layout.js) -->
+  <script>document.documentElement.dataset.layout = innerWidth < 600 ? 'player' : innerWidth < 900 ? 'tabs' : 'wide';</script>
 </head>
 <body>
   <header class="topbar">
@@ -29,6 +31,12 @@
       <button data-action="claude" title="Chat with Claude about this instrument">claude</button>
     </nav>
   </header>
+  <!-- Narrow windows: one pane at a time (src/ui/layout.js) -->
+  <nav class="pane-tabs" aria-label="Panes" hidden>
+    <button type="button" data-pane="text" aria-pressed="true">text</button>
+    <button type="button" data-pane="panel" aria-pressed="false">panel</button>
+    <button type="button" data-pane="scope" aria-pressed="false">scope</button>
+  </nav>
   <div class="container">
     <!-- Left Pane: Text Editor -->
     <div class="left-pane">
@@ -136,10 +144,19 @@
     </div>
   </section>
 
-  <!-- Keyboard strip: chord keys first, then every note key low to high -->
+  <!-- Keyboard strip: chord keys first, then every note key low to high.
+       On a phone: the starters, the chord keys, then one octave -->
   <footer class="keyboard-strip">
+    <nav id="player-starters" class="player-starters" aria-label="Starters" hidden></nav>
     <div id="virtual-keyboard" tabindex="0" aria-label="Keyboard: play with your computer keys; Escape goes back to the editor">
-      <div class="keyboard-hint" aria-hidden="true"><span class="hint-idle">click,<br>then play</span><span class="hint-playing">playing<br>esc: back</span></div>
+      <div class="keyboard-side">
+        <div class="keyboard-hint" aria-hidden="true"><span class="hint-idle">click,<br>then play</span><span class="hint-playing">playing<br>esc: back</span></div>
+        <div class="octave-shift" role="group" aria-label="Octave">
+          <button type="button" id="octave-down" tabindex="-1" aria-label="Octave down (minus key)" title="Octave down (-)">‹</button>
+          <span id="octave-value" aria-live="polite">oct 0</span>
+          <button type="button" id="octave-up" tabindex="-1" aria-label="Octave up (equals key)" title="Octave up (=)">›</button>
+        </div>
+      </div>
       <div class="keyboard-layout">
         <span class="key-label" data-key="1">1</span>
         <span class="key-label" data-key="2">2</span>

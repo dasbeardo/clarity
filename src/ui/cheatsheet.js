@@ -44,6 +44,7 @@ export const LOOPS = [
 export const KEYS = [
   ['Z X C … P', 'notes, chromatic from C3 on Z (click the keyboard strip first)'],
   ['1 2 3 … 0', 'more notes, or chords where a key section gives them one (1-8 in the starting document)'],
+  ['- =', 'on the keyboard: every key down or up an octave (or ‹ › on the strip)'],
   ['Esc', 'from the keyboard back to the text; closes a dialog'],
   ['/', 'command palette, on an empty line'],
   ['Cmd/Ctrl + P', 'command palette, anywhere'],
