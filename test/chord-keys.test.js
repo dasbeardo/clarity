@@ -253,3 +253,20 @@ describe('starters in the help dialog', () => {
     for (let i = 0; i < PRESETS.length; i++) expect(html).toContain(`data-starter="${i}"`);
   });
 });
+
+describe('with one note at a time', () => {
+  it('a chord key changes the held mono note, and lifting the note silences it', () => {
+    const doc = lines(...BASE, 'master', '  voices mono', 'key 1', '  chord minor');
+    const { engine, ctx } = setup(doc);
+    const first = engine.noteOn(60);
+    ctx.currentTime = 0.2;
+    const second = engine.noteOn(60, { keyScope: 'key_1', chordScopes: ['key_1'], from: first });
+    expect(engine.handles.has(first.id)).toBe(false);
+    expect(second.notes).toEqual([60, 63, 67]);
+    expect(live(engine, second).map(midiOf).sort()).toEqual([60, 63, 67]);
+    ctx.currentTime = 0.4;
+    second.off();
+    expect(engine.handles.size).toBe(0);
+    expect(live(engine, second)).toHaveLength(0);
+  });
+});
