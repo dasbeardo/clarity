@@ -110,7 +110,8 @@ function wireExamples() {
 
     if (/^loop\s/m.test(text)) {
       bar.appendChild(loopButton(text));
-    } else {
+    } else if (!('noplay' in pre.dataset)) {
+      // data-noplay: an example a single note can't show (two keys held at once)
       const play = document.createElement('button');
       play.type = 'button';
       play.className = 'example-play';

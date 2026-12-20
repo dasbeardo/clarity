@@ -49,6 +49,23 @@ key 3
   chord dominant7
 </pre>
 
+  <h3 id="latch">How long a chord lasts</h3>
+  <p>A chord lasts as long as its note sounds. Lifting the chord key changes nothing, so you can let go of it and keep the chord ringing. Pressing another chord key changes the chord at once; the notes the two chords share keep sounding, and so does the bass.</p>
+
+  <h3 id="combining">Two chord keys at once</h3>
+  <p>Hold two chord keys and they make one chord. <code>minor</code> with <code>dominant7</code> plays <code>minor7</code>: the third from one, the seventh from the other.</p>
+
+  <pre class="clarity" data-noplay>
+oscillator keys
+  wave triangle
+  volume 40
+
+key 1
+  chord minor
+key 2
+  chord dominant7
+</pre>
+
   <p>A key can change more than the chord while it is held:</p>
   <ul>
     <li><code>mode</code>: play the chord at once, strummed or as an arpeggio (<code>chord</code>, <code>strum</code>, <code>arp</code>). See <a href="./arpeggios.html">strums and arpeggios</a>.</li>
@@ -65,7 +82,7 @@ key f
   pitch 200
 </pre>
 
-  <p>The key names are the playing keys: the letters, <kbd>,</kbd> <kbd>.</kbd> <kbd>/</kbd> <kbd>;</kbd> and the digits. See <a href="./keyboard.html">the computer keyboard</a>. MIDI pads work the same way; see <a href="./midi.html#pads">pads</a>.</p>
+  <p>The key names are the playing keys: the letters, <kbd>,</kbd> <kbd>.</kbd> <kbd>/</kbd> <kbd>;</kbd> and the digits. See <a href="./keyboard.html">the computer keyboard</a>. MIDI pads work the same way; see <a href="./midi.html#pads">pads</a>. So do a MIDI keyboard's keys, named by note (<code>key c1</code>), and controller buttons (<code>cc 20</code>); see <a href="./midi.html#chord-keys">chord keys on a controller</a>.</p>
 
   <h2 id="note-sections">One note: note sections</h2>
   <p>A <code>note</code> section at the left margin sets the chord for one note. <code>note c4</code> is middle C only. <code>note c</code> without an octave is every C. Note names are lower case with sharps: <code>c</code>, <code>f#</code>, <code>a#3</code>.</p>

@@ -18,7 +18,7 @@
   <p class="lede">A held chord can sound all at once, strummed like a guitar, or broken into a running arpeggio. A <code>play</code> section decides which.</p>
 
   <h2 id="strum">Strum</h2>
-  <p><code>mode strum</code> plays the chord's notes one after another. <code>strum</code> is the gap between them in milliseconds, and <code>direction</code> is <code>up</code>, <code>down</code>, <code>updown</code> or <code>random</code>.</p>
+  <p><code>mode strum</code> plays the chord's notes one after another. <code>strum</code> is the gap between them in milliseconds, and <code>direction</code> is <code>up</code>, <code>down</code>, <code>updown</code> or <code>random</code>. A quick tap still plays the whole strum.</p>
 
   <pre class="clarity">
 oscillator string
@@ -69,6 +69,27 @@ play
   gate 60
 </pre>
 
+  <h3 id="sync">In time with everything else</h3>
+  <p>Arpeggios and bass lines step on one shared grid of <code>master</code> <code>tempo</code>, the same one a loop uses. A key you press starts on the next step, so two hands, a bass line and a loop all stay together. Change chords while an arpeggio runs and it keeps its place in the pattern.</p>
+  <p><code>sync off</code>, under <code>play</code> or <code>bass</code>, starts the pattern the moment the key goes down instead, free of the grid.</p>
+
+  <pre class="clarity">
+oscillator pluck
+  wave square
+  volume 40
+
+master
+  chord minor
+  attack 2
+  decay 150
+  sustain 30
+
+play
+  mode arp
+  rate 1/8
+  sync off
+</pre>
+
   <p>A chord key can switch the mode while it is held, with <code>mode</code> in its <code>key</code> section. See <a href="./chords.html#chord-keys">chord keys</a>.</p>
 
   <h2 id="named-plays">Named plays</h2>
@@ -96,9 +117,10 @@ play sparkle
   <h2 id="bass">Bass</h2>
   <p>A <code>bass</code> section adds a bass line that follows the root of what you play.</p>
   <ul>
-    <li><code>mode</code>: <code>off</code> (the default), <code>root</code> for the root note, or <code>fifth</code> to alternate root and fifth.</li>
+    <li><code>mode</code>: <code>off</code> (the default), <code>root</code> for the root note, or <code>fifth</code> to alternate root and fifth, or <code>walk</code> for a walking line through the chord that steps a semitone into the root every fourth step.</li>
     <li><code>octave</code>: how many octaves below the root, 0 to -3.</li>
-    <li><code>rhythm</code>: <code>0</code> holds the bass note. A fraction of a bar, such as <code>1/4</code>, repeats it in time.</li>
+    <li><code>rhythm</code>: <code>0</code> holds the bass note. A fraction of a bar, such as <code>1/4</code>, repeats it in time. A walk with <code>rhythm 0</code> steps in quarters.</li>
+    <li><code>sync</code>: <code>on</code> (the default) keeps to the shared grid, <code>off</code> starts at the key press.</li>
   </ul>
   <p>The bass is played by oscillators with <code>plays bass</code> or <code>plays both</code>. Give the chord and the bass different sounds with <code>plays chord</code> and <code>plays bass</code>.</p>
 
@@ -122,6 +144,26 @@ master
 
 bass
   mode fifth
+  octave -2
+  rhythm 1/4
+</pre>
+  <pre class="clarity">
+oscillator keys
+  wave triangle
+  volume 35
+  plays chord
+
+oscillator upright
+  wave sine
+  volume 50
+  plays bass
+
+master
+  chord minor7
+  tempo 110
+
+bass
+  mode walk
   octave -2
   rhythm 1/4
 </pre>

@@ -105,6 +105,23 @@ pad 9
   mode strum
 </pre>
 
+  <h2 id="chord-keys">Chord keys on a controller</h2>
+  <p>A MIDI keyboard's own keys can be chord keys. Name the key by its note in a <code>key</code> section: <code>key c1</code> turns the low C into a chord key, so the bottom octave holds chords and the rest plays roots. A button that sends a CC works too: give its <code>cc</code> section a <code>chord</code> or a <code>mode</code>.</p>
+
+  <pre class="clarity">
+oscillator keys
+  wave triangle
+  volume 40
+
+key c1
+  chord minor
+key d1
+  chord major
+
+cc 20
+  chord minor7
+</pre>
+
   <p>The <strong>MIDI Controller</strong> starter, in <strong>starters</strong>, sets up chords on pads, knobs on four variables and vibrato on the mod wheel. Change its <code>cc</code> numbers to match your controller.</p>
 
   <h2 id="controllers">Controller drawings</h2>
