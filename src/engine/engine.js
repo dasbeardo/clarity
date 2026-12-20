@@ -11,8 +11,8 @@
  * note can no longer strand voices.
  *
  * Node topology:
- *   voices -> busIn -> [compressor?] -> [filter?] -> [effect?] -> [limiter?]
- *          -> [tremolo?] -> chainOut -> masterGain -> destination
+ *   voices -> busIn -> [compressor?] -> [filter?] -> [effect?] -> [tremolo?]
+ *          -> [limiter?] -> chainOut -> masterGain -> destination
  * busIn and masterGain are permanent (voices connect to busIn; the
  * visualizer taps masterGain). When the chain's structure changes (a
  * processor added, removed, retyped or rewired), a new chain is built
@@ -284,9 +284,10 @@ export class AudioEngine {
     const refs = this._masterRefs();
     const chain = { processors: [], modulators: [], signature: this._chainSignature() };
 
-    // busIn -> [compressor] -> [filter] -> [effect] -> [limiter] -> [tremolo] -> out
+    // busIn -> [compressor] -> [filter] -> [effect] -> [tremolo] -> [limiter] -> out
     let tail = this.busIn;
     const append = (name, processor) => {
+      chain.first ??= processor.input;
       tail.connect(processor.input);
       tail = processor.output;
       chain.processors.push({ name, processor });
@@ -301,7 +302,6 @@ export class AudioEngine {
       const processor = createProcessor(ctx, this.store, component, null, { when: t, env: this._masterEnv(), stereo });
       if (processor) append(name, processor);
     }
-    if (this._masterSetting('limiter') === 'on') append(null, createLimiter(ctx));
 
     const mods = this._masterVolumeModulations();
     if (mods.length) {
@@ -313,10 +313,13 @@ export class AudioEngine {
         modulator.connect(tremolo.gain, 'percentage', 1, t, () => amountOf(this.store, mod, null));
         chain.modulators.push(modulator);
       }
+      chain.first ??= tremolo;
       tail.connect(tremolo);
       tail = tremolo;
       chain.tremolo = tremolo;
     }
+
+    if (this._masterSetting('limiter') === 'on') append(null, createLimiter(ctx));
 
     // Crossfade: the new chain fades in as the old one fades out
     chain.out = ctx.createGain();
@@ -341,7 +344,7 @@ export class AudioEngine {
   }
 
   _disposeChain(chain) {
-    const first = chain.processors[0]?.processor.input || chain.tremolo || chain.out;
+    const first = chain.first || chain.out;
     try { this.busIn.disconnect(first); } catch (e) { /* fine */ }
     for (const { processor } of chain.processors) processor.dispose();
     for (const modulator of chain.modulators) modulator.dispose();

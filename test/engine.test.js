@@ -511,6 +511,25 @@ describe('Filter sweeps', () => {
     expect(TRIGGER_SCHEMAS.master.attributes.volume.modulationTiming).toBe('live');
   });
 
+  it('limits master tremolo peaks and removes the right input on a swap', () => {
+    vi.useFakeTimers();
+    try {
+      const doc = lines('oscillator a', 'lfo wob', '  rate 2', '  depth 100',
+        'master', '  volume 80', '    modulation wob', '  limiter on');
+      const { engine, reparse } = setup(doc);
+      const { tremolo } = engine._chain;
+      const limiter = engine.busProcessors[0].processor;
+      expect(engine.busIn.connections).toContain(tremolo);
+      expect(tremolo.connections).toContain(limiter.input);
+      expect(limiter.output.connections).toContain(engine._chain.out);
+      reparse('oscillator a');
+      vi.advanceTimersByTime(500);
+      expect(engine.busIn.connections).toEqual([engine._chain.out]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('modulation on master volume is a tremolo on the output', () => {
     const doc = lines('oscillator a', '  wave sine', 'lfo wob', '  rate 4', '  depth 30',
       'master', '  volume 80', '    modulation wob');
