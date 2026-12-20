@@ -94,7 +94,8 @@ describe('Format Document never changes what a document means', () => {
           expect(meaning(once), `meaning:\n${broken}`).toEqual(meaning(broken));
         }
       }
-    });
+    // 300 documents each: under a second here, several on a shared CI runner
+    }, 30000);
   }
 });
 
