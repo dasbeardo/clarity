@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>Compare · Clarity</title>
+  <link rel="icon" href="../../public/favicon.png">
+</head>
+<body class="compare">
+  <header class="mast">
+    <a class="brand" href="#swap" aria-label="Clarity comparison"><span data-wordmark></span>compare</a>
+    <button id="about">about</button>
+    <button id="link">copy link</button>
+    <button id="review">review <span id="count"></span></button>
+  </header>
+  <main>
+    <nav class="rail" aria-label="Compare features"></nav>
+    <div class="compact">
+      <select aria-label="Choose a comparison"></select>
+      <a id="prev" aria-label="Previous comparison">←</a>
+      <a id="next" aria-label="Next comparison">→</a>
+    </div>
+    <section id="question" aria-labelledby="title">
+      <h1 id="title"></h1>
+      <p id="task"></p>
+    </section>
+    <section id="samples" aria-label="Try each version"></section>
+    <div class="references"><p id="hint"></p><a id="reference" target="_blank" rel="noopener"></a></div>
+    <section class="choices" aria-label="Your review">
+      <div class="pickline">
+        <h2>your pick</h2>
+        <div id="picks" role="group" aria-label="Your pick"></div>
+        <button id="notes" aria-expanded="false" aria-controls="note">add note</button>
+        <button id="advance"></button>
+      </div>
+      <textarea id="note" aria-label="Private note" maxlength="1200" placeholder="What would you keep or change?" hidden></textarea>
+      <p id="received"></p>
+      <p id="persistence" role="status"></p>
+    </section>
+  </main>
+  <dialog id="trial" aria-label="Play a temporary score">
+    <header><button id="back">← compare</button><nav aria-label="Switch version"></nav><button id="reset">reset</button></header>
+    <p id="instruction"></p>
+    <div id="stage"></div>
+  </dialog>
+  <dialog class="sheet" id="info" aria-labelledby="about-title">
+    <header><h2 id="about-title">about these builds</h2><button data-close>close</button></header>
+    <p>Clarity is Nick Pyati’s synthesizer. The sequencer, First Light, Terrain and Trace were already in Nick’s version. These December 2026 snapshots show where the two branches made different choices.</p>
+    <ul id="sources"></ul>
+    <p id="method">Each trial starts fresh with the same music. Switching versions discards edits and stops sound. Hardware MIDI is disabled. The Controller and recording trials open the relevant controls for you. The draft test simulates a full browser store.</p>
+    <p>The listening test uses each version’s compiled Rust effect on the same synthetic plucks. It isolates the drive stage. The plotted frequency response uses a separate quiet impulse.</p>
+    <p>Kalimba and Aurora in the fork and combined build use Jake Handy’s <a id="license" href="./together/h1-LICENSE.txt" target="_blank" rel="noopener">h1 code</a>. These trials use shared Clarity instruments.</p>
+    <p>Find individual changes in the <a href="https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks" target="_blank" rel="noopener">adoption guide</a>.</p>
+    <details id="font-details"><summary>Typefaces and licenses</summary><pre></pre></details>
+  </dialog>
+  <dialog class="sheet" id="results" aria-labelledby="review-title">
+    <header><h2 id="review-title">review</h2><button data-close>close</button></header>
+    <div id="table"></div>
+    <p id="privacy">This browser keeps your picks and notes. A review link includes only your picks. Copy the written summary to share your notes too.</p>
+    <div class="exports"><button id="share">copy review link</button><button id="summary">copy summary with notes</button></div>
+    <button id="unshare" hidden>hide shared picks</button>
+  </dialog>
+  <dialog class="sheet" id="still" aria-labelledby="still-title">
+    <header><h2 id="still-title"></h2><button data-close>close</button></header>
+    <img alt=""><p></p>
+  </dialog>
+  <dialog class="sheet" id="manual" aria-labelledby="copy-title">
+    <header><h2 id="copy-title">copy manually</h2><button data-close>close</button></header>
+    <textarea aria-label="Text to copy" readonly></textarea>
+  </dialog>
+  <div id="status" role="status"></div>
+  <script type="module" src="./panel.js"></script>
+</body>
+</html>
