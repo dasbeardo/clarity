@@ -1,6 +1,6 @@
 # Keep an edited score through a switch
 
-This repair works with Clarity at `57c0094`. It covers the instrument library, starters, imported files, share links, Reset to Seed Document and Go Back. It needs no engine changes or new dependencies.
+This repair was tested on Clarity at `57c0094` and `3b18066`. It covers the instrument library, starters, imported files, share links, Reset to Seed Document and Go Back. It needs no engine changes or new dependencies.
 
 ## What to preserve when merging
 
