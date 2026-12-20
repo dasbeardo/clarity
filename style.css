@@ -2644,3 +2644,30 @@ body {
   background: var(--paper, var(--bg-deep));
   padding: 0 4px;
 }
+
+/* ==========================================================================
+   The one-bit look: an easter egg. "clarity classic" on its own line in the
+   document sets data-egg="classic" (src/ui/themes.js): black on white, a
+   pixel font, a dithered ground, every section colour black.
+   ========================================================================== */
+:root[data-egg="classic"] {
+  --spray-yellow: #000;
+  --spray-blue: #000;
+  --spray-green: #000;
+  --spray-red: #000;
+  --spray-pink: #000;
+  --spray-orange: #000;
+}
+:root[data-egg="classic"] body {
+  background-color: #fff;
+  background-image: radial-gradient(#000 1px, transparent 1.2px);
+  background-size: 4px 4px;
+}
+:root[data-egg="classic"] *,
+:root[data-egg="classic"] .cm-editor .cm-content {
+  font-family: 'Pixelify Sans', ui-monospace, monospace !important;
+  border-radius: 0 !important;
+}
+:root[data-egg="classic"] [data-wordmark] svg {
+  filter: grayscale(1) contrast(8);
+}

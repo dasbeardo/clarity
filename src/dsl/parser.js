@@ -229,6 +229,7 @@ class Parser {
     const lines = text.split('\n');
     let loop = null;
     let song = null;
+    let look = null;
 
     // PASS 1: read every line (sections, components, variables, attributes)
     for (let i = 0; i < lines.length; i++) {
@@ -251,6 +252,13 @@ class Parser {
         if (isLoop) loop ??= block;
         else song ??= block;
         i = block.endLine - 1;
+        continue;
+      }
+      // An easter egg: "clarity classic" at the margin puts the app in its
+      // one-bit look for as long as the line is there (src/ui/themes.js)
+      if (/^clarity\s+classic\s*$/i.test(line)) {
+        this._closeBlocks();
+        look = 'classic';
         continue;
       }
       if (/^\s*\d+\s+(?:bars?|beats?)(?:\s|$)/.test(line)) {
@@ -325,7 +333,8 @@ class Parser {
       warnings: this.context.warnings,
       sourceMap,
       loop,
-      loopTempo
+      loopTempo,
+      look,
     };
   }
 

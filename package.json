@@ -25,6 +25,7 @@
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",
     "@fontsource-variable/fredoka": "^5.3.1",
-    "@fontsource/jetbrains-mono": "^5.2.8"
+    "@fontsource/jetbrains-mono": "^5.2.8",
+    "@fontsource/pixelify-sans": "^5.3.1"
   }
 }

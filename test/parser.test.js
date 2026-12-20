@@ -279,3 +279,19 @@ describe('Named play sections', () => {
     expect(result.warnings[0].message).toMatch(/play nowhere/);
   });
 });
+
+describe('The one-bit easter egg', () => {
+  it('"clarity classic" at the margin asks for the classic look, without an error', () => {
+    const result = parse(['clarity classic', '', 'oscillator lead', '  wave sine']);
+    expect(result.errors).toEqual([]);
+    expect(result.look).toBe('classic');
+    expect(store.getComponent('lead')).toBeTruthy();
+  });
+
+  it('is off without the line, and other words are not the egg', () => {
+    expect(parse(['oscillator lead']).look).toBe(null);
+    const other = parse(['clarity modern']);
+    expect(other.look).toBe(null);
+    expect(other.errors.length).toBeGreaterThan(0);
+  });
+});

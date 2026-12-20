@@ -39,7 +39,7 @@ import { toggleCheatsheet } from './ui/cheatsheet.js';
 import { toggleHelp } from './ui/help.js';
 import { initClaudePanel } from './ui/claude-panel.js';
 import { readoutHTML } from './ui/readout.js';
-import { initTheme, themeCommands, themeIsDark, currentTheme, onThemeApplied } from './ui/themes.js';
+import { initTheme, themeCommands, themeIsDark, currentTheme, onThemeApplied, setClassicLook } from './ui/themes.js';
 import { mountWordmarks } from './ui/wordmark.js';
 import { sectionColors } from './ui/section-colors.js';
 import { sectionColorHighlight, refreshSectionColors } from './editor/section-colors.js';
@@ -211,6 +211,7 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
   if (editorView) editorView.dispatch({ effects: refreshSectionColors.of(null) });
 
   markDefinedKeys();
+  setClassicLook(result.look === 'classic');
   visualizer?.configure(instanceStore);
 
   // With a loop in the document, only a clean parse reaches the engine, so

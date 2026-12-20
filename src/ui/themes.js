@@ -217,6 +217,40 @@ export function applyTheme(id, { persist = true } = {}) {
   return theme;
 }
 
+// ---------------------------------------------------------------------------
+// The one-bit look: an easter egg
+// ---------------------------------------------------------------------------
+
+// "clarity classic" on its own line at the margin of the document puts the
+// app in black and white with a pixel font, for as long as the line is
+// there. It is not listed anywhere on purpose. style.css styles
+// :root[data-egg="classic"] (pixel font, dither, every section colour black).
+const CLASSIC_LOOK = { id: 'classic', paper: '#FFFFFF', ink: '#000000', spot: '#000000' };
+let pixelFontLoaded = false;
+
+export function setClassicLook(on) {
+  const root = document.documentElement;
+  if (on === (root.dataset.egg === 'classic')) return;
+  if (on) {
+    if (!pixelFontLoaded) {
+      pixelFontLoaded = true;
+      import('@fontsource/pixelify-sans/400.css');
+      import('@fontsource/pixelify-sans/600.css');
+    }
+    root.dataset.egg = 'classic';
+    for (const [name, value] of Object.entries(risoTokens(CLASSIC_LOOK))) root.style.setProperty(name, value);
+    root.style.setProperty('--text-faint', '#000000');
+    root.style.setProperty('--text-muted', '#000000');
+    root.style.setProperty('--font-mono', "'Pixelify Sans', ui-monospace, monospace");
+    root.style.setProperty('--font-ui', "'Pixelify Sans', ui-monospace, monospace");
+    root.style.colorScheme = 'light';
+    for (const fn of listeners) fn(current);
+  } else {
+    delete root.dataset.egg;
+    applyTheme(current?.id || DEFAULT_THEME, { persist: false });
+  }
+}
+
 /** Saved theme, unless ?theme= names one for this visit. */
 export function initTheme() {
   if (!THEMES_ENABLED) return applyTheme(DEFAULT_THEME, { persist: false });
