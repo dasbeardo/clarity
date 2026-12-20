@@ -28,7 +28,7 @@ export function layoutFor(width) {
 const PANES = ['text', 'panel', 'scope'];
 
 /**
- * @param {{ starters?: { name: string, description?: string, run: () => void }[] }} opts
+ * @param {{ starters?: { name: string, description?: string, run: () => boolean }[] }} opts
  */
 export function initLayout({ starters = [] } = {}) {
   const root = document.documentElement;
@@ -68,9 +68,9 @@ export function initLayout({ starters = [] } = {}) {
       button.textContent = name;
       if (description) button.title = description;
       button.addEventListener('click', () => {
+        if (run() === false) return;
         for (const b of starterRow.children) b.removeAttribute('aria-current');
         button.setAttribute('aria-current', 'true');
-        run();
       });
       return button;
     }));

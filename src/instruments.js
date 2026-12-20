@@ -9,6 +9,12 @@
  */
 const LIBRARY_KEY = 'clarity.instruments';
 const CURRENT_KEY = 'clarity.currentInstrument';
+const DOC_KEY = 'clarity.doc';
+
+// The getter itself can throw when the browser blocks site storage.
+function browserStorage() {
+  try { return globalThis.localStorage; } catch { return null; }
+}
 
 // A null-prototype map, so a name like "__proto__" or "constructor" is
 // just a name
@@ -16,16 +22,17 @@ function read(storage) {
   const library = Object.create(null);
   try {
     const raw = storage.getItem(LIBRARY_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      for (const name of Object.keys(parsed)) {
-        if (typeof parsed[name] === 'string') library[name] = parsed[name];
-      }
+    if (raw === null) return library;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    for (const name of Object.keys(parsed)) {
+      if (typeof parsed[name] === 'string') library[name] = parsed[name];
     }
-  } catch (e) {
-    // Corrupt storage reads as an empty library
+    return library;
+  } catch {
+    // Don't overwrite an unreadable library with a new, empty one.
+    return null;
   }
-  return library;
 }
 
 function write(storage, library) {
@@ -48,33 +55,70 @@ export function untitledName(date, names) {
   }
 }
 
-export function createLibrary(storage = globalThis.localStorage) {
+export function createLibrary(storage = browserStorage()) {
+  // The name belongs to this tab's text. A switch in another tab must
+  // never redirect a later save to a different instrument.
+  let currentName = null;
   return {
+    loadDraft() {
+      try {
+        const draft = JSON.parse(storage.getItem(DOC_KEY));
+        if (typeof draft?.text !== 'string') return null;
+        // Earlier drafts kept the name in a separate key.
+        let name = draft.name;
+        if (!Object.hasOwn(draft, 'name')) {
+          try { name = storage.getItem(CURRENT_KEY); } catch { /* still restore the text */ }
+        }
+        currentName = typeof name === 'string' && this.has(name) ? name : null;
+        return draft.text;
+      } catch {
+        return null;
+      }
+    },
+    autosave(text) {
+      try {
+        // One write keeps a failed autosave from pairing the previous
+        // text with the new name on reload.
+        storage.setItem(DOC_KEY, JSON.stringify({ version: 1, text, name: currentName, savedAt: Date.now() }));
+      } catch {
+        return false;
+      }
+      // Older builds on this origin still read the separate name. Only
+      // update that hint after the draft itself was safely stored.
+      try {
+        if (currentName) storage.setItem(CURRENT_KEY, currentName);
+        else storage.removeItem(CURRENT_KEY);
+      } catch { /* the new record is self-contained */ }
+      return true;
+    },
     names() {
-      return Object.keys(read(storage)).sort((a, b) => a.localeCompare(b));
+      return Object.keys(read(storage) ?? {}).sort((a, b) => a.localeCompare(b));
     },
     get(name) {
       const library = read(storage);
-      return Object.hasOwn(library, name) ? library[name] : null;
+      return library?.[name] ?? null;
     },
     has(name) {
-      return Object.hasOwn(read(storage), name);
+      return this.get(name) !== null;
     },
     save(name, doc) {
       const library = read(storage);
+      if (!library) return false;
       library[name] = doc;
       return write(storage, library);
     },
     remove(name) {
       const library = read(storage);
+      if (!library) return false;
       delete library[name];
-      if (this.current() === name) this.setCurrent(null);
-      return write(storage, library);
+      if (!write(storage, library)) return false;
+      if (currentName === name) currentName = null;
+      return true;
     },
     /** The name a document is saved under, if any (first by name) */
     findByText(doc) {
       const library = read(storage);
-      return this.names().find(name => library[name] === doc) ?? null;
+      return this.names().find(name => library?.[name] === doc) ?? null;
     },
     /**
      * Keep unnamed work before something replaces it. Returns
@@ -90,20 +134,17 @@ export function createLibrary(storage = globalThis.localStorage) {
       const name = untitledName(date, this.names());
       return this.save(name, doc) ? { name, created: true } : { name: null, failed: true };
     },
-    current() {
-      try {
-        return storage.getItem(CURRENT_KEY) || null;
-      } catch (e) {
-        return null;
+    /** Keep edits before replacing the text, in either direction. */
+    keepCurrent(doc, skip = []) {
+      const saved = currentName ? this.get(currentName) : null;
+      if (saved !== null) {
+        if (saved !== doc && !this.save(currentName, doc)) return { failed: true };
+        return { name: currentName, named: true, created: false };
       }
+      const kept = this.keepUnnamed(doc, { skip });
+      return kept ? { ...kept, named: false } : null;
     },
-    setCurrent(name) {
-      try {
-        if (name) storage.setItem(CURRENT_KEY, name);
-        else storage.removeItem(CURRENT_KEY);
-      } catch (e) {
-        // Storage denied: switching still works for this session
-      }
-    },
+    current() { return currentName; },
+    setCurrent(name) { currentName = name; },
   };
 }

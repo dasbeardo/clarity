@@ -87,32 +87,17 @@ function initializeNewArchitecture() {
 // DOCUMENT PERSISTENCE
 // ============================================================================
 
-const DOC_STORAGE_KEY = 'clarity.doc';
+const library = createLibrary();
+let warnedAboutAutosave = false;
 
-// Autosave is best-effort; the text itself is the source of truth, so a
-// restored document with errors is shown with inline markers, never discarded
 function autosaveDocument(text) {
-  try {
-    localStorage.setItem(DOC_STORAGE_KEY, JSON.stringify({
-      version: 1,
-      text,
-      savedAt: Date.now(),
-    }));
-  } catch (e) {
-    // Storage full or denied — keep playing without persistence
+  const saved = library.autosave(text);
+  if (saved) warnedAboutAutosave = false;
+  else if (!warnedAboutAutosave && text.trim() && !replaceableTexts().includes(text)) {
+    flashStatus('autosave unavailable · use Save to File', 6000);
+    warnedAboutAutosave = true;
   }
-}
-
-function loadSavedDocument() {
-  try {
-    const raw = localStorage.getItem(DOC_STORAGE_KEY);
-    if (!raw) return null;
-    const saved = JSON.parse(raw);
-    return typeof saved.text === 'string' ? saved.text : null;
-  } catch (e) {
-    console.warn('Saved document unreadable, starting from seed:', e);
-    return null;
-  }
+  return saved;
 }
 
 // Shared instruments travel in the URL fragment (#doc=..., src/share.js)
@@ -1135,7 +1120,6 @@ function stopRecording(format = 'compressed') {
 // Instrument: <name>" switches. Switching away saves the current named
 // instrument first, so flipping between instruments never loses edits.
 
-const library = createLibrary();
 let paletteCommands = null; // the palette's live list; instrument entries are refreshed in place
 
 // A file opened from disk shows its name until it is saved under one
@@ -1210,6 +1194,7 @@ function storeInstrument(view, name) {
     return;
   }
   library.setCurrent(name);
+  autosaveDocument(view.state.doc.toString());
   fileName = null;
   showInstrumentName();
   refreshInstrumentCommands();
@@ -1226,27 +1211,31 @@ const replaceableTexts = () => [SEED_DOCUMENT, ...PRESETS.map(p => p.doc)];
  * `name` is the instrument being opened (null for a share link, starter or
  * the seed). `opened` describes it for the notice.
  */
-function switchTo(view, name, text, { opened = null } = {}) {
+function switchTo(view, name, text, { opened = null, file = null } = {}) {
+  if (text === null) {
+    showNotice("That instrument isn't available. Your work is still here.");
+    return false;
+  }
   const prevName = library.current();
   const prevText = view.state.doc.toString();
-  if (prevText === text && prevName === name) return true;
-
-  let kept = null;
-  if (prevName && library.has(prevName)) {
-    library.save(prevName, prevText);
-    kept = { name: prevName, named: true, created: false };
-  } else {
-    const result = library.keepUnnamed(prevText, { skip: replaceableTexts() });
-    if (result?.failed) {
-      showNotice('Your work couldn\'t be kept (the browser\'s storage is full), so it was not replaced. Save or copy it first.');
-      return true;
-    }
-    if (result) kept = { ...result, named: false };
+  if (prevName === name && (name !== null || prevText === text)) {
+    // A file may have the same contents as the editor under a new name.
+    fileName = file;
+    showInstrumentName();
+    return true;
   }
 
+  const kept = library.keepCurrent(prevText, replaceableTexts());
+  if (kept?.failed) {
+    showNotice("Couldn't keep your edits in the browser. Your work is still here. Use Save to File or copy the text.");
+    return false;
+  }
+
+  const previousFile = fileName;
   library.setCurrent(name);
-  fileName = null;
+  fileName = file;
   replaceDocument(view, text);
+  autosaveDocument(text);
   showInstrumentName();
   refreshInstrumentCommands();
 
@@ -1254,7 +1243,8 @@ function switchTo(view, name, text, { opened = null } = {}) {
   if (opened) parts.push(`Opened ${opened}.`);
   if (kept && !kept.named) parts.push(`Yours is kept as "${kept.name}".`);
   if (parts.length && kept) {
-    showNotice(parts.join(' '), { actions: [{ label: 'go back', run: () => goBack(view, kept, text) }] });
+    const back = () => goBack(view, kept, text, previousFile);
+    showNotice(parts.join(' '), { actions: [{ label: 'go back', run: back }] });
   } else if (parts.length) {
     hideNotice();
     flashStatus(`opened ${opened}`, 3000);
@@ -1264,24 +1254,24 @@ function switchTo(view, name, text, { opened = null } = {}) {
   return true;
 }
 
-// One click back to the work a switch replaced. The document it replaced
-// is kept in turn only if it was changed since it was opened.
-function goBack(view, kept, openedText) {
+// One click back to the work a switch replaced. Keep the current document
+// in turn if it changed. Leave the original backup in place on failure.
+function goBack(view, kept, openedText, previousFile) {
   const text = library.get(kept.name);
-  if (text === null) return;
+  if (text === null || library.current() === kept.name) return;
   const nowText = view.state.doc.toString();
-  const nowName = library.current();
-  if (nowName && library.has(nowName)) library.save(nowName, nowText);
-  else if (nowText !== openedText) library.keepUnnamed(nowText, { skip: replaceableTexts() });
-
-  if (kept.named) {
-    library.setCurrent(kept.name);
-  } else {
-    library.setCurrent(null);
-    if (kept.created) library.remove(kept.name); // back to exactly where it was
+  const needsSave = library.current() !== null || nowText !== openedText;
+  if (needsSave && library.keepCurrent(nowText, replaceableTexts())?.failed) {
+    showNotice("Couldn't keep your edits. Your work is still here. Use Save to File or try again.", {
+      actions: [{ label: 'try again', run: () => goBack(view, kept, openedText, previousFile) }],
+    });
+    return;
   }
-  fileName = null;
+
+  library.setCurrent(kept.named ? kept.name : null);
+  fileName = previousFile;
   replaceDocument(view, text);
+  if (autosaveDocument(text) && kept.created) library.remove(kept.name);
   showInstrumentName();
   refreshInstrumentCommands();
 }
@@ -1316,7 +1306,7 @@ function refreshInstrumentCommands() {
       instrument: true,
       name: `Open Instrument: ${name}`,
       description: 'Switch to this saved instrument (the current one is saved first)',
-      run: (view) => switchTo(view, name, library.get(name) ?? ''),
+      run: (view) => switchTo(view, name, library.get(name)),
     });
     paletteCommands.push({
       instrument: true,
@@ -1327,7 +1317,11 @@ function refreshInstrumentCommands() {
           name: `Delete "${name}"`,
           description: 'Remove it from your library (this can\'t be undone)',
           run: () => {
-            library.remove(name);
+            if (!library.remove(name)) {
+              showNotice("Couldn't delete this instrument from the browser.");
+              return;
+            }
+            autosaveDocument(getDocumentText());
             showInstrumentName();
             refreshInstrumentCommands();
             flashStatus('deleted');
@@ -1358,9 +1352,7 @@ async function openFile(file) {
     flashStatus(result.error, 4000);
     return;
   }
-  switchTo(editorView, null, result.text, { opened: `"${file.name}"` });
-  fileName = nameFromFileName(file.name);
-  showInstrumentName();
+  switchTo(editorView, null, result.text, { opened: `"${file.name}"`, file: nameFromFileName(file.name) });
 }
 
 function chooseFile() {
@@ -1523,15 +1515,8 @@ function createAppEditor(initialDoc) {
     },
     {
       name: 'Reset to Seed Document',
-      description: 'Discard the saved document and restore the built-in example',
-      run: (view) => {
-        try {
-          localStorage.removeItem(DOC_STORAGE_KEY);
-        } catch (e) {
-          // Storage denied — still rebuild from seed
-        }
-        switchTo(view, null, SEED_DOCUMENT, { opened: 'the seed document' });
-      },
+      description: 'Keep your work and restore the built-in example',
+      run: (view) => switchTo(view, null, SEED_DOCUMENT, { opened: 'the seed document' }),
     },
     {
       name: 'Format Document',
@@ -1655,7 +1640,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // The saved document, else the seed. A share link then opens over it
     // as its own instrument, keeping the saved work in the library
-    const saved = loadSavedDocument();
+    const saved = library.loadDraft();
     createAppEditor(saved !== null ? saved : SEED_DOCUMENT);
     sequencer = createSequencer({
       engine: audioEngine, view: editorView, flush: flushSync, updateDisplay: updateNoteDisplay,
@@ -1670,14 +1655,19 @@ document.addEventListener('DOMContentLoaded', () => {
       getColors: () => currentSectionColors,
     });
 
-    // First parse + panel + audio configuration
-    syncUIFromText();
+    // First parse + panel + audio configuration. An unreadable draft
+    // must not be overwritten with the seed just by opening the page.
+    applyParseResult(parser.parse(getDocumentText()));
     refreshStatus();
 
     // Claude panel (dev server only — hides itself in production builds)
     document.getElementById('help-trigger')?.addEventListener('click', toggleHelp);
     wireTopBar();
     wireFileDrop();
+    // A reload can beat the typing debounce.
+    window.addEventListener('pagehide', () => {
+      if (syncTimer !== null) autosaveDocument(getDocumentText());
+    });
     connectMIDIIfAllowed();
     initLayout({
       starters: PRESETS.map(preset => ({

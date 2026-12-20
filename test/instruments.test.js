@@ -111,3 +111,118 @@ describe('Share links', () => {
     expect(sharePayload('')).toBe(null);
   });
 });
+
+describe('Drafts and document switches', () => {
+  const full = () => { throw new Error('quota'); };
+
+  it('survives the localStorage getter itself throwing', () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    try {
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: full });
+      const lib = createLibrary();
+      expect(lib.loadDraft()).toBe(null);
+      expect(lib.names()).toEqual([]);
+      expect(lib.autosave('edited')).toBe(false);
+      expect(lib.keepCurrent('edited')).toMatchObject({ failed: true });
+      expect(lib.keepCurrent('seed', ['seed'])).toBe(null);
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+      else delete globalThis.localStorage;
+    }
+  });
+
+  it('does not replace an unreadable library or report a successful delete', () => {
+    const storage = memoryStorage();
+    const lib = createLibrary(storage);
+    storage.setItem('clarity.instruments', '{broken');
+    expect(lib.save('bells', 'new')).toBe(false);
+    expect(lib.remove('bells')).toBe(false);
+    expect(storage.getItem('clarity.instruments')).toBe('{broken');
+  });
+
+  it('restores an earlier draft, including an empty edit, then keeps the name with the text', () => {
+    const storage = memoryStorage();
+    const lib = createLibrary(storage);
+    lib.save('bells', 'old');
+    storage.setItem('clarity.doc', JSON.stringify({ version: 1, text: '' }));
+    storage.setItem('clarity.currentInstrument', 'bells');
+    expect(lib.loadDraft()).toBe('');
+    expect(lib.current()).toBe('bells');
+    lib.setCurrent(null);
+    expect(lib.autosave('unnamed')).toBe(true);
+    expect(storage.getItem('clarity.currentInstrument')).toBe(null);
+    const reopened = createLibrary(storage);
+    expect(reopened.loadDraft()).toBe('unnamed');
+    expect(reopened.current()).toBe(null);
+  });
+
+  it('keeps the previous name and text together if the next autosave fails', () => {
+    const storage = memoryStorage();
+    const lib = createLibrary(storage);
+    lib.save('bells', 'old');
+    lib.setCurrent('bells');
+    lib.autosave('edited');
+    storage.setItem = full;
+    lib.setCurrent(null);
+    expect(lib.autosave('starter')).toBe(false);
+    expect(storage.getItem('clarity.currentInstrument')).toBe('bells');
+    expect(lib.current()).toBe(null);
+    const reopened = createLibrary(storage);
+    expect(reopened.loadDraft()).toBe('edited');
+    expect(reopened.current()).toBe('bells');
+  });
+
+  it('recovers the text even if an old draft’s separate name cannot be read', () => {
+    const storage = memoryStorage();
+    storage.setItem('clarity.doc', JSON.stringify({ version: 1, text: 'unfinished' }));
+    const read = storage.getItem;
+    storage.getItem = key => key === 'clarity.currentInstrument' ? full() : read(key);
+    const lib = createLibrary(storage);
+    expect(lib.loadDraft()).toBe('unfinished');
+    expect(lib.current()).toBe(null);
+  });
+
+  it('does not move a save to a name chosen in another tab', () => {
+    const storage = memoryStorage();
+    const a = createLibrary(storage);
+    const b = createLibrary(storage);
+    a.save('bass', 'one');
+    b.save('lead', 'two');
+    a.setCurrent('bass');
+    b.setCurrent('lead');
+    b.autosave('two');
+    expect(a.keepCurrent('three')).toMatchObject({ name: 'bass', named: true });
+    expect(b.get('lead')).toBe('two');
+    expect(a.get('bass')).toBe('three');
+  });
+
+  it('blocks a switch on a failed named save and leaves an unchanged score switchable', () => {
+    const storage = memoryStorage();
+    const lib = createLibrary(storage);
+    lib.save('bells', 'original');
+    lib.setCurrent('bells');
+    storage.setItem = full;
+    expect(lib.keepCurrent('edit')).toMatchObject({ failed: true });
+    expect(lib.remove('bells')).toBe(false);
+    expect(lib.get('bells')).toBe('original');
+    expect(lib.current()).toBe('bells');
+    expect(lib.keepCurrent('original')).toMatchObject({ name: 'bells', named: true });
+  });
+
+  it('a failed Go Back leaves both the temporary copy and the latest draft recoverable', () => {
+    const storage = memoryStorage();
+    const lib = createLibrary(storage);
+    const kept = lib.keepCurrent('my draft');
+    expect(kept).toMatchObject({ named: false, created: true });
+    lib.autosave('edited starter');
+    const write = storage.setItem;
+    storage.setItem = full;
+    expect(lib.keepCurrent('edited starter', ['starter'])).toMatchObject({ failed: true });
+    expect(lib.get(kept.name)).toBe('my draft');
+    expect(createLibrary(storage).loadDraft()).toBe('edited starter');
+    storage.setItem = write;
+    const retry = lib.keepCurrent('edited starter', ['starter']);
+    expect(lib.get(retry.name)).toBe('edited starter');
+    expect(lib.get(kept.name)).toBe('my draft');
+  });
+});
