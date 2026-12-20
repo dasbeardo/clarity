@@ -16,7 +16,7 @@
  * The value of a source, `v`, is its shape times its depth: an lfo is
  * -1..1 x depth, an envelope 0..1 x depth, noise -1..1 x depth. Built-in
  * sources count as depth 100: velocity 0..1, key in octaves from middle C,
- * bend -1..1. `deltaFor` turns v into a change of the attribute.
+ * bend -1..1, pressure (aftertouch) 0..1. `deltaFor` turns v into a change of the attribute.
  */
 import { ExpressionEvaluator } from '../dsl/expression.js';
 import { BUILT_IN_SOURCES, COMPONENT_SCHEMAS } from '../dsl/schemas.js';
@@ -164,6 +164,7 @@ export function sourceValue(store, name, scopeKey, info, seen = new Set()) {
   if (name === 'velocity') return info.velocity == null ? 0 : (info.velocity / 127) * BUILT_IN_DEPTH;
   if (name === 'key') return info.midi == null ? 0 : ((info.midi - 60) / 12) * BUILT_IN_DEPTH;
   if (name === 'bend') return (info.bend || 0) * BUILT_IN_DEPTH;
+  if (name === 'pressure') return Math.max(0, Math.min(1, info.pressure || 0)) * BUILT_IN_DEPTH;
   const component = store.getComponent(name);
   if (!component || seen.has(name) || seen.size > MAX_NESTING) return 0;
   const inner = new Set(seen).add(name);

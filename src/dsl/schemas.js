@@ -156,6 +156,46 @@ const COMPONENT_SCHEMAS = {
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'cents'
       },
+      // Unison: copies of the oscillator, detuned apart and spread across
+      // the stereo field. No template line, and not shown until written.
+      unison: {
+        type: AttributeType.INTEGER,
+        min: 1,
+        max: 8,
+        step: 1,
+        default: undefined,
+        unset: 1,
+        description: 'Copies of this oscillator sounding together, detuned apart by spread (1 unless set)',
+        ui: { control: 'slider', hideUnset: true },
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'steps',
+        modulationTiming: 'note'
+      },
+      spread: {
+        type: AttributeType.NUMBER,
+        min: 0,
+        max: 100,
+        step: 1,
+        default: undefined,
+        unset: 20,
+        unit: 'cents',
+        description: 'With unison: cents from the lowest copy to the highest (20 unless set)',
+        ui: { control: 'slider', hideUnset: true },
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationTiming: 'note'
+      },
+      width: {
+        type: AttributeType.PERCENTAGE,
+        min: 0,
+        max: 100,
+        step: 1,
+        default: undefined,
+        unset: 100,
+        description: 'With unison: how far the copies spread left and right; 0 keeps them centred (100 unless set)',
+        ui: { control: 'slider', hideUnset: true },
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationTiming: 'note'
+      },
       // Envelope lines are inherited: an oscillator without its own takes
       // master's (`inherits`), so no default and no template line here
       attack: {
@@ -229,7 +269,8 @@ const COMPONENT_SCHEMAS = {
         step: 0.1,
         default: 5,
         unit: 'Hz',
-        description: 'LFO rate',
+        description: 'LFO rate in Hz, or one cycle per length in bars or beats to follow master tempo (1 bar, 1/4 bar, 1/8t bar, 1 beat)',
+        tempoSync: 'hz',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'percentage'
@@ -298,7 +339,8 @@ const COMPONENT_SCHEMAS = {
         max: 2000,
         step: 1,
         default: 300,
-        description: 'Delay time',
+        description: 'Delay time in ms, or in bars or beats to follow master tempo (1/8 bar, 1/4d bar dotted, 1/8t bar triplet, 1 beat); up to 2000 ms',
+        tempoSync: 'ms',
         ui: { control: 'slider', label: 'delay time' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'percentage'
@@ -800,6 +842,32 @@ const TRIGGER_SCHEMAS = {
         description: 'on: bigger chords are turned down (by the square root of their size); off: every note at full level',
         ui: { control: 'select' }
       },
+      voices: {
+        type: AttributeType.ENUM,
+        values: ['poly', 'mono'],
+        default: 'poly',
+        description: 'poly: every key you hold sounds; mono: one note at a time, the newest key, and played legato the note moves without starting again',
+        ui: { control: 'select' }
+      },
+      glide: {
+        type: AttributeType.TIME_MS,
+        min: 0,
+        max: 2000,
+        step: 10,
+        default: 0,
+        description: 'Time a new note takes to slide from the pitch of the last one; 0 jumps straight there',
+        ui: { control: 'slider', label: 'glide time' },
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
+      },
+      velocity: {
+        type: AttributeType.ENUM,
+        values: ['linear', 'soft', 'hard', 'full'],
+        default: 'linear',
+        description: 'Velocity curve: linear as played; soft makes light playing louder; hard needs a firmer touch; full plays every note at full velocity',
+        ui: { control: 'select' }
+      },
       tempo: {
         type: AttributeType.NUMBER,
         min: 40,
@@ -807,7 +875,7 @@ const TRIGGER_SCHEMAS = {
         step: 1,
         default: 100,
         unit: 'bpm',
-        description: 'Tempo for arpeggios and bass rhythm',
+        description: 'Tempo for arpeggios, bass rhythm, and delay times and lfo rates written in bars or beats',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'percentage',
@@ -1112,12 +1180,14 @@ for (const schema of [...Object.values(COMPONENT_SCHEMAS), ...Object.values(TRIG
  *  - velocity  how hard the key was struck, 0 to 1
  *  - key       the note's position: octaves from middle C (c4 0, c5 1, c3 -1)
  *  - bend      the controller's pitch wheel or strip, -1 to 1
+ *  - pressure  aftertouch, 0 to 1: channel pressure plus the key's own
  */
 const MODULATOR_TYPES = ['lfo', 'envelope', 'noise'];
 const BUILT_IN_SOURCES = {
   velocity: 'how hard the key was struck, 0 to 1',
   key: 'which note it is: octaves from middle C (c4 is 0, c5 is 1)',
   bend: 'the pitch wheel or strip of a controller, -1 to 1',
+  pressure: 'aftertouch: how hard a held key is pressed down, 0 to 1 (the channel\'s, plus the key\'s own)',
 };
 const MODULATION_SOURCES = [...MODULATOR_TYPES, ...Object.keys(BUILT_IN_SOURCES)];
 const NUMERIC_TYPES = new Set([

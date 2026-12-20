@@ -27,9 +27,18 @@ describe('Seed document (ships with the app)', () => {
     expect(Object.keys(store.components.global.oscillators).sort()).toEqual(['bass', 'lead']);
     expect(Object.keys(store.components.global.lfos)).toEqual(['vibrato']);
     expect(Object.keys(store.variables.global).sort()).toEqual(
-      ['bass_volume', 'lead_volume', 'vibrato_depth', 'vibrato_rate']
+      ['bass_volume', 'brightness', 'lead_volume', 'vibrato_depth', 'vibrato_rate']
     );
     expect(store.getTriggerAttribute('master', 'volume')).toBe(80);
+  });
+
+  it('shows a newcomer a filter, an effect and a ranged variable', () => {
+    expect(store.getComponent('tone')).toBeTruthy();
+    expect(store.getComponent('room')).toBeTruthy();
+    expect(store.getTriggerAttribute('master', 'filter')).toBeTruthy();
+    expect(store.getTriggerAttribute('master', 'effect')).toBeTruthy();
+    expect(SEED_DOCUMENT).toMatch(/^variable brightness = \d+ \[\d+, \d+\]$/m);
+    expect(SEED_DOCUMENT.split('\n')[0]).toMatch(/^# Play notes on the letter keys/);
   });
 
   it('keeps the math expressions on the LFO', () => {
