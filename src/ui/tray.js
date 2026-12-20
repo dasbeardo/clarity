@@ -1,75 +1,136 @@
 /**
- * Component palette: a sheet of small stickers in its own column left of
- * the text, one per kind of component (from the same list the command palette's
- * "New ..." entries use), lettered like the panel's section names and
- * grouped by what they do. Drag one onto the document and a line
- * shows where its block will land, always between blocks; drop it and the
- * block is written with a fresh name and its usual starting lines, and the
- * cursor goes to it. Dropped on master (its block in the document or its
- * card in the panel), a filter, compressor or effect is named on master's
- * line for it. Clicking a piece, or tapping it on a touch screen, adds it
- * at the end.
+ * Component palette: a column left of the text that offers what can be
+ * written where the cursor is (src/editor/palette-context.js works it
+ * out from the text):
+ *
+ * - Outside every block: each kind of component, grouped by what it does.
+ *   Click one and its block is written at the cursor (on a blank line
+ *   between blocks, or after the block the cursor is in); drag one and a
+ *   rule shows where it will land, always between blocks. Dropped on
+ *   master (its block or its card in the panel), a filter, compressor or
+ *   effect is also named on master's line for it.
+ * - In a block: the settings it hasn't written, the document's components
+ *   it could name (filter tone, effect room) and, on a number, the
+ *   sources that could move it. Click adds the line after the cursor's
+ *   line; drag puts it where it's dropped in the block.
+ * - After a setting's name: what can go there (variables, choices,
+ *   components). Click puts it in as the value; drag it onto any line
+ *   that takes it.
+ *
+ * The cursor's place is kept when focus moves here; after a change, focus
+ * goes back to the text. Tapping on a touch screen clicks.
  */
-import { componentKinds, componentLines } from '../editor/palette.js';
+import { componentKinds, componentLines, sectionInsertion } from '../editor/palette.js';
 import {
   dropGaps, insertBlockAt, masterBlock, masterSlot, attachToMaster,
 } from '../editor/component-drop.js';
+import { paletteContext, actChange, dropPlace, acceptsOn } from '../editor/palette-context.js';
 import { colorValue } from './section-colors.js';
 import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, ComponentRole } from '../dsl/schemas.js';
 
-// Pieces sit in groups by what they do, read from the schemas: what makes
-// sound, what moves other values, and what shapes the sound (split, as
-// master's own lines split it, into filters and effects). Each group has
-// its own ink.
-function trayGroups() {
+// Outside a block, kinds sit in groups by what they do, read from the
+// schemas: what makes sound, what moves other values, and what shapes
+// the sound (split, as master's own lines split it, into filters and
+// effects). Each group has its own ink (in the riso themes).
+function kindGroups() {
   const filters = new Set(TRIGGER_SCHEMAS.master?.attributes?.filter?.acceptsComponents || []);
   const groups = [
-    { name: 'sound', ink: 'blue', kinds: [] },
-    { name: 'motion', ink: 'green', kinds: [] },
-    { name: 'filters', ink: 'orange', kinds: [] },
-    { name: 'effects', ink: 'pink', kinds: [] },
+    { name: 'sound', ink: 'blue', items: [] },
+    { name: 'motion', ink: 'green', items: [] },
+    { name: 'filters', ink: 'orange', items: [] },
+    { name: 'effects', ink: 'pink', items: [] },
   ];
   const [sound, motion, filter, effect] = groups;
   for (const kind of componentKinds()) {
     const role = COMPONENT_SCHEMAS[kind].role;
-    if (role === ComponentRole.SOURCE) sound.kinds.push(kind);
-    else if (role === ComponentRole.MODULATOR) motion.kinds.push(kind);
-    else if (filters.has(kind)) filter.kinds.push(kind);
-    else effect.kinds.push(kind);
+    const item = { label: kind, act: { type: 'kind', kind }, title: `Drag a new ${kind} into the document, or click to add one at the cursor` };
+    if (role === ComponentRole.SOURCE) sound.items.push(item);
+    else if (role === ComponentRole.MODULATOR) motion.items.push(item);
+    else if (filters.has(kind)) filter.items.push(item);
+    else effect.items.push(item);
   }
-  return groups.filter(g => g.kinds.length);
+  return groups.filter(g => g.items.length);
+}
+
+const GROUP_INK = { settings: 'blue', link: 'orange', variables: 'yellow', choices: 'pink', components: 'orange', sources: 'green' };
+const inkOf = (name) => GROUP_INK[name] || (name.startsWith('move ') ? 'green' : 'blue');
+
+function titleOf(item, ctx) {
+  const where = ctx.owner?.name || ctx.owner?.type || 'here';
+  switch (item.act.type) {
+    case 'line': return `Add "${item.act.content.trim()}" to ${where}: click to put it after the cursor's line, or drag it into place`;
+    case 'replace': return `Make it ${item.label}: click, or drag it onto a line that takes it`;
+    case 'modulate': return `Move it with ${item.act.source}: click, or drag it onto a number`;
+    default: return item.label;
+  }
 }
 
 const DRAG_START = 5; // px of movement before a press becomes a drag
 
 /**
- * @param {HTMLElement} root - the tray element (filled here)
+ * @param {HTMLElement} root - the palette element (filled here)
  * @param {() => import('@codemirror/view').EditorView} getView
+ * @returns {{ refresh(): void }} call when the text or the cursor changes
  */
 export function initTray(root, getView) {
   root.classList.add('component-tray');
   root.setAttribute('role', 'toolbar');
-  root.setAttribute('aria-label', 'Components: drag one into the document, or click to add it at the end');
-  root.replaceChildren(...trayGroups().map(({ name, ink, kinds }) => {
-    const group = el('div', 'tray-group');
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', name);
-    group.style.setProperty('--piece-ink', colorValue(ink));
-    const pieces = el('div', 'tray-pieces');
-    group.append(el('span', 'tray-group-name', name), pieces);
-    for (const kind of kinds) {
-      const piece = document.createElement('button');
-      piece.type = 'button';
-      piece.className = 'tray-piece';
-      piece.textContent = kind;
-      piece.dataset.kind = kind;
-      piece.title = `Drag a new ${kind} into the document, or click to add one at the end`;
-      pieces.append(piece);
-    }
-    return group;
-  }));
+  root.setAttribute('aria-label', 'What can be written at the cursor: click to add it there, or drag it into the document');
 
-  let press = null; // { kind, piece, x, y, id, dragging }
+  let ctx = { kind: 'top' };
+  let groups = [];
+  let shown = null; // what is drawn, to skip redrawing the same
+
+  function render() {
+    groups = ctx.kind === 'top'
+      ? kindGroups()
+      : ctx.groups.map(g => ({ ...g, ink: inkOf(g.name), items: g.items.map(i => ({ ...i, title: titleOf(i, ctx) })) }));
+    const key = JSON.stringify([ctx.heading || '', groups.map(g => [g.name, g.items.map(i => i.label)])]);
+    if (key === shown) return;
+    shown = key;
+    const parts = [];
+    if (ctx.heading) parts.push(el('div', 'tray-heading', ctx.heading));
+    groups.forEach(({ name, ink, items }, g) => {
+      const group = el('div', 'tray-group');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', name);
+      group.style.setProperty('--piece-ink', colorValue(ink));
+      const pieces = el('div', 'tray-pieces');
+      group.append(el('span', 'tray-group-name', name), pieces);
+      items.forEach((item, i) => {
+        const piece = document.createElement('button');
+        piece.type = 'button';
+        piece.className = 'tray-piece';
+        piece.textContent = item.label;
+        piece.dataset.group = String(g);
+        piece.dataset.item = String(i);
+        if (item.act.type === 'kind') piece.dataset.kind = item.act.kind;
+        piece.title = item.title || item.label;
+        pieces.append(piece);
+      });
+      parts.push(group);
+    });
+    root.replaceChildren(...parts);
+  }
+
+  // Follow the cursor: the editor's selection stays put while focus is
+  // here, so reading it again always gives the cursor's last place
+  let timer = null;
+  function update() {
+    const view = getView();
+    if (!view || press?.dragging) return;
+    ctx = paletteContext(view.state.doc.toString(), view.state.selection.main.head);
+    render();
+  }
+  function refresh() {
+    clearTimeout(timer);
+    timer = setTimeout(update, 60);
+  }
+  render();
+
+  const itemOf = (piece) => groups[Number(piece.dataset.group)]?.items[Number(piece.dataset.item)] || null;
+
+  let press = null; // { item, piece, ctx, x, y, id, dragging }
   let marker = null, ghost = null;
 
   root.addEventListener('pointerdown', (e) => {
@@ -77,7 +138,9 @@ export function initTray(root, getView) {
     if (!piece || e.button !== 0) return;
     // On a touch screen a piece is tapped, not dragged
     if (e.pointerType === 'touch') return;
-    press = { kind: piece.dataset.kind, piece, x: e.clientX, y: e.clientY, id: e.pointerId, dragging: false };
+    const item = itemOf(piece);
+    if (!item) return;
+    press = { item, piece, ctx, x: e.clientX, y: e.clientY, id: e.pointerId, dragging: false };
   });
 
   window.addEventListener('pointermove', (e) => {
@@ -86,7 +149,7 @@ export function initTray(root, getView) {
       if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_START) return;
       press.dragging = true;
       document.body.classList.add('tray-dragging');
-      ghost = el('div', 'tray-ghost', press.kind);
+      ghost = el('div', 'tray-ghost', press.item.label);
       ghost.style.setProperty('--piece-ink', getComputedStyle(press.piece).getPropertyValue('--piece-ink'));
       marker = el('div', 'tray-drop');
       document.body.append(ghost, marker);
@@ -99,7 +162,7 @@ export function initTray(root, getView) {
   });
 
   function track() {
-    press.target = target(press.cx, press.cy, press.kind);
+    press.target = target(press.cx, press.cy, press);
     show(press.target);
   }
 
@@ -122,34 +185,72 @@ export function initTray(root, getView) {
 
   const finish = (e, cancelled) => {
     if (!press || (e && e.pointerId !== press.id)) return;
-    const { dragging, target: t, kind } = press;
+    const { dragging, target: t, item } = press;
     press = null;
     ghost?.remove(); marker?.remove(); ghost = marker = null;
     document.body.classList.remove('tray-dragging');
-    if (dragging && !cancelled && t) drop(kind, t);
+    if (dragging && !cancelled && t) drop(item, t);
     // (the click that follows the release mustn't also add one)
     if (dragging) {
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 0);
     }
+    refresh();
   };
   window.addEventListener('pointerup', (e) => finish(e, false));
   window.addEventListener('pointercancel', (e) => finish(e, true));
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && press?.dragging) finish(null, true); });
 
-  // A click (mouse without dragging, a tap, Enter or Space) adds at the end
+  // A click (mouse without dragging, a tap, Enter or Space) writes it at
+  // the cursor
   let suppressClick = false;
   root.addEventListener('click', (e) => {
     const piece = e.target.closest('.tray-piece');
     if (!piece) return;
     if (suppressClick) { suppressClick = false; return; }
-    drop(piece.dataset.kind, { at: Infinity });
+    const item = itemOf(piece);
+    const view = getView();
+    if (!item || !view) return;
+    const text = view.state.doc.toString();
+    if (item.act.type === 'kind') {
+      const { from, insert, caret } = sectionInsertion(text, view.state.selection.main.head, componentLines(item.act.kind));
+      apply(view, { changes: { from, insert }, caret });
+    } else {
+      apply(view, actChange(text, item.act));
+    }
   });
 
-  /** Where a drop at (x, y) would go: { at } a gap line, { master } or null */
-  function target(x, y, kind) {
+  function apply(view, change) {
+    if (!change) return;
+    view.dispatch({ changes: change.changes, selection: { anchor: change.caret }, scrollIntoView: true, userEvent: 'input.complete' });
+    view.focus();
+  }
+
+  /** Where a drop at (x, y) would go, for this press; or null */
+  function target(x, y, { item, ctx: at }) {
     const view = getView();
     if (!view) return null;
+    if (item.act.type === 'kind') return kindTarget(view, x, y, item.act.kind);
+    const box = view.scrollDOM.getBoundingClientRect();
+    if (x < box.left || x > box.right || y < box.top || y > visibleBottom(box)) return null;
+    const text = view.state.doc.toString();
+    const lines = text.split('\n');
+    const block = view.lineBlockAtHeight(y - view.documentTop);
+    const i = view.state.doc.lineAt(block.from).number - 1;
+    const content = view.contentDOM.getBoundingClientRect();
+    const left = content.left, right = Math.min(content.right, box.right);
+    if (item.act.type === 'line') {
+      // Between the lines nearest the pointer, inside the block it was offered for
+      const mid = view.documentTop + (block.top + block.bottom) / 2;
+      const place = dropPlace(lines, at.owner, y < mid ? i - 1 : i);
+      return place && { place, y: lineBottom(view, place.after), left, right };
+    }
+    if (!acceptsOn(text, item.act, i)) return null;
+    return { line: i, rect: { left, right, top: lineTop(view, i), bottom: lineBottom(view, i) } };
+  }
+
+  /** A kind: { at } a gap line, { master }, or null */
+  function kindTarget(view, x, y, kind) {
     const slot = masterSlot(kind);
     const lines = view.state.doc.toString().split('\n');
 
@@ -186,33 +287,38 @@ export function initTray(root, getView) {
   function show(t) {
     marker.hidden = !t;
     if (!t) return;
-    marker.classList.toggle('is-master', !!t.master);
+    marker.classList.toggle('is-master', !!t.rect);
     marker.style.setProperty('--piece-ink', ghost.style.getPropertyValue('--piece-ink'));
-    if (t.master) {
+    if (t.rect) {
       const r = t.rect;
       Object.assign(marker.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.right - r.left}px`, height: `${r.bottom - r.top}px` });
-      marker.dataset.label = `master's ${t.slot}`;
+      marker.dataset.label = t.master ? `master's ${t.slot}` : '';
     } else {
       Object.assign(marker.style, { left: `${t.left}px`, top: `${t.y - 1}px`, width: `${t.right - t.left}px`, height: '' });
       marker.dataset.label = '';
     }
   }
 
-  function drop(kind, t) {
+  function drop(item, t) {
     const view = getView();
     if (!view) return;
     const text = view.state.doc.toString();
-    const block = componentLines(kind);
-    const attached = t.master && attachToMaster(text, block, kind);
+    if (item.act.type !== 'kind') {
+      apply(view, actChange(text, item.act, t.place ? { place: t.place } : { line: t.line }));
+      return;
+    }
+    const block = componentLines(item.act.kind);
+    const attached = t.master && attachToMaster(text, block, item.act.kind);
     if (attached) {
-      view.dispatch({ changes: attached.changes, selection: { anchor: attached.caret }, scrollIntoView: true, userEvent: 'input.complete' });
+      apply(view, { changes: attached.changes, caret: attached.caret });
     } else {
       const at = Number.isFinite(t.at) ? t.at : text.split('\n').length;
       const { from, insert, caret } = insertBlockAt(text, at, block);
-      view.dispatch({ changes: { from, insert }, selection: { anchor: caret }, scrollIntoView: true, userEvent: 'input.complete' });
+      apply(view, { changes: { from, insert }, caret });
     }
-    view.focus();
   }
+
+  return { refresh };
 }
 
 // The editor runs under the keyboard strip: its visible bottom is the
