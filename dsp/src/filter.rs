@@ -68,6 +68,7 @@ pub struct SvFilter {
     a2: f64,
     a3: f64,
     limit: f64,
+    inv_limit: f64,
 }
 
 impl SvFilter {
@@ -85,6 +86,7 @@ impl SvFilter {
             a2: 0.0,
             a3: 0.0,
             limit: SATURATE,
+            inv_limit: 1.0 / SATURATE,
         };
         f.tune(20000.0, 0.0);
         f
@@ -118,6 +120,7 @@ impl SvFilter {
         self.a2 = self.g * self.a1;
         self.a3 = self.g * self.a2;
         self.limit = SATURATE * q.min(SATURATE_MAX_Q);
+        self.inv_limit = 1.0 / self.limit;
     }
 
     /// One sample through the filter
@@ -128,7 +131,11 @@ impl SvFilter {
         let v2 = self.ic2 + self.a2 * self.ic1 + self.a3 * v3;
         // The band state saturates gently: linear at normal levels, it
         // rounds off a ringing resonance or a hot input as analog circuits do
-        self.ic1 = self.limit * soft_clip((2.0 * v1 - self.ic1) / self.limit);
+        // (below a tenth of the limit the curve is within 0.3% of a straight
+        // line, so the division is skipped: the common case, and the
+        // feedback path's slowest step)
+        let u = (2.0 * v1 - self.ic1) * self.inv_limit;
+        self.ic1 = self.limit * if u.abs() < 0.1 { u } else { soft_clip(u) };
         self.ic2 = 2.0 * v2 - self.ic2;
         match self.mode {
             Mode::Lowpass => v2,
