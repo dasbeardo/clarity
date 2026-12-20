@@ -17,6 +17,21 @@ pub fn soft_clip(x: f64) -> f64 {
     x * (27.0 + x2) / (27.0 + 9.0 * x2)
 }
 
+// Far above any real signal (+120 dB), far below what a 32-bit sample holds
+const INPUT_LIMIT: f64 = 1.0e6;
+
+/// What a processor lets in: a sample that is not a number (NaN, infinity)
+/// is silence, and one too large to carry is held to a size that is. Sound
+/// as it normally is passes untouched.
+#[inline]
+pub fn sane(x: f64) -> f64 {
+    if x.is_finite() {
+        x.clamp(-INPUT_LIMIT, INPUT_LIMIT)
+    } else {
+        0.0
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u32)]
 pub enum Mode {
@@ -123,6 +138,9 @@ impl SvFilter {
     /// One sample through the filter
     #[inline]
     pub fn tick(&mut self, x: f64) -> f64 {
+        // One bad sample would otherwise stay in the state for good: every
+        // later note would come out as nothing
+        let x = sane(x);
         let v3 = x - self.ic2;
         let v1 = self.a1 * self.ic1 + self.a2 * v3;
         let v2 = self.ic2 + self.a2 * self.ic1 + self.a3 * v3;

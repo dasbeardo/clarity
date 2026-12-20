@@ -1,6 +1,7 @@
 //! Distortion at four times the sample rate, so heavy settings stay free of
 //! aliasing: filter up, shape, filter down.
 
+use crate::filter::sane;
 use std::f64::consts::PI;
 
 /// The language's distortion curve (amount 0..100)
@@ -59,6 +60,9 @@ impl Drive {
 
     #[inline]
     pub fn tick(&mut self, x: f64, amount: f64) -> f64 {
+        // A bad sample or control is silence, not twelve frames of nothing
+        let x = sane(x);
+        let amount = if amount.is_finite() { amount } else { 0.0 };
         self.low.copy_within(0..PHASE_TAPS - 1, 1);
         self.low[0] = x * OVERSAMPLE as f64;
         for s in 0..OVERSAMPLE {

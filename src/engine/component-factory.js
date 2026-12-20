@@ -422,6 +422,15 @@ export function createModulatorFor(ctx, store, name, scopeKey, env = {}, seen = 
 function workletNode(ctx, name, options) {
   const node = new AudioWorkletNode(ctx, name, { numberOfInputs: 1, numberOfOutputs: 1, ...options });
   node.stopProcessing = () => { try { node.port.postMessage({ stop: true }); } catch (e) { /* fine */ } };
+  // A processor that fails restarts itself (see survive in ./dsp/worklet.js);
+  // say so, since the one silent block and the lost tail would otherwise
+  // have no explanation. A processor the browser ends cannot restart.
+  if (node.port) {
+    node.port.onmessage = (e) => {
+      if (e.data?.error) console.warn(`Clarity's ${name} restarted after an error: ${e.data.error}`);
+    };
+  }
+  node.onprocessorerror = () => console.warn(`Clarity's ${name} stopped after an error and is silent until the sound is rebuilt`);
   return node;
 }
 

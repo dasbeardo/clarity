@@ -2,6 +2,7 @@
 //! Hadamard matrix, each damped and decaying so the whole tail falls 60 dB
 //! in `decay` seconds, with the high end dying sooner, as in a real room.
 
+use crate::filter::sane;
 use std::f64::consts::PI;
 
 /// A delay line with fractional reads
@@ -164,9 +165,11 @@ impl FdnReverb {
     /// One stereo sample in, one stereo sample out
     #[inline]
     pub fn tick(&mut self, in_l: f64, in_r: f64) -> (f64, f64) {
-        // Pre-delay, then each side through its own diffusion chain
-        self.predelay[0].push(in_l);
-        self.predelay[1].push(in_r);
+        // Pre-delay, then each side through its own diffusion chain. A bad
+        // sample would circle the lines for ever, and the room has no pause
+        // in which to clear it: it never gets in
+        self.predelay[0].push(sane(in_l));
+        self.predelay[1].push(sane(in_r));
         let mut dl = self.predelay[0].read(self.predelay_samples);
         let mut dr = self.predelay[1].read(self.predelay_samples);
         for ap in self.diffusers[0].iter_mut() {

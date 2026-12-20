@@ -33,6 +33,21 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
     list.length = 0;
   };
 
+  /**
+   * An error thrown from process() ends a processor for good: the browser
+   * plays silence in its place until the page is loaded again, and on
+   * master that is every note. So a block that fails is one block of
+   * silence instead: the state that failed is let go, the next block starts
+   * clean, and the page is told once.
+   */
+  const survive = (processor, outputs, error, drop) => {
+    for (const output of outputs) for (const channel of output) channel.fill(0);
+    try { drop(); } catch (e) { /* its memory may be lost; the sound is not */ }
+    if (processor.failed) return;
+    processor.failed = true;
+    try { processor.port.postMessage({ error: String(error?.message || error) }); } catch (e) { /* fine */ }
+  };
+
   class FilterProcessor extends AudioWorkletProcessor {
     static get parameterDescriptors() {
       return [
@@ -66,21 +81,27 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
       }
       const connected = !!input?.length;
       if (!connected && !this.ringing) return true;
-      const filters = perChannel(this.filters, output.length, () => new SVFilter(sampleRate, this.mode));
-      this.ringing = connected;
-      for (let ch = 0; ch < output.length; ch++) {
-        // The kernel copies input before writing output. Reuse the output
-        // as a zero block to advance time without allocating on the audio thread.
-        const out = output[ch];
-        const source = connected ? input[Math.min(ch, input.length - 1)] : out.fill(0);
-        filters[ch].process(source, out, params.frequency, params.resonance);
-        if (!this.ringing) {
-          for (let i = 0; i < out.length; i++) {
-            if (Math.abs(out[i]) > 1e-9) { this.ringing = true; break; }
+      try {
+        const filters = perChannel(this.filters, output.length, () => new SVFilter(sampleRate, this.mode));
+        this.ringing = connected;
+        for (let ch = 0; ch < output.length; ch++) {
+          // The kernel copies input before writing output. Reuse the output
+          // as a zero block to advance time without allocating on the audio thread.
+          const out = output[ch];
+          const source = connected ? input[Math.min(ch, input.length - 1)] : out.fill(0);
+          filters[ch].process(source, out, params.frequency, params.resonance);
+          if (!this.ringing) {
+            for (let i = 0; i < out.length; i++) {
+              if (Math.abs(out[i]) > 1e-9) { this.ringing = true; break; }
+            }
           }
         }
+        if (!this.ringing) for (const filter of filters) filter.reset();
+      } catch (error) {
+        // Nothing is left ringing: the state that held it is gone
+        this.ringing = false;
+        survive(this, outputs, error, () => { const old = this.filters; this.filters = []; freeAll(old); });
       }
-      if (!this.ringing) for (const filter of filters) filter.reset();
       return true;
     }
   }
@@ -103,7 +124,12 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
       const inR = input && input.length > 1 ? input[1] : null;
       // With no input it keeps running: the tail rings out, and a master
       // reverb waits for the next note. Only stopProcessing ends it.
-      this.reverb.process(inL, inR, output[0], output.length > 1 ? output[1] : null, params.decay[0]);
+      try {
+        this.reverb ??= new FDNReverb(sampleRate);
+        this.reverb.process(inL, inR, output[0], output.length > 1 ? output[1] : null, params.decay[0]);
+      } catch (error) {
+        survive(this, outputs, error, () => { const old = this.reverb; this.reverb = null; old?.free(); });
+      }
       return true;
     }
     end() {
@@ -134,13 +160,19 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
       // Two 48-tap filters at 4x rate have at most 24 frames of history.
       const connected = !!input?.length;
       if (!connected && !this.remaining) return true;
-      const drives = perChannel(this.drives, output.length, () => new Drive());
-      for (let ch = 0; ch < output.length; ch++) {
-        const out = output[ch];
-        const source = connected ? input[Math.min(ch, input.length - 1)] : out.fill(0);
-        drives[ch].process(source, out, params.amount[0]);
+      try {
+        const drives = perChannel(this.drives, output.length, () => new Drive());
+        for (let ch = 0; ch < output.length; ch++) {
+          const out = output[ch];
+          const source = connected ? input[Math.min(ch, input.length - 1)] : out.fill(0);
+          drives[ch].process(source, out, params.amount[0]);
+        }
+        this.remaining = connected ? 24 : Math.max(0, this.remaining - (output[0]?.length ?? 0));
+      } catch (error) {
+        // Its history went with the state that failed
+        this.remaining = 0;
+        survive(this, outputs, error, () => { const old = this.drives; this.drives = []; freeAll(old); });
       }
-      this.remaining = connected ? 24 : Math.max(0, this.remaining - (output[0]?.length ?? 0));
       return true;
     }
   }
