@@ -23,7 +23,7 @@ export const clarityLanguage = StreamLanguage.define({
   startState: () => ({
     role: null, inLoop: false, loopIndent: 0, inTrack: false, trackBody: 0,
     inPhrase: false, phraseBody: 0,
-    inSong: false, inInstrument: false, headerIndent: null,
+    inSong: false, inInstrument: false, headerIndent: null, header: false,
   }),
   // `#` comments: lets Mod-/ (toggleComment) comment a line in and out
   languageData: {
@@ -44,6 +44,9 @@ export const clarityLanguage = StreamLanguage.define({
       if (/^instrument(?:\s|$)/.test(text)) return 0;
       if (context.lineIndent(context.pos) && components.includes(text.split(/\s+/, 1)[0])) return context.unit;
     }
+    // Enter after a section's header (oscillator lead, master, key f…)
+    // starts its first line, indented
+    if (context.simulatedBreak !== null && state.header) return context.unit;
     if (!state.inLoop) return null;
     // Enter opens a loop, track or phrase. Each declaration returns to
     // its own level, even after a deeply nested chord change.
@@ -61,6 +64,7 @@ export const clarityLanguage = StreamLanguage.define({
     if (stream.sol()) {
       state.role = null;
       state.headerIndent = null;
+      state.header = false;
     }
     if (stream.eatSpace()) return null;
     if (stream.match(/^#.*/)) return 'comment';
@@ -117,6 +121,7 @@ export const clarityLanguage = StreamLanguage.define({
             state.inInstrument = true;
             state.headerIndent = 0;
           }
+          state.header = true;
           state.role = 'decl';
           return 'keyword';
         }
@@ -124,6 +129,7 @@ export const clarityLanguage = StreamLanguage.define({
       for (const w of components) {
         if (matchWord(stream, w)) {
           if (state.inInstrument) state.headerIndent = stream.indentation();
+          state.header = stream.indentation() === 0;
           state.role = 'decl';
           return 'keyword';
         }
