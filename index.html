@@ -47,6 +47,7 @@
       <button data-action="claude" title="Chat with Claude about this instrument">claude</button>
     </nav>
   </header>
+  <nav id="player-starters" class="player-starters" aria-label="Starters" hidden></nav>
   <!-- Narrow windows: one pane at a time (src/ui/layout.js) -->
   <nav class="pane-tabs" aria-label="Panes" hidden>
     <button type="button" data-pane="text" aria-pressed="true">text</button>
@@ -209,8 +210,6 @@
     </div>
     <div id="fourths-grid" role="group" aria-label="Fourths in semitone steps"></div>
   </section>
-
-  <nav id="player-starters" class="player-starters" aria-label="Starters" hidden></nav>
 
   <!-- Keyboard strip: chord keys first, then every note key low to high -->
   <label class="key-target" hidden>keys <select id="key-sound" aria-label="Keyboard instrument"></select></label>

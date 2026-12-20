@@ -1,3 +1,4 @@
+import { showStarters } from './layout.js';
 import { createFourths, padName } from './fourths.js';
 import { drawPrint, voicePrint } from './voice-panel.js';
 import { trackInk } from './section-colors.js';
@@ -112,6 +113,7 @@ export function createPlaySurface({ sequencer, flush, target, colors, store, val
     if (active) return choose(mode);
     flush();
     clear();
+    showStarters(false);
     sequencer.setPerforming(true);
     active = true;
     el('surface').hidden = el('readout').hidden = back.hidden = false;

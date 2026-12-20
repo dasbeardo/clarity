@@ -3,9 +3,9 @@
  * (src/ui/octave.js), the readout that no longer slides over the scope,
  * and the folded inherited rows' line.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { layoutFor, TABS_BELOW, PLAYER_BELOW } from '../src/ui/layout.js';
+import { layoutFor, markStarter, showStarters, TABS_BELOW, PLAYER_BELOW } from '../src/ui/layout.js';
 import { stepOctave, shiftedNote, octaveLabel, OCTAVE_RANGE, OCTAVE_KEYS } from '../src/ui/octave.js';
 import { foldLabel } from '../src/ui/panel-layout.js';
 
@@ -32,6 +32,35 @@ describe('layout by window width', () => {
   it('has a tab for each pane and a place for the starters', () => {
     for (const pane of ['text', 'panel', 'scope']) expect(html).toContain(`data-pane="${pane}"`);
     expect(html).toContain('id="player-starters"');
+  });
+
+  it('folds the phone list on a switch and restores the normal starter action at tablet width', () => {
+    const element = () => ({
+      attrs: {},
+      setAttribute(key, value) { this.attrs[key] = value; },
+      removeAttribute(key) { delete this.attrs[key]; },
+    });
+    const toggle = element(), wire = { ...element(), textContent: 'Wire' };
+    const row = { id: 'player-starters', children: [wire], hidden: true };
+    const root = { dataset: { layout: 'player' }, hasAttribute: () => false };
+    vi.stubGlobal('document', { documentElement: root, getElementById: () => row, querySelector: () => toggle });
+    try {
+      showStarters(true);
+      expect(row.hidden).toBe(false);
+      expect(toggle.attrs).toEqual({ 'aria-controls': row.id, 'aria-expanded': 'true' });
+      markStarter('Wire');
+      expect(wire.attrs['aria-current']).toBe('true');
+      expect(row.hidden).toBe(true);
+      expect(toggle.attrs['aria-expanded']).toBe('false');
+      root.dataset.topbar = 'off';
+      showStarters(true);
+      expect(row.hidden).toBe(true);
+      root.dataset.layout = 'tabs';
+      showStarters(false);
+      expect(toggle.attrs).toEqual({});
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('sizes the page to the visible viewport, not 100vh alone', () => {

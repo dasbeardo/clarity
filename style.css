@@ -2278,7 +2278,7 @@ body {
 /* ===================================================================
    Narrow windows and phones (src/ui/layout.js sets data-layout):
    tabs   600–899: one pane at a time, chosen by the tabs under the top bar
-   player under 600: the text, the starters, chord keys and one octave
+   player under 600: the text, chord keys and one octave
    ========================================================================== */
 
 /* Below the wide layout the wordmark sits in the bar instead of hanging
@@ -2375,7 +2375,7 @@ body {
 }
 
 /* The phone keeps the scrollable editor, panel and scope from compact.css.
-   The logo opens Help and docs. Starters have their own strip below. */
+   The logo opens Help and docs. Starters unfold above the score. */
 :root[data-layout="player"]:not([data-performing], [data-topbar="off"]) .topbar {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -2391,7 +2391,7 @@ body {
   padding-inline: 5px;
   font-size: 14px;
 }
-:root[data-layout="player"] .topbar-links :is([data-action="starters"], [data-action="help"], a) {
+:root[data-layout="player"] .topbar-links :is([data-action="help"], a) {
   display: none;
 }
 :root[data-layout="player"] #wordmark[data-wordmark] svg { height: 34px; }
@@ -2409,11 +2409,19 @@ body {
 }
 :root[data-performing] :is(.pane-tabs, .player-starters, .topbar-status) { display: none; }
 
-@media (max-width: 440px) {
-  /* Share and new loop are also available through commands. */
+.topbar-links [data-action="starters"][aria-expanded=true] {
+  text-decoration: underline 3px var(--spray-orange, var(--accent));
+  text-underline-offset: 4px;
+}
+@media (max-width: 495px) {
+  /* These are also available through commands. */
   :root[data-layout="player"] .topbar-links [data-action="share"] { display: none; }
 }
-@media (max-width: 380px) {
+@media (max-width: 425px) {
+  :root[data-layout="player"] .topbar-links [data-action="claude"] { display: none; }
+}
+
+@media (max-width: 365px) {
   :root[data-layout="player"] .topbar-links [data-action="loop"] { display: none; }
 }
 
@@ -2425,7 +2433,7 @@ body {
   overflow-x: auto;
   scrollbar-width: none;
   padding: 0 var(--space-3);
-  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 .player-starters::-webkit-scrollbar { display: none; }
 .player-starters[hidden] { display: none; }
@@ -2435,7 +2443,7 @@ body {
   border: 0;
   border-bottom: 3px solid transparent;
   padding: var(--space-2) 0;
-  min-height: 40px;
+  min-height: 44px;
   font-family: var(--font-ui);
   font-size: var(--text-md);
   font-weight: 500;

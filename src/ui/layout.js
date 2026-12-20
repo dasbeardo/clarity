@@ -6,7 +6,7 @@
  * - tabs   (600 to 899): the full app one pane at a time; text, panel and
  *          scope are tabs under the top bar, the keyboard pinned below.
  * - player (under 600): a phone. The score, panel and scope scroll together
- *          above the starters, chord keys and one octave of touch keys.
+ *          above the chord keys and one octave of touch keys. The starters fold away.
  *
  * <html data-pane="text|panel|scope"> is the pane the tabs show.
  *
@@ -27,9 +27,28 @@ export function layoutFor(width) {
 
 const PANES = ['text', 'panel', 'scope'];
 
+// On phones keep the keyboard and chord keys still. The existing top
+// bar opens the starter list above the score without summoning a keyboard.
+export function showStarters(open) {
+  const row = document.getElementById('player-starters');
+  const toggle = document.querySelector('[data-action="starters"]');
+  if (!row || !toggle) return;
+  const root = document.documentElement;
+  const player = root.dataset.layout === 'player';
+  row.hidden = !player || !open || root.hasAttribute('data-performing') || root.dataset.topbar === 'off';
+  if (player) {
+    toggle.setAttribute('aria-controls', row.id);
+    toggle.setAttribute('aria-expanded', String(!row.hidden));
+  } else {
+    toggle.removeAttribute('aria-controls');
+    toggle.removeAttribute('aria-expanded');
+  }
+}
+
 // Mark a starter only when the document actually changes. The same
 // transition covers the phone strip, the command palette and direct URLs.
 export function markStarter(name = null) {
+  showStarters(false);
   const row = document.getElementById('player-starters');
   if (!row) return;
   for (const button of row.children) {
@@ -45,6 +64,7 @@ export function initLayout({ starters = [] } = {}) {
   const root = document.documentElement;
   const tabs = document.querySelector('.pane-tabs');
   const starterRow = document.getElementById('player-starters');
+  const toggle = document.querySelector('[data-action="starters"]');
 
   function showPane(pane) {
     if (!PANES.includes(pane)) pane = 'text';
@@ -63,7 +83,7 @@ export function initLayout({ starters = [] } = {}) {
     applied = next;
     root.dataset.layout = next;
     if (tabs) tabs.hidden = next !== 'tabs';
-    if (starterRow) starterRow.hidden = next !== 'player';
+    showStarters(false);
     window.dispatchEvent(new Event('resize'));
   }
 
@@ -97,7 +117,17 @@ export function initLayout({ starters = [] } = {}) {
     if (e.key === 'Escape' && e.target.id === 'virtual-keyboard') reveal('text');
   }, true);
 
-  if (starterRow) {
+  if (starterRow && toggle) {
+    document.addEventListener('click', e => {
+      if (!starterRow.hidden && !starterRow.contains(e.target) && !toggle.contains(e.target)) showStarters(false);
+    }, true);
+    document.addEventListener('keydown', e => {
+      if (starterRow.hidden || e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      showStarters(false);
+      toggle.focus({ preventScroll: true });
+    }, true);
     starterRow.replaceChildren(...starters.map(({ name, description, run }) => {
       const button = document.createElement('button');
       button.type = 'button';

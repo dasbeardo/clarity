@@ -38,6 +38,7 @@ export const APP_COMMANDS = [
     ['Controller', 'Draw your MIDI controller. Click a knob, pad or key to map it.'],
   ]],
   ['the editor', [
+    ['Chat with Claude', 'Open the Claude panel for this instrument.'],
     ['Format Document', 'Tidy indents, spacing and blank lines. Shift + Alt + F.'],
     ['Increase Text Size', 'Larger editor text. Cmd/Ctrl + =.'],
     ['Decrease Text Size', 'Smaller editor text. Cmd/Ctrl + −.'],

@@ -47,7 +47,7 @@ The default build and the isolated build each replace `dist/`. The isolated buil
 1. Open **First Light · Wire**. Select the melody and enter Fourths. Hold C3, E3 and G3. Lift E3. Check the other two notes remain. Try two pads labelled F3 and release one at a time. Try a register change and the crossed speaker.
 2. Return to the score and select the complete G4, rest and A4 events. **Hear 5 steps** should play the two attacks once. Check the selection and text afterwards. Open a different starter with text selected. The new document should start at a valid caret.
 3. Preview a part, cancel and compare the text. Keep a choice, then undo it. Try Wire and Daybreak in both directions. The loop should continue through a sound change.
-4. Verify the tray, Controller command, guide links and Docs on desktop. Check tablet tabs and the phone starter row. Repeat the [draft checks](draft-safety.md) on a disposable origin.
+4. Verify the tray, Controller command, guide links and Docs on desktop. Check tablet tabs and open and dismiss the phone starter row. Repeat the [draft checks](draft-safety.md) on a disposable origin.
 5. Record a short take in both formats. On hardware, check release timing, expressive control, interruptions, distortion at partial mix and tremolo at matched levels. Muted browser checks establish routing and state changes. They cannot judge feel or tone.
 
 ## Pulling future changes

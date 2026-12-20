@@ -26,7 +26,7 @@ import { lightNotes } from './ui/voice-panel.js';
 import { loadNewEngine, usesNewEngine, chosenEngine, chooseEngine, onEngineChange } from './engine/dsp/next.js';
 import workletUrl from './engine/dsp/worklet.js?worker&url';
 import { PRESETS } from './presets.js';
-import { initLayout, markStarter } from './ui/layout.js';
+import { initLayout, markStarter, showStarters } from './ui/layout.js';
 import { stepOctave, shiftedNote, octaveLabel, OCTAVE_KEYS } from './ui/octave.js';
 import { createLibrary } from './instruments.js';
 import { encodeShare, decodeShare, sharePayload, starterName } from './share.js';
@@ -1549,6 +1549,7 @@ function loadLayout() {
 
 function applyLayout() {
   const root = document.documentElement;
+  if (!layout.topbar) showStarters(false);
   root.dataset.topbar = layout.topbar ? 'on' : 'off';
   root.dataset.sheet = layout.sheet === 'ruled' ? 'ruled' : 'open';
   try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch (e) { /* best-effort */ }
@@ -1606,7 +1607,10 @@ function wireTopBar() {
   const actions = {
     loop: () => sequencer.open(),
     share: () => copyShareLink(),
-    starters: () => openPalette('Open Starter'),
+    starters: () => {
+      if (document.documentElement.dataset.layout !== 'player') return openPalette('Open Starter');
+      showStarters(document.getElementById('player-starters').hidden);
+    },
     commands: () => openPalette(),
     themes: () => openPalette('Theme:'),
     help: () => toggleHelp(),
@@ -1644,6 +1648,11 @@ function createAppEditor(initialDoc) {
       run: () => {
         if (!sequencer.browseParts()) showNotice('Choose a track with notes or rests in an editable loop to browse Parts.');
       },
+    },
+    {
+      name: 'Chat with Claude',
+      description: 'Open the Claude panel for this instrument',
+      run: () => document.getElementById('claude-fab')?.click(),
     },
     {
       name: 'Hear Selection',
