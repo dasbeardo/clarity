@@ -83,6 +83,10 @@ impl Oscillator {
         self.phase = 0.0;
     }
 
+    pub fn set_wave(&mut self, wave: Wave) {
+        self.wave = wave;
+    }
+
     /// One sample at `frequency` Hz
     #[inline]
     pub fn tick(&mut self, frequency: f64) -> f64 {

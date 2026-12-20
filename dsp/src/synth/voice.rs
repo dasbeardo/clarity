@@ -1,0 +1,360 @@
+//! One note: its oscillators (with unison copies), their filters and
+//! envelopes, and its own modulators, rendered a control step at a time.
+
+use super::modulator::{lfo_shape, Envelope, Rng, SmoothNoise};
+use super::patch::{delta_for, ModKind, ModParam, OscParam, Patch, Target, MAX_MODS, MAX_OSCS, MAX_UNISON};
+use super::Live;
+use crate::filter::{Mode, SvFilter};
+use crate::oscillator::{Oscillator, Wave};
+use std::f64::consts::FRAC_PI_2;
+
+/// Samples between control updates (modulators, cutoff, pitch)
+pub const CONTROL: usize = 8;
+/// A stolen or stopped note fades out over this long (voice.js STEAL_FADE)
+pub const STOP_FADE: f64 = 0.008;
+
+pub struct VoiceOsc {
+    pub wave: Wave,
+    pub octave_ratio: f64,
+    pub unison: usize,
+    pub filter: Option<Mode>,
+    pub drift: f64,
+    copies: Vec<Oscillator>,
+    filters: [SvFilter; 2],
+    pub envelope: Envelope,
+    // per control step
+    ratios: [f64; MAX_UNISON],
+    pans: [(f64, f64); MAX_UNISON],
+    tremolo_from: f64,
+    tremolo_to: f64,
+}
+
+#[derive(Clone, Copy)]
+pub struct ModState {
+    phase: f64,
+    noise: SmoothNoise,
+    pub envelope: Envelope,
+    /// Its value now: shape x depth (the source value modulation.js calls v)
+    pub value: f64,
+}
+
+pub struct Voice {
+    pub id: u32,
+    pub active: bool,
+    pub released: bool,
+    pub started_at: u64,
+    pub freq: f64,
+    glide: Option<(f64, f64, f64, f64)>, // from, to, samples done, samples
+    pub gain: f64,
+    pub velocity: f64, // 0..127
+    pub midi: f64,
+    pub pressure: f64,
+    fade: f64, // 1 while playing; falls to 0 when stopped
+    fade_step: f64,
+    pub osc_count: usize,
+    pub oscs: Vec<VoiceOsc>,
+    pub mod_count: usize,
+    pub mods: [ModState; MAX_MODS],
+    control_left: usize,
+    rng: Rng,
+}
+
+impl Voice {
+    pub fn new(sample_rate: f64, seed: u64) -> Voice {
+        let mut rng = Rng::new(seed);
+        let oscs = (0..MAX_OSCS)
+            .map(|_| VoiceOsc {
+                wave: Wave::Sine,
+                octave_ratio: 1.0,
+                unison: 1,
+                filter: None,
+                drift: 0.0,
+                copies: (0..MAX_UNISON).map(|_| Oscillator::new(sample_rate, Wave::Sine)).collect(),
+                filters: [SvFilter::new(sample_rate, Mode::Lowpass), SvFilter::new(sample_rate, Mode::Lowpass)],
+                envelope: Envelope::idle(),
+                ratios: [1.0; MAX_UNISON],
+                pans: [(1.0, 1.0); MAX_UNISON],
+                tremolo_from: 1.0,
+                tremolo_to: 1.0,
+            })
+            .collect();
+        let noise = SmoothNoise::new(&mut rng);
+        Voice {
+            id: 0,
+            active: false,
+            released: false,
+            started_at: 0,
+            freq: 440.0,
+            glide: None,
+            gain: 1.0,
+            velocity: 0.0,
+            midi: 60.0,
+            pressure: 0.0,
+            fade: 1.0,
+            fade_step: 0.0,
+            osc_count: 0,
+            oscs,
+            mod_count: 0,
+            mods: [ModState { phase: 0.0, noise, envelope: Envelope::idle(), value: 0.0 }; MAX_MODS],
+            control_left: 0,
+            rng,
+        }
+    }
+
+    /// Start a note on this voice, reading the patch's note-time values
+    #[allow(clippy::too_many_arguments)]
+    pub fn start(&mut self, patch: &Patch, sample_rate: f64, id: u32, freq: f64, gain: f64, velocity: f64, midi: f64, frame: u64) {
+        self.id = id;
+        self.active = true;
+        self.released = false;
+        self.started_at = frame;
+        self.freq = freq;
+        self.glide = None;
+        self.gain = gain;
+        self.velocity = velocity;
+        self.midi = midi;
+        self.pressure = 0.0;
+        self.fade = 1.0;
+        self.fade_step = 0.0;
+        self.control_left = 0;
+        self.osc_count = patch.oscs.len();
+        for (o, p) in self.oscs.iter_mut().zip(patch.oscs.iter()) {
+            o.wave = p.wave;
+            o.octave_ratio = 2f64.powi(p.octave);
+            o.unison = p.unison;
+            o.filter = p.filter;
+            o.drift = (self.rng.next() * 2.0 - 1.0) * patch.drift;
+            for c in o.copies.iter_mut() {
+                c.set_wave(p.wave);
+                c.reset();
+            }
+            for f in o.filters.iter_mut() {
+                f.set_mode(p.filter.unwrap_or(Mode::Lowpass));
+                f.reset();
+            }
+            let e = p.envelope;
+            o.envelope.start(sample_rate, e.attack, e.decay, e.sustain, e.release);
+            o.tremolo_from = 1.0;
+            o.tremolo_to = 1.0;
+        }
+        self.mod_count = patch.mods.len();
+        for (m, p) in self.mods.iter_mut().zip(patch.mods.iter()) {
+            m.phase = 0.0;
+            m.noise = SmoothNoise::new(&mut self.rng);
+            m.value = 0.0;
+            if p.kind == ModKind::Envelope {
+                let e = p.envelope;
+                m.envelope.start(sample_rate, e.attack, e.decay, e.sustain, e.release);
+            } else {
+                m.envelope = Envelope::idle();
+            }
+        }
+    }
+
+    pub fn release(&mut self) {
+        if self.released {
+            return;
+        }
+        self.released = true;
+        for o in self.oscs.iter_mut().take(self.osc_count) {
+            o.envelope.release();
+        }
+        for m in self.mods.iter_mut().take(self.mod_count) {
+            m.envelope.release();
+        }
+    }
+
+    /// Fade out quickly and end (stolen, or stopped)
+    pub fn stop(&mut self, sample_rate: f64) {
+        self.released = true;
+        if self.fade_step == 0.0 {
+            self.fade_step = 1.0 / (STOP_FADE * sample_rate).max(1.0);
+        }
+    }
+
+    pub fn glide_to(&mut self, freq: f64, samples: f64) {
+        if !(freq > 0.0) {
+            return;
+        }
+        if samples <= 0.0 {
+            self.freq = freq;
+            self.glide = None;
+        } else {
+            self.glide = Some((self.freq, freq, 0.0, samples));
+        }
+    }
+
+    /// Whether the note has finished sounding
+    fn done(&self) -> bool {
+        if self.fade_step > 0.0 && self.fade <= 0.0 {
+            return true;
+        }
+        self.released && self.oscs.iter().take(self.osc_count).all(|o| o.envelope.finished())
+    }
+
+    /// Modulators and the controls they move, for the next CONTROL samples
+    fn control(&mut self, patch: &Patch, live: &Live, globals: &Globals) {
+        let sr = globals.sample_rate;
+        let step = CONTROL as f64 / sr;
+        // Glide moves the pitch (exponentially, as exponentialRamp does)
+        if let Some((from, to, done, len)) = self.glide {
+            let done = done + CONTROL as f64;
+            if done >= len {
+                self.freq = to;
+                self.glide = None;
+            } else {
+                self.freq = from * (to / from).powf(done / len);
+                self.glide = Some((from, to, done, len));
+            }
+        }
+        // Each modulator's value; routes into a modulator's own rate or
+        // depth read the values of the step before
+        let n_mods = self.mod_count.min(patch.mods.len());
+        for m in 0..n_mods {
+            let p = &patch.mods[m];
+            let mut rate = live.mod_rate(m);
+            let mut depth = live.mod_depth(m);
+            for (r, route) in patch.routes.iter().enumerate() {
+                if let Target::Mod(i, param) = route.target {
+                    if i != m {
+                        continue;
+                    }
+                    let v = self.mods[route.source].value * live.amount(r);
+                    match param {
+                        ModParam::Rate => rate += delta_for(route.unit, v, live.mod_rate(m)),
+                        ModParam::Depth => depth += delta_for(route.unit, v, live.mod_depth(m)),
+                    }
+                }
+            }
+            let state = &mut self.mods[m];
+            state.value = match p.kind {
+                ModKind::Lfo => {
+                    let v = lfo_shape(p.wave, state.phase) * depth;
+                    state.phase += rate.max(0.01) * step;
+                    if state.phase > 1e6 {
+                        state.phase -= state.phase.floor();
+                    }
+                    v
+                }
+                ModKind::Noise => state.noise.advance(rate, step, &mut self.rng) * depth,
+                ModKind::Envelope => {
+                    let v = state.envelope.value() * depth;
+                    state.envelope.advance(CONTROL);
+                    v
+                }
+                ModKind::Velocity => self.velocity / 127.0 * 100.0,
+                ModKind::Key => (self.midi - 60.0) / 12.0 * 100.0,
+                ModKind::Bend => globals.bend * 100.0,
+                ModKind::Pressure => (globals.pressure + self.pressure).clamp(0.0, 1.0) * 100.0,
+            };
+        }
+
+        let n_oscs = self.osc_count.min(patch.oscs.len());
+        for i in 0..n_oscs {
+            let mut detune = live.osc_detune(i) + self.oscs[i].drift + globals.bend * patch.bend_range;
+            let mut tremolo = 1.0;
+            let mut cutoff = live.osc_cutoff(i);
+            let mut resonance = live.osc_resonance(i);
+            for (r, route) in patch.routes.iter().enumerate() {
+                if let Target::Osc(o, param) = route.target {
+                    if o != i {
+                        continue;
+                    }
+                    let v = self.mods[route.source].value * live.amount(r);
+                    match param {
+                        OscParam::Detune => detune += delta_for(route.unit, v, live.osc_detune(i)),
+                        OscParam::Volume => tremolo += delta_for(route.unit, v, 1.0),
+                        OscParam::Cutoff => cutoff += delta_for(route.unit, v, live.osc_cutoff(i)),
+                        OscParam::Resonance => resonance += delta_for(route.unit, v, live.osc_resonance(i)),
+                    }
+                }
+            }
+            let o = &mut self.oscs[i];
+            let count = o.unison;
+            let spread = live.osc_spread(i);
+            let width = live.osc_width(i) / 100.0;
+            for c in 0..count {
+                // Evenly placed: -1 for the lowest (and leftmost), 1 for the highest
+                let place = if count > 1 { (c as f64 / (count - 1) as f64) * 2.0 - 1.0 } else { 0.0 };
+                let cents = detune + if count > 1 { place * spread / 2.0 } else { 0.0 };
+                o.ratios[c] = o.octave_ratio * (cents / 1200.0).exp2();
+                // An equal-power pan, as StereoPannerNode places a mono input
+                let x = ((place * width).clamp(-1.0, 1.0) + 1.0) / 2.0;
+                o.pans[c] = ((x * FRAC_PI_2).cos(), (x * FRAC_PI_2).sin());
+            }
+            o.tremolo_from = o.tremolo_to;
+            o.tremolo_to = tremolo;
+            if o.filter.is_some() {
+                o.filters[0].tune(cutoff, resonance);
+                o.filters[1].tune(cutoff, resonance);
+            }
+        }
+    }
+
+    /// Add `out_l.len()` samples of this voice into the outputs
+    pub fn render(&mut self, patch: &Patch, live: &Live, globals: &Globals, out_l: &mut [f32], out_r: &mut [f32], ended: &mut bool) {
+        let n = out_l.len();
+        let n_oscs = self.osc_count.min(patch.oscs.len());
+        for s in 0..n {
+            if self.control_left == 0 {
+                self.control(patch, live, globals);
+                self.control_left = CONTROL;
+            }
+            let t = 1.0 - self.control_left as f64 / CONTROL as f64;
+            self.control_left -= 1;
+            let (mut l, mut r) = (0.0, 0.0);
+            for i in 0..n_oscs {
+                let o = &mut self.oscs[i];
+                let env = o.envelope.tick();
+                let tremolo = o.tremolo_from + (o.tremolo_to - o.tremolo_from) * t;
+                let level = live.osc_volume(i) / 100.0;
+                let count = o.unison;
+                let (mut xl, mut xr);
+                if count == 1 {
+                    let x = o.copies[0].tick(self.freq * o.ratios[0]);
+                    xl = x;
+                    xr = x;
+                    if o.filter.is_some() {
+                        xl = o.filters[0].tick(xl);
+                        xr = xl;
+                    }
+                } else {
+                    xl = 0.0;
+                    xr = 0.0;
+                    for c in 0..count {
+                        let x = o.copies[c].tick(self.freq * o.ratios[c]);
+                        xl += x * o.pans[c].0;
+                        xr += x * o.pans[c].1;
+                    }
+                    let norm = 1.0 / (count as f64).sqrt();
+                    xl *= norm;
+                    xr *= norm;
+                    if o.filter.is_some() {
+                        xl = o.filters[0].tick(xl);
+                        xr = o.filters[1].tick(xr);
+                    }
+                }
+                let g = env * tremolo * level;
+                l += xl * g;
+                r += xr * g;
+            }
+            let g = self.gain * self.fade;
+            if self.fade_step > 0.0 {
+                self.fade = (self.fade - self.fade_step).max(0.0);
+            }
+            out_l[s] += (l * g) as f32;
+            out_r[s] += (r * g) as f32;
+        }
+        if self.done() {
+            self.active = false;
+            *ended = true;
+        }
+    }
+}
+
+/// What every voice reads from the synth each step
+pub struct Globals {
+    pub sample_rate: f64,
+    pub bend: f64,     // -1..1
+    pub pressure: f64, // 0..1, the channel's
+}

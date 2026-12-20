@@ -10,6 +10,8 @@ use crate::drive::{drive_curve, Drive};
 use crate::filter::{resonance_to_q, soft_clip, Mode, SvFilter};
 use crate::oscillator::{Oscillator, Wave};
 use crate::reverb::FdnReverb;
+use crate::synth::patch::Patch;
+use crate::synth::Synth;
 use crate::tone::{Tone, CONTROLS};
 use std::slice;
 
@@ -256,4 +258,102 @@ pub unsafe extern "C" fn tone_process(
         *view = slice::from_raw_parts(controls.add(c * stride as usize), lengths[c] as usize);
     }
     (*t).process(views, out, start as usize, stop as usize);
+}
+
+// --- Synth: every note of a sound in one place -----------------------------
+//
+// Frames are sample counts since the synth was made, as f64 (exact to 2^53,
+// and plain numbers in JavaScript). A frame already past acts at once.
+
+#[no_mangle]
+pub extern "C" fn synth_new(sample_rate: f32) -> *mut Synth {
+    Box::into_raw(Box::new(Synth::new(sample_rate as f64)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn synth_free(s: *mut Synth) {
+    if !s.is_null() {
+        drop(Box::from_raw(s));
+    }
+}
+
+/// A patch in its flat form (dsp/PATCH.md). Returns 1 if taken, 0 if malformed.
+#[no_mangle]
+pub unsafe extern "C" fn synth_set_patch(s: *mut Synth, data: *const f32, len: u32) -> u32 {
+    let Some(data) = input(data, len) else { return 0 };
+    match Patch::decode(data) {
+        Some(patch) => {
+            (*s).set_patch(patch);
+            1
+        }
+        None => 0,
+    }
+}
+
+/// kind 0 oscillator (0 detune, 1 volume, 2 cutoff, 3 resonance, 4 spread,
+/// 5 width), 1 modulator (0 rate, 1 depth), 2 route amount (param ignored)
+#[no_mangle]
+pub unsafe extern "C" fn synth_set_param(s: *mut Synth, kind: u32, index: u32, param: u32, value: f64) {
+    (*s).set_param(kind, index as usize, param as usize, value);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn synth_note_on(s: *mut Synth, id: u32, freq: f64, gain: f64, velocity: f64, midi: f64, frame: f64) {
+    (*s).note_on(id, freq, gain, velocity, midi, frame.max(0.0) as u64);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn synth_note_off(s: *mut Synth, id: u32, frame: f64) {
+    (*s).note_off(id, frame.max(0.0) as u64);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn synth_stop(s: *mut Synth, id: u32, frame: f64) {
+    (*s).stop(id, frame.max(0.0) as u64);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn synth_glide(s: *mut Synth, id: u32, freq: f64, frame: f64, seconds: f64) {
+    (*s).glide(id, freq, frame.max(0.0) as u64, seconds);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn synth_set_bend(s: *mut Synth, value: f64) {
+    (*s).set_bend(value);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn synth_set_pressure(s: *mut Synth, value: f64) {
+    (*s).set_pressure(value);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn synth_set_note_pressure(s: *mut Synth, id: u32, value: f64) {
+    (*s).set_note_pressure(id, value);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn synth_frame(s: *mut Synth) -> f64 {
+    (*s).frame() as f64
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn synth_active(s: *mut Synth) -> u32 {
+    (*s).active_voices() as u32
+}
+
+/// Up to `max` ids of notes that have finished, into `out`; returns how many
+#[no_mangle]
+pub unsafe extern "C" fn synth_take_ended(s: *mut Synth, out: *mut u32, max: u32) -> u32 {
+    if out.is_null() {
+        return 0;
+    }
+    (*s).take_ended(slice::from_raw_parts_mut(out, max as usize)) as u32
+}
+
+/// `n` stereo samples into two buffers (written, not added)
+#[no_mangle]
+pub unsafe extern "C" fn synth_render(s: *mut Synth, out_l: *mut f32, out_r: *mut f32, n: u32) {
+    let (Some(l), Some(r)) = (output(out_l, n), output(out_r, n)) else { return };
+    (*s).render(l, r);
 }

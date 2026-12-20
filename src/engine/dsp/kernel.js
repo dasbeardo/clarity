@@ -278,3 +278,133 @@ export class Tone extends Native {
     output.set(out.view.subarray(0, n));
   }
 }
+
+// ---------------------------------------------------------------------------
+// The synth: every note of a sound in one place (dsp/src/synth, dsp/PATCH.md)
+// ---------------------------------------------------------------------------
+
+const MOD_KINDS = { lfo: 0, noise: 1, envelope: 2, velocity: 3, key: 4, bend: 5, pressure: 6 };
+const LFO_WAVES = { sine: 0, square: 1, sawtooth: 2, triangle: 3 };
+const UNITS = { absolute: 0, cents: 1, percentage: 2, frequency: 3, steps: 4 };
+const OSC_PARAMS = { detune: 0, volume: 1, cutoff: 2, resonance: 3, spread: 4, width: 5 };
+const MOD_PARAMS = { rate: 0, depth: 1 };
+const PATCH_HEADER = 8;
+const OSC_FIELDS = 16;
+const MOD_FIELDS = 8;
+const ROUTE_FIELDS = 8;
+
+/** A patch object (dsp/PATCH.md) in the flat form the Rust synth reads */
+export function encodePatch(patch) {
+  const oscs = patch.oscillators || [];
+  const mods = patch.modulators || [];
+  const routes = patch.routes || [];
+  const data = new Float32Array(PATCH_HEADER + oscs.length * OSC_FIELDS + mods.length * MOD_FIELDS + routes.length * ROUTE_FIELDS);
+  data.set([1, oscs.length, mods.length, routes.length, patch.drift ?? 0, patch.bendRange ?? 0]);
+  let at = PATCH_HEADER;
+  const env = (e = {}) => [e.attack ?? 0, e.decay ?? 0, e.sustain ?? 1, e.release ?? 0];
+  for (const o of oscs) {
+    const f = o.filter;
+    data.set([
+      WAVES[o.wave] ?? 0, o.octave ?? 0, o.detune ?? 0, o.volume ?? 100,
+      o.unison ?? 1, o.spread ?? 20, o.width ?? 100,
+      f ? (MODES[f.mode] ?? 0) : -1, f?.cutoff ?? 20000, f?.resonance ?? 0,
+      ...env(o.envelope),
+    ], at);
+    at += OSC_FIELDS;
+  }
+  for (const m of mods) {
+    if (!(m.kind in MOD_KINDS)) throw new Error(`unknown modulator kind: ${m.kind}`);
+    data.set([MOD_KINDS[m.kind], LFO_WAVES[m.wave] ?? 0, m.rate ?? 0, m.depth ?? 100,
+      ...(m.kind === 'envelope' ? env(m) : [0, 0, 0, 0])], at);
+    at += MOD_FIELDS;
+  }
+  for (const r of routes) {
+    const t = r.target || {};
+    const toOsc = t.oscillator !== undefined;
+    data.set([
+      r.source, toOsc ? 0 : 1, toOsc ? t.oscillator : t.modulator,
+      toOsc ? (OSC_PARAMS[t.param] ?? 0) : (MOD_PARAMS[t.param] ?? 0),
+      UNITS[r.unit] ?? 0, r.amount ?? 1,
+    ], at);
+    at += ROUTE_FIELDS;
+  }
+  return data;
+}
+
+/**
+ * Every note of one sound, rendered in Rust. Times are frames: samples
+ * since the synth was made (`frame` is where the next render starts).
+ */
+export class Synth extends Native {
+  constructor(sampleRate) {
+    const k = kernel();
+    super(k.synth_new(sampleRate), k.synth_free, [new Buffer(BLOCK), new Buffer(BLOCK), new Buffer(64)]);
+    this.sampleRate = sampleRate;
+  }
+
+  /** A patch object (dsp/PATCH.md); throws if the synth refuses it */
+  setPatch(patch) {
+    const k = kernel();
+    const data = encodePatch(patch);
+    const buf = new Buffer(data.length);
+    buf.view.set(data);
+    const ok = k.synth_set_patch(this.ptr, buf.ptr, data.length);
+    buf.free();
+    if (!ok) throw new Error('the synth refused this patch');
+  }
+
+  /** One live value, gliding: ('oscillator', i, 'cutoff', v), ('modulator', i, 'rate', v), ('route', i, null, v) */
+  setParam(kind, index, param, value) {
+    const k = { oscillator: 0, modulator: 1, route: 2 }[kind];
+    const p = kind === 'oscillator' ? OSC_PARAMS[param] : kind === 'modulator' ? MOD_PARAMS[param] : 0;
+    kernel().synth_set_param(this.ptr, k, index, p ?? 0, value);
+  }
+
+  get frame() {
+    return kernel().synth_frame(this.ptr);
+  }
+
+  get active() {
+    return kernel().synth_active(this.ptr);
+  }
+
+  noteOn(id, frequency, { gain = 1, velocity = 127, midi = 60, frame = this.frame } = {}) {
+    kernel().synth_note_on(this.ptr, id, frequency, gain, velocity, midi, frame);
+  }
+
+  noteOff(id, frame = this.frame) {
+    kernel().synth_note_off(this.ptr, id, frame);
+  }
+
+  stop(id, frame = this.frame) {
+    kernel().synth_stop(this.ptr, id, frame);
+  }
+
+  glide(id, frequency, frame = this.frame, seconds = 0) {
+    kernel().synth_glide(this.ptr, id, frequency, frame, seconds);
+  }
+
+  setBend(value) { kernel().synth_set_bend(this.ptr, value); }
+  setPressure(value) { kernel().synth_set_pressure(this.ptr, value); }
+  setNotePressure(id, value) { kernel().synth_set_note_pressure(this.ptr, id, value); }
+
+  /** Ids of notes that have finished since the last call */
+  takeEnded() {
+    const k = kernel();
+    const buf = this.buffers[2];
+    const n = k.synth_take_ended(this.ptr, buf.ptr, 64);
+    return Array.from(new Uint32Array(k.memory.buffer, buf.ptr, n));
+  }
+
+  /** Render into two Float32Arrays of the same length */
+  render(outL, outR) {
+    const k = kernel();
+    const [l, r] = this.buffers;
+    for (let start = 0; start < outL.length; start += BLOCK) {
+      const n = Math.min(BLOCK, outL.length - start);
+      k.synth_render(this.ptr, l.ptr, r.ptr, n);
+      outL.set(l.view.subarray(0, n), start);
+      outR.set(r.view.subarray(0, n), start);
+    }
+  }
+}

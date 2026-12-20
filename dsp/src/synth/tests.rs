@@ -1,0 +1,251 @@
+//! The synth against what the JS engine does (voice.js, envelopes.js,
+//! modulation.js, component-factory.js)
+
+use super::patch::*;
+use super::Synth;
+use crate::filter::Mode;
+use crate::oscillator::Wave;
+
+const SR: f64 = 48000.0;
+
+fn osc(wave: Wave) -> OscPatch {
+    OscPatch {
+        wave,
+        octave: 0,
+        detune: 0.0,
+        volume: 100.0,
+        unison: 1,
+        spread: 20.0,
+        width: 100.0,
+        filter: None,
+        cutoff: 20000.0,
+        resonance: 0.0,
+        envelope: Adsr { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.05 },
+    }
+}
+
+fn patch(oscs: Vec<OscPatch>) -> Patch {
+    Patch { oscs, ..Default::default() }
+}
+
+fn render(s: &mut Synth, n: usize) -> (Vec<f32>, Vec<f32>) {
+    let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+    for k in (0..n).step_by(128) {
+        let e = (k + 128).min(n);
+        s.render(&mut l[k..e], &mut r[k..e]);
+    }
+    (l, r)
+}
+
+fn peak(x: &[f32]) -> f32 {
+    x.iter().fold(0.0, |m, v| m.max(v.abs()))
+}
+
+/// Zero crossings per second (rising), for pitch
+fn pitch(x: &[f32]) -> f64 {
+    let mut ups = Vec::new();
+    for i in 1..x.len() {
+        if x[i - 1] <= 0.0 && x[i] > 0.0 {
+            // interpolate
+            let f = x[i - 1] as f64 / (x[i - 1] as f64 - x[i] as f64);
+            ups.push(i as f64 - 1.0 + f);
+        }
+    }
+    (ups.len() - 1) as f64 / ((ups[ups.len() - 1] - ups[0]) / SR)
+}
+
+#[test]
+fn envelope_ramps_as_scheduled_and_release_ends_the_note() {
+    let mut s = Synth::new(SR);
+    let mut p = osc(Wave::Square);
+    p.envelope = Adsr { attack: 0.1, decay: 0.1, sustain: 0.5, release: 0.1 };
+    s.set_patch(patch(vec![p]));
+    s.note_on(7, 100.0, 1.0, 100.0, 60.0, 0);
+    let (l, _) = render(&mut s, 48000);
+    let sq = 1.0 / 1.179; // the square's level, matched to the browser's
+    // Half way up the attack: half level
+    assert!((peak(&l[2300..2500]) as f64 - 0.5 * sq).abs() < 0.03, "{}", peak(&l[2300..2500]));
+    // Top of the attack
+    assert!((peak(&l[4700..4900]) as f64 - sq).abs() < 0.03);
+    // Sustain
+    assert!((peak(&l[20000..21000]) as f64 - 0.5 * sq).abs() < 0.02);
+    s.note_off(7, 48000);
+    assert_eq!(s.active_voices(), 1);
+    let (l, _) = render(&mut s, 2400);
+    // Half way down the release (from 0.5): a quarter
+    assert!((peak(&l[2300..2400]) as f64 - 0.25 * sq).abs() < 0.03);
+    render(&mut s, 2600);
+    assert_eq!(s.active_voices(), 0);
+    let mut ended = [0u32; 4];
+    assert_eq!(s.take_ended(&mut ended), 1);
+    assert_eq!(ended[0], 7);
+}
+
+#[test]
+fn stages_are_at_least_3_ms() {
+    let mut s = Synth::new(SR);
+    let mut p = osc(Wave::Square);
+    p.envelope = Adsr { attack: 0.0, decay: 0.0, sustain: 1.0, release: 0.0 };
+    s.set_patch(patch(vec![p]));
+    s.note_on(1, 100.0, 1.0, 100.0, 60.0, 0);
+    let (l, _) = render(&mut s, 400);
+    // 3 ms = 144 samples: at sample 72 half way
+    assert!((l[72].abs() as f64 - 0.5 / 1.179).abs() < 0.02, "{}", l[72]);
+}
+
+#[test]
+fn notes_start_on_their_sample_and_stop_fades_in_8_ms() {
+    let mut s = Synth::new(SR);
+    let mut p = osc(Wave::Square);
+    p.envelope = Adsr { attack: 0.0, decay: 0.0, sustain: 1.0, release: 1.0 };
+    s.set_patch(patch(vec![p]));
+    s.note_on(1, 100.0, 1.0, 100.0, 60.0, 300);
+    let (l, _) = render(&mut s, 1000);
+    assert!(l[..300].iter().all(|v| *v == 0.0));
+    assert!(l[302] != 0.0);
+    s.stop(1, 1000);
+    let (l, _) = render(&mut s, 1000);
+    assert!(l[200].abs() < l[10].abs());
+    assert!(l[400..].iter().all(|v| *v == 0.0));
+    assert_eq!(s.active_voices(), 0);
+}
+
+#[test]
+fn an_lfo_on_detune_is_cents_and_on_volume_a_percentage() {
+    // vibrato: lfo depth 100 (cents), square, so the pitch sits a semitone
+    // up for the first half cycle
+    let mut s = Synth::new(SR);
+    let mut p = patch(vec![osc(Wave::Sine)]);
+    p.oscs[0].envelope.sustain = 1.0;
+    p.mods.push(ModPatch { kind: ModKind::Lfo, wave: 1, rate: 1.0, depth: 100.0, envelope: Adsr::default() });
+    p.routes.push(Route { source: 0, target: Target::Osc(0, OscParam::Detune), unit: Unit::Cents, amount: 1.0 });
+    s.set_patch(p);
+    s.note_on(1, 440.0, 1.0, 100.0, 60.0, 0);
+    let (l, _) = render(&mut s, 24000);
+    let f = pitch(&l[4800..19200]);
+    assert!((f - 440.0 * 2f64.powf(100.0 / 1200.0)).abs() < 1.0, "{}", f);
+
+    // tremolo: depth 50 on volume (percentage of 1): gain 1.5 then 0.5
+    let mut s = Synth::new(SR);
+    let mut p = patch(vec![osc(Wave::Sine)]);
+    p.oscs[0].envelope.sustain = 1.0;
+    p.mods.push(ModPatch { kind: ModKind::Lfo, wave: 1, rate: 1.0, depth: 50.0, envelope: Adsr::default() });
+    p.routes.push(Route { source: 0, target: Target::Osc(0, OscParam::Volume), unit: Unit::Percentage, amount: 1.0 });
+    s.set_patch(p);
+    s.note_on(1, 440.0, 1.0, 100.0, 60.0, 0);
+    let (l, _) = render(&mut s, 48000);
+    assert!((peak(&l[4800..20000]) - 1.5).abs() < 0.02);
+    assert!((peak(&l[28800..44000]) - 0.5).abs() < 0.02);
+}
+
+#[test]
+fn frequency_unit_scales_with_the_cutoff_and_velocity_counts_as_depth_100() {
+    // velocity 127 (v = 100) moving the cutoff by `frequency`, amount 1:
+    // cutoff + 100% of cutoff = twice the cutoff
+    let mut a = Synth::new(SR);
+    let mut p = patch(vec![osc(Wave::Sawtooth)]);
+    p.oscs[0].filter = Some(Mode::Lowpass);
+    p.oscs[0].cutoff = 500.0;
+    p.oscs[0].envelope.sustain = 1.0;
+    p.mods.push(ModPatch { kind: ModKind::Velocity, wave: 0, rate: 0.0, depth: 100.0, envelope: Adsr::default() });
+    p.routes.push(Route { source: 0, target: Target::Osc(0, OscParam::Cutoff), unit: Unit::Frequency, amount: 1.0 });
+    a.set_patch(p.clone());
+    a.note_on(1, 110.0, 1.0, 127.0, 60.0, 0);
+    let (la, _) = render(&mut a, 9600);
+
+    let mut b = Synth::new(SR);
+    let mut q = patch(vec![p.oscs[0]]);
+    q.oscs[0].cutoff = 1000.0;
+    b.set_patch(q);
+    b.note_on(1, 110.0, 1.0, 127.0, 60.0, 0);
+    let (lb, _) = render(&mut b, 9600);
+    for i in 4800..9600 {
+        assert!((la[i] - lb[i]).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn an_envelope_modulator_and_steps_and_key() {
+    assert_eq!(delta_for(Unit::Steps, 50.0, 3.0), 0.5);
+    assert_eq!(delta_for(Unit::Percentage, 50.0, -4.0), 2.0);
+    assert_eq!(delta_for(Unit::Frequency, 100.0, 0.0), 440.0);
+    // key: an octave above middle C is v = 100; at amount 12, +1200 cents
+    let mut s = Synth::new(SR);
+    let mut p = patch(vec![osc(Wave::Sine)]);
+    p.oscs[0].envelope.sustain = 1.0;
+    p.mods.push(ModPatch { kind: ModKind::Key, wave: 0, rate: 0.0, depth: 100.0, envelope: Adsr::default() });
+    p.routes.push(Route { source: 0, target: Target::Osc(0, OscParam::Detune), unit: Unit::Cents, amount: 12.0 });
+    s.set_patch(p);
+    s.note_on(1, 220.0, 1.0, 100.0, 72.0, 0);
+    let (l, _) = render(&mut s, 9600);
+    assert!((pitch(&l[2000..9600]) - 440.0).abs() < 1.0);
+}
+
+#[test]
+fn unison_spreads_pitch_and_places_copies_across_the_field() {
+    let mut s = Synth::new(SR);
+    let mut p = osc(Wave::Sine);
+    p.unison = 2;
+    p.spread = 1200.0; // an octave from lowest to highest: -600 and +600 cents
+    p.width = 100.0;
+    p.envelope.sustain = 1.0;
+    s.set_patch(patch(vec![p]));
+    s.note_on(1, 440.0, 1.0, 100.0, 60.0, 0);
+    let (l, r) = render(&mut s, 24000);
+    // The lowest copy is hard left, the highest hard right
+    assert!((pitch(&l[4800..24000]) - 440.0 * 2f64.powf(-0.5)).abs() < 1.0);
+    assert!((pitch(&r[4800..24000]) - 440.0 * 2f64.powf(0.5)).abs() < 1.0);
+    // ... each at 1/sqrt(2)
+    assert!((peak(&l[4800..24000]) as f64 - 1.0 / 2f64.sqrt()).abs() < 0.01);
+}
+
+#[test]
+fn typed_edits_glide_while_notes_sound() {
+    let mut s = Synth::new(SR);
+    let mut p = osc(Wave::Square);
+    p.envelope.sustain = 1.0;
+    p.volume = 50.0;
+    s.set_patch(patch(vec![p]));
+    s.note_on(1, 100.0, 1.0, 100.0, 60.0, 0);
+    render(&mut s, 4800);
+    p.volume = 100.0;
+    s.set_patch(patch(vec![p]));
+    let (l, _) = render(&mut s, 9600);
+    let sq = 1.0 / 1.179;
+    assert!(peak(&l[0..100]) < 0.6 * sq as f32);
+    assert!((peak(&l[8000..9600]) as f64 - sq).abs() < 0.02);
+}
+
+#[test]
+fn glide_moves_the_pitch() {
+    let mut s = Synth::new(SR);
+    let mut p = osc(Wave::Sine);
+    p.envelope.sustain = 1.0;
+    s.set_patch(patch(vec![p]));
+    s.note_on(1, 220.0, 1.0, 100.0, 60.0, 0);
+    s.glide(1, 440.0, 4800, 0.1);
+    let (l, _) = render(&mut s, 24000);
+    assert!((pitch(&l[1000..4800]) - 220.0).abs() < 1.0);
+    assert!((pitch(&l[12000..24000]) - 440.0).abs() < 1.0);
+}
+
+#[test]
+fn a_full_pool_steals_the_oldest() {
+    let mut s = Synth::new(SR);
+    s.set_patch(patch(vec![osc(Wave::Sine)]));
+    for id in 0..(super::MAX_VOICES as u32 + 1) {
+        s.note_on(id, 220.0, 0.1, 100.0, 60.0, id as u64);
+    }
+    render(&mut s, 256);
+    let mut ended = [0u32; 4];
+    assert_eq!(s.take_ended(&mut ended), 1);
+    assert_eq!(ended[0], 0);
+    assert_eq!(s.active_voices(), super::MAX_VOICES);
+}
+
+#[test]
+fn malformed_patches_are_refused() {
+    assert!(Patch::decode(&[1.0, 9.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).is_none());
+    assert!(Patch::decode(&[2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).is_none());
+    assert!(Patch::decode(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).is_some());
+}
