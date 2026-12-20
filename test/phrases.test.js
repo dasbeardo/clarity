@@ -167,7 +167,10 @@ loop dawn
       ['verse-a', 'tok-variableName'], ['verse-a', 'tok-variableName'],
     ]);
     const tidy = text.replace('\nloop', '\n\nloop') + '\n';
-    expect(formatDocument(text.replace(/^ +/gm, '\t'))).toBe(tidy);
+    // Tabs come out as two spaces a level; a ragged mix of tabs and
+    // spaces is aligned by what each row is
+    expect(formatDocument(text.replace(/^ +/gm, m => '\t'.repeat(m.length / 2)))).toBe(tidy);
+    expect(formatDocument(text.replace(/^ +/gm, m => '\t' + ' '.repeat(Math.max(0, m.length - 3))))).toBe(tidy);
     expect(formatDocument(tidy)).toBe(tidy);
     expect(parser.parse(tidy).errors).toEqual([]);
   });

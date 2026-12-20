@@ -236,6 +236,16 @@ class Parser {
         continue;
       }
       if (/^\s*(track|phrase)(?:\s|$)/.test(line) && !this.context.currentComponent) {
+        // A stray track or phrase ends any skipping, as any other line
+        // would; at the margin it also closes the block above it, and the
+        // lines indented under it are skipped like any unknown section's
+        const indent = this._getIndent(line);
+        const skip = this.context.skipIndent;
+        if (skip !== null && indent <= skip) this.context.skipIndent = null;
+        if (indent === 0) {
+          this._closeBlocks();
+          this.context.skipIndent = 0;
+        }
         this.context.addError(/^\s*track/.test(line)
           ? 'Indent each track under a loop, e.g. "loop dusk" then "  track bass".'
           : 'Indent each phrase directly under a track, e.g. "track keys" then "phrase verse".');
