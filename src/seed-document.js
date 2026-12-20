@@ -1,7 +1,8 @@
 /**
  * Seed document — the instrument users see on first launch, and the
  * fixture the test suite parses. If a DSL change breaks this document,
- * CI fails.
+ * CI fails. It also shows a newcomer a filter, an effect and a ranged
+ * variable (a slider), so keep those in it.
  */
 const SEED_DOCUMENT_LINES = [
   '# Play notes on the letter keys. Hold a number key (1-8) for a chord.',
@@ -11,6 +12,9 @@ const SEED_DOCUMENT_LINES = [
   '',
   'variable lead_volume = 50 [0, 100]',
   'variable bass_volume = 45 [0, 100]',
+  '',
+  '# Brightness moves the filter (tone, below)',
+  'variable brightness = 3200 [300, 9000]',
   '',
   'oscillator lead',
   '  wave triangle',
@@ -32,11 +36,21 @@ const SEED_DOCUMENT_LINES = [
   '  depth vibrato_depth * 0.5',
   '  wave sine',
   '',
+  'lowpass tone',
+  '  frequency brightness',
+  '  resonance 2',
+  '',
+  'reverb room',
+  '  mix 14',
+  '  decay 1400',
+  '',
   'master',
   '  volume 80',
   '  attack 10',
   '  sustain 100',
   '  release 500',
+  '  filter tone',
+  '  effect room',
   '  leading on',
   '  register c4',
   '',
