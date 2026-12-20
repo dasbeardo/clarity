@@ -57,7 +57,10 @@ oscillator lead
 
   <h2 id="mistakes">Mistakes</h2>
   <p>An unknown word, a missing name or a bad value is underlined, with the reason under the editor. A number outside its range is clamped and marked with a warning. The rest of the instrument keeps playing.</p>
-  <p><strong>Format Document</strong> in the command palette, or <kbd>Shift + Alt + F</kbd>, tidies indents and blank lines.</p>
+  <p><strong>Format Document</strong> in the command palette, or <kbd>Shift + Alt + F</kbd>, tidies indents and blank lines. It never changes what the document means: a line it doesn't recognise, such as a misspelled section, stays where it is so its error stays in view.</p>
+
+  <h3>Adding a component</h3>
+  <p>The row of pieces at the top of the panel holds every kind of component. Drag one into the text and a line shows where it will land, always between sections. Drop it on <code>master</code> to attach a filter or effect to master instead. Click or tap a piece to add it at the end. Each one arrives with a fresh name and its usual starting lines.</p>
 
   <h2 id="colours">Section colours</h2>
   <p>Every section has a colour. It marks the section's heading in the editor, its part of the panel and the keys it defines on the strip. Sections are coloured in turn. To pin one, write <code>color</code> with a palette name (<code>yellow</code>, <code>blue</code>, <code>green</code>, <code>red</code>, <code>pink</code>, <code>orange</code>) or any CSS colour.</p>
