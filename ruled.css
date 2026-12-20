@@ -168,23 +168,24 @@
 :root[data-theme="ruled"] .topbar-links a:hover { color: var(--magenta); text-decoration: none; }
 
 /* --------------------------------------------------------------------------
-   The page, wide: palette | document (Terrain under it) | instrument, the
-   chord cell over the instrument, the keyboard strip along the bottom
+   The page, wide: palette | document | instrument, with the chord and
+   Terrain side by side over the instrument, the keyboard strip along the
+   bottom. The document has its column to itself, top to bottom.
    -------------------------------------------------------------------------- */
 :root[data-theme="ruled"][data-layout="wide"] body { padding: 24px var(--page-pad); }
 :root[data-theme="ruled"][data-layout="wide"] .topbar { grid-template-columns: calc(var(--col-palette) + var(--col-doc)) 1fr auto; height: 96px; }
 :root[data-theme="ruled"][data-layout="wide"] .container {
   display: grid;
-  grid-template-columns: var(--col-palette) var(--col-doc) minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: var(--col-palette) var(--col-doc) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
 }
-:root[data-theme="ruled"][data-layout="wide"] .container > .palette-pane { grid-column: 1; grid-row: 1 / 4; }
+:root[data-theme="ruled"][data-layout="wide"] .container > .palette-pane { grid-column: 1; grid-row: 1 / 3; }
 :root[data-theme="ruled"][data-layout="wide"] .container > .left-pane { grid-column: 2; grid-row: 1 / 3; }
 :root[data-theme="ruled"][data-layout="wide"] .container > .right-pane { display: contents; }
-:root[data-theme="ruled"][data-layout="wide"] #waveform-container { grid-column: 2; grid-row: 3; }
 :root[data-theme="ruled"][data-layout="wide"] #note-display { grid-column: 3; grid-row: 1; }
-:root[data-theme="ruled"][data-layout="wide"] .container > .middle-pane { grid-column: 3; grid-row: 2 / 4; }
+:root[data-theme="ruled"][data-layout="wide"] #waveform-container { grid-column: 4; grid-row: 1; }
+:root[data-theme="ruled"][data-layout="wide"] .container > .middle-pane { grid-column: 3 / 5; grid-row: 2; }
 
 :root[data-theme="ruled"] .palette-pane,
 :root[data-theme="ruled"] .left-pane,
@@ -256,7 +257,7 @@
 :root[data-theme="ruled"] #doc-notice { background: none; border-top: var(--rule); padding: 8px 24px; font-size: 12px; }
 :root[data-theme="ruled"] #parse-status { color: var(--magenta); }
 
-/* Terrain, under the document */
+/* Terrain: beside the chord, over the instrument (wide); its own tab (tabs) */
 :root[data-theme="ruled"] .waveform-container {
   border: 0;
   border-top: var(--rule);
@@ -265,7 +266,8 @@
   background: none;
 }
 :root[data-theme="ruled"] #waveform-canvas { background: none; }
-:root[data-theme="ruled"][data-layout="wide"] #waveform-canvas { max-height: 172px; }
+:root[data-theme="ruled"][data-layout="wide"] .waveform-container { border-top: 0; border-bottom: var(--rule); display: flex; align-items: center; justify-content: center; }
+:root[data-theme="ruled"][data-layout="wide"] #scope-cycle { width: min(100%, 300px); }
 
 /* --------------------------------------------------------------------------
    The chord cell: what's playing (or master's chord) large
@@ -752,3 +754,16 @@
 :root[data-theme="ruled"][data-layout="player"] .topbar-links a { padding: 0; font-size: 14px; }
 :root[data-theme="ruled"][data-layout="player"] .player-starters { margin: 0; padding: 0 16px; border-bottom: var(--rule); }
 :root[data-theme="ruled"][data-layout="player"] .left-pane { border-left: 0; }
+
+/* --------------------------------------------------------------------------
+   The document column, set apart (wide): heavy rules either side and more
+   room inside. No fill: the paper stays white.
+   -------------------------------------------------------------------------- */
+:root[data-theme="ruled"] { --col-doc: clamp(384px, 30vw, 520px); --doc-rule: 2px solid var(--ink); }
+:root[data-theme="ruled"][data-layout="wide"] .left-pane { border-left: var(--doc-rule); border-right: var(--doc-rule); }
+:root[data-theme="ruled"][data-layout="wide"] #parameters .cm-content { padding: 24px 28px 24px 8px; }
+/* the instrument's own left rule would double the document's */
+:root[data-theme="ruled"][data-layout="wide"] .note-display,
+:root[data-theme="ruled"][data-layout="wide"] .middle-pane { border-left: 0; }
+/* the header's divider continues the document's right-hand rule */
+:root[data-theme="ruled"][data-layout="wide"] .topbar-title { border-left: var(--doc-rule); margin-left: -2px; }
