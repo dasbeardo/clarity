@@ -125,10 +125,13 @@ impl FdnReverb {
         }
         let side = |s: usize| DIFFUSER_MS[s].iter().map(|m| Allpass::new(ms(*m), DIFFUSION)).collect::<Vec<_>>();
         let pre = ms(PREDELAY_MS);
+        let mod_depth = sample_rate * 0.0006; // +-0.6 ms
+        // Keep the usual line sizes, but allow the full swing at high rates.
+        let margin = (mod_depth.ceil() as usize).max(64);
         let mut r = FdnReverb {
             sample_rate,
             lengths,
-            lines: lengths.iter().map(|n| DelayLine::new(*n as usize + 64)).collect(),
+            lines: lengths.iter().map(|n| DelayLine::new(*n as usize + margin)).collect(),
             damp: [0.0; 8],
             gains: [0.0; 8],
             damp_coef: 0.3,
@@ -137,7 +140,7 @@ impl FdnReverb {
             predelay_samples: pre as f64,
             phase: 0.0,
             mod_rate: (2.0 * PI * 0.31) / sample_rate,
-            mod_depth: sample_rate * 0.0006, // +-0.6 ms
+            mod_depth,
             decay: -1.0,
         };
         r.set_decay(1.5);

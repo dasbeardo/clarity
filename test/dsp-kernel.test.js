@@ -66,6 +66,24 @@ describe('the Rust kernel', () => {
     for (let i = 0; i < n; i++) expect(driven[i]).toBeCloseTo(d1.tick(x[i], 60), 5);
   });
 
+  it.each([176400, 192000])('keeps the early reflections independent of modulation at %i Hz', rate => {
+    // No delay line should answer in the first 30 ms, even at full sway.
+    const impulse = new Float32Array(rate * 0.03);
+    impulse[0] = 1;
+    function early(wait) {
+      const room = new FDNReverb(rate);
+      const right = new Float32Array(impulse.length);
+      room.process(null, null, new Float32Array(Math.round(rate * wait)), null, 1.5);
+      room.process(null, impulse, new Float32Array(impulse.length), right, 1.5);
+      room.free();
+      return right;
+    }
+    const start = early(0);
+    const crest = early(0.25 / 0.31); // quarter turn of the 0.31 Hz modulation
+    expect(start.some(x => x !== 0)).toBe(true);
+    expect(Math.max(...crest.map((x, i) => Math.abs(x - start[i])))).toBe(0);
+  });
+
   it('a room with no input rings out to silence', () => {
     const room = new FDNReverb(SR);
     const block = new Float32Array(128);
