@@ -203,6 +203,7 @@
 :root[data-theme="ruled"] .palette-pane { padding: 0 16px 16px 0; overflow-y: auto; }
 :root[data-theme="ruled"] .component-tray { gap: 0; padding: 0; }
 :root[data-theme="ruled"] .tray-group { gap: 0; padding: 14px 0 12px; border-bottom: var(--rule); }
+:root[data-theme="ruled"] .tray-heading { padding: 14px 0 12px; border-bottom: var(--rule); font-size: var(--label-size); font-weight: 500; }
 :root[data-theme="ruled"] .tray-group:last-child { border-bottom: 0; }
 :root[data-theme="ruled"] .tray-group-name {
   margin: 0 0 6px;
@@ -213,6 +214,7 @@
 :root[data-theme="ruled"] .tray-pieces { margin: 0; gap: 0; }
 :root[data-theme="ruled"] .tray-piece {
   padding: 1px 0;
+  text-align: left;
   font-family: var(--font-ui);
   font-size: 14px;
   font-weight: 400;

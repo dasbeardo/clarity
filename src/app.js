@@ -50,6 +50,8 @@ import { variableLinks, goToVariable, goToDefinitionCommand } from './editor/var
 import { createSequencer } from './ui/sequencer.js';
 import { setupController, toggleController, refreshController, controllerMIDI, controllerDevices } from './ui/controller-view.js';
 
+let palette = null; // the component palette, which follows the cursor (src/ui/tray.js)
+
 // ============================================================================
 // BOOTSTRAP
 // ============================================================================
@@ -74,7 +76,7 @@ function initializeNewArchitecture() {
     });
   }
   const tray = document.getElementById('component-tray');
-  if (tray) initTray(tray, () => editorView);
+  if (tray) palette = initTray(tray, () => editorView);
   // The parser resets its store on every keystroke. The engine keeps its
   // own, so a half-typed score can't change the patch a loop is playing
   const engine = initializeAudioEngine(audioContext, new InstanceStore());
@@ -1060,6 +1062,7 @@ function onDocChanged(update) {
 }
 
 function onCursorLine(lineNumber, update) {
+  palette?.refresh();
   const fromPanel = update.transactions.some(tr => tr.annotation(uiEditAnnotation));
   if (fromPanel) return;
   if (update.docChanged) return; // scheduleSync's full sync rebuilds the panel

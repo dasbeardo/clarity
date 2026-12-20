@@ -2441,6 +2441,15 @@ body {
   gap: var(--space-5);
   padding: var(--space-3) var(--space-4) var(--space-5);
 }
+/* What the palette offers depends on the cursor: its heading names the
+   block or setting (none outside a block) */
+.tray-heading {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
 /* Each group: its name, then its pieces, one under another */
 .tray-group {
   display: flex;
@@ -2461,6 +2470,7 @@ body {
   margin-bottom: var(--space-1);
 }
 .tray-piece {
+  text-align: left;
   font-family: 'Fredoka Variable', var(--font-ui);
   font-weight: 600;
   font-size: 17px;
