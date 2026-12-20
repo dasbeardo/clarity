@@ -2,6 +2,7 @@ import { PRESETS } from '../../presets.js';
 import source from '../../../docs/guide.md?raw';
 import { readGuide } from './book.js';
 import { drawScore } from './diagram.js';
+import { drawFourths } from './fourths.js';
 import './reader.css';
 
 const book = readGuide(source);
@@ -63,7 +64,7 @@ function example(text, openScore) {
 
 // Keep the chapter in memory between visits so the player can return
 // to the instructions after trying a score. No URL or storage changes.
-export function mountGuide(root, { close, openScore } = {}) {
+export function mountGuide(root, { close, openScore, chapter } = {}) {
   root.classList.add('guide-reader');
   root.setAttribute('aria-label', book.title);
   const header = element('header');
@@ -108,6 +109,7 @@ export function mountGuide(root, { close, openScore } = {}) {
     article.replaceChildren(heading);
     for (const block of blocks) {
       article.append(block.type === 'score' ? example(block.text, openScore) : prose(block));
+      if (title === 'Fourths' && block === blocks[0]) article.append(drawFourths());
       // The walkthrough follows the complete, playable starter.
       const preset = PRESETS.find(p => block.text.includes('**starters → ' + p.name + '**'));
       if (preset) {
@@ -137,5 +139,8 @@ export function mountGuide(root, { close, openScore } = {}) {
   }
 
   root.replaceChildren(header, nav, article);
-  show(lastChapter, true);
+  // An explicit lesson starts at the top. Music guide resumes the last page.
+  const requested = book.chapters.findIndex(entry => entry.title === chapter);
+  if (requested >= 0) show(requested);
+  else show(lastChapter, true);
 }

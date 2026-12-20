@@ -15,6 +15,7 @@
  * Everything that follows the document re-reads its component from the
  * store by name, so typed numbers move held notes as variables do.
  */
+import { createWire } from './wire/index.js';
 import { createH1 } from './h1/index.js';
 import { resolveAttr, resolveNumeric, voiceValues } from './resolve.js';
 import { EnvelopeTracker, scheduleADS } from './envelopes.js';
@@ -127,6 +128,8 @@ export class Voice {
     this._nodes = []; // everything to disconnect at reap
   }
 
+  get model() { return this._model?.model; }
+
   get scopeKey() {
     return this.instrumentScope || this.keyScope || this.noteScope;
   }
@@ -137,7 +140,7 @@ export class Voice {
   }
 
   _levelOfVoice() {
-    // h1 already shapes the strike and level with MIDI velocity.
+    // A modeled instrument already shapes the strike and level with MIDI velocity.
     return (this._model ? 1 : this.velocity / 127) * balanceGain(this.store, this.chordSize);
   }
 
@@ -218,7 +221,8 @@ export class Voice {
   _buildModel(component, when) {
     const { ctx, store, instrumentScope: scope } = this;
     const values = c => Object.values(voiceValues(store, c, scope));
-    const osc = createH1(ctx, {
+    const create = component.model === 'wire' ? createWire : createH1;
+    const osc = create(ctx, {
       model: component.model, values: values(component), when,
       midi: Math.round(this.env.midi), velocity: this.velocity / 127,
       onError: this.onVoiceError,

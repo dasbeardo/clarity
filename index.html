@@ -29,6 +29,7 @@
           <path d="m16 9 6 6m0-6-6 6"/>
         </svg>
       </button>
+      <button id="back-to-score" hidden>back to score</button>
       <button data-action="loop" title="Add a loop to this instrument">+ loop</button>
       <button data-action="share" title="Copy a link that opens this exact instrument">share</button>
       <button data-action="starters" title="Open a starter instrument">starters</button>
@@ -143,6 +144,7 @@
     </div>
     <div class="loop-score">
       <div id="loop-parts" role="group" aria-label="Tracks" hidden></div>
+      <div id="play-bars" hidden aria-hidden="true"></div>
       <div class="loop-viewport">
         <div class="loop-track">
           <div id="loop-notes" role="group" aria-label="Loop events"></div>
@@ -165,6 +167,28 @@
       <button type="button" class="audition-cancel">cancel</button>
       <button type="button" class="audition-keep">keep</button>
     </div>
+  </section>
+
+  <section id="play-surface" aria-label="Play along" hidden>
+    <div id="play-sound">
+      <h2><span id="play-name"></span> <small id="play-model"></small></h2>
+      <div class="voice-print" hidden></div>
+      <div id="play-controls" hidden>
+        <label>damp <output for="play-damp"></output>
+          <input id="play-damp" aria-label="Damp" type="range" min="0" max="100">
+        </label>
+        <label>pair <output for="play-pair"></output>
+          <input id="play-pair" aria-label="Pair" type="range" min="0" max="100">
+        </label>
+      </div>
+    </div>
+    <div id="play-layout" role="group" aria-label="Playing surface">
+      <button type="button" id="play-piano">piano</button>
+      <span aria-hidden="true">/</span>
+      <button type="button" id="play-fourths">fourths</button>
+      <span title="Play without adding notes to the score">try only</span>
+    </div>
+    <div id="fourths-grid" role="group" aria-label="Fourths in semitone steps"></div>
   </section>
 
   <!-- Keyboard strip: chord keys first, then every note key low to high -->
@@ -221,7 +245,21 @@
     <button class="key-page" type="button" id="keys-higher" aria-label="Next keys">
       <svg width="16" height="20" viewBox="0 0 16 20" aria-hidden="true"><path d="M5 3l6 7-6 7" stroke="currentColor" stroke-width="2" fill="none"/></svg>
     </button>
+    <button id="play-expand" type="button" aria-label="Open Fourths playing surface" title="Play a larger piano or a grid in fourths" aria-controls="play-surface" aria-expanded="false">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <path d="M3 4h6v6H3zm0 10h6v6H3zm11 0h6v6h-6zM13 10l8-8m-7 0h7v7"/>
+      </svg>
+      <span>fourths</span>
+    </button>
   </footer>
+  <div id="play-readout" hidden>
+    <div id="play-register">
+      octave
+      <button id="play-lower" aria-label="Lower octave">−</button>
+      <button id="play-higher" aria-label="Higher octave">+</button>
+    </div>
+    <div id="play-notes" aria-label="Held notes"></div>
+  </div>
 
   <!-- Command Modal -->
   <div id="command-modal" class="hidden">

@@ -11,8 +11,8 @@
  * note can no longer strand voices.
  *
  * Node topology:
- *   voices -> busIn -> [compressor?] -> [filter?] -> [effect?] -> [limiter?]
- *          -> [tremolo?] -> chainOut -> masterGain -> destination
+ *   voices -> busIn -> [compressor?] -> [filter?] -> [effect?] -> [tremolo?]
+ *          -> [limiter?] -> chainOut -> masterGain -> destination
  * busIn and masterGain persist across edits (voices connect to busIn; the
  * visualizer taps masterGain). When the chain's structure changes (a
  * processor added, removed, retyped or rewired), a new chain is built
@@ -188,21 +188,24 @@ export class AudioEngine {
     const refs = this._masterRefs();
     const chain = { input: this.busIn, processors: [], modulators: [], signature: this._chainSignature() };
 
-    // busIn -> [compressor] -> [filter] -> [effect] -> [limiter] -> [tremolo] -> out
+    // busIn -> [compressor] -> [filter] -> [effect] -> [tremolo] -> [limiter] -> out
     let tail = this.busIn;
     const append = (name, processor) => {
+      chain.first ??= processor.input;
       tail.connect(processor.input);
       tail = processor.output;
       chain.processors.push({ name, processor });
     };
+    // A master tail can outlast the last stereo voice. Keep its width
+    // unless a downstream panner needs the distinction between mono and stereo.
+    const stereo = !refs.effect || this.store.getComponent(refs.effect)?.type !== 'pan';
     for (const name of [refs.compressor, refs.filter, refs.effect]) {
       if (!name) continue;
       const component = this.store.getComponent(name);
       if (!component || roleOf(component.type) !== ComponentRole.PROCESSOR) continue;
-      const processor = createProcessor(ctx, this.store, component, null, { when: t, env: this._masterEnv() });
+      const processor = createProcessor(ctx, this.store, component, null, { when: t, env: this._masterEnv(), stereo });
       if (processor) append(name, processor);
     }
-    if (this._masterSetting('limiter') === 'on') append(null, createLimiter(ctx));
 
     const mods = this._masterVolumeModulations();
     if (mods.length) {
@@ -214,10 +217,13 @@ export class AudioEngine {
         modulator.connect(tremolo.gain, 'percentage', 1, t, () => amountOf(this.store, mod, null));
         chain.modulators.push(modulator);
       }
+      chain.first ??= tremolo;
       tail.connect(tremolo);
       tail = tremolo;
       chain.tremolo = tremolo;
     }
+
+    if (this._masterSetting('limiter') === 'on') append(null, createLimiter(ctx));
 
     // Crossfade: the new chain fades in as the old one fades out
     chain.out = ctx.createGain();
@@ -242,7 +248,7 @@ export class AudioEngine {
   }
 
   _disposeChain(chain) {
-    const first = chain.processors[0]?.processor.input || chain.tremolo || chain.out;
+    const first = chain.first || chain.out;
     try { chain.input.disconnect(first); } catch (e) { /* fine */ }
     for (const { processor } of chain.processors) processor.dispose();
     for (const modulator of chain.modulators) modulator.dispose();
@@ -674,8 +680,16 @@ export class AudioEngine {
 
     // An inaudible comparison must never steal an audible note. Among
     // audible voices, steal the nearest release first, then the oldest held.
-    if (this.voices.size >= this.maxVoices) {
-      const victim = this._stealCandidate();
+    // Leave eight of Wire’s 32 physical slots for overlapping steal fades.
+    // Limit only this model. A full Wire bank must never evict a non-Wire key.
+    let bankFull = false;
+    if (patch?.store.getInstrumentVoice(patch.scopeKey)?.model === 'wire') {
+      let count = 0;
+      for (const voice of this.voices.values()) if (voice.model === 'wire') count++;
+      bankFull = count >= 24;
+    }
+    if (bankFull || this.voices.size >= this.maxVoices) {
+      const victim = this._stealCandidate(bankFull ? 'wire' : null);
       if (!audible && victim?.audible) return null;
       if (victim) {
         if (victim.releaseAt > this.audioContext.currentTime) victim.onSteal?.();
@@ -723,10 +737,11 @@ export class AudioEngine {
     return voice.id;
   }
 
-  _stealCandidate() {
+  _stealCandidate(model) {
     let released = null;
     let held = null;
     for (const voice of this.voices.values()) {
+      if (model && voice.model !== model) continue;
       if (!voice.audible) return voice;
       if (voice.released) {
         if (!released || (voice.endTime ?? Infinity) < (released.endTime ?? Infinity)) released = voice;

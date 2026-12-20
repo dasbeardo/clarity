@@ -137,7 +137,7 @@ describe('Voice editing', () => {
     expect(tokens).toContainEqual(['kalimba', 'tok-string']);
   });
 
-  it.each(['Kalimba', 'Aurora'])('adds %s from the slash palette in one undoable edit', label => {
+  it.each(['Wire', 'Kalimba', 'Aurora'])('adds %s from the slash palette in one undoable edit', label => {
     const model = label.toLowerCase();
     const doc = `instrument ${model}\n  voice ${model}`;
     new Parser(schemas, instanceStore).parse(doc);

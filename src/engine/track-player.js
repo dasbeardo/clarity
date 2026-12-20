@@ -240,7 +240,7 @@ export class TrackPlayer {
 
   // A preview belongs to a track, never the whole instrument definition.
   // Other tracks and live keys using the same patch are left alone.
-  previewInstrument(name, patch) {
+  previewInstrument(name, patch, pattern = null) {
     if (!this.running) return;
     const original = this._parts.get(name);
     if (!original) return this.cancelInstrument();
@@ -248,9 +248,13 @@ export class TrackPlayer {
     else this.cancelInstrument();
     const now = this.clock.currentTime;
     original.setAudible(false, now);
-    const take = original.previewInstrument(patch, now);
+    const take = original.previewInstrument(patch, now, pattern);
     take.setAudible(true, now);
     this._trial = { name, original, take };
+  }
+
+  previewPosition() {
+    return this._trial?.take.position();
   }
 
   compareInstrument(hearOriginal) {

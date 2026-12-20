@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { EditorState } from '@codemirror/state';
+import { content as help } from '../src/ui/help.js';
+import { selectionSpan } from '../src/editor/selection-audition.js';
+import { rowNotes, shapes } from '../src/ui/guide/fourths.js';
 import { PRESETS } from '../src/presets.js';
 import source from '../docs/guide.md?raw';
 import { InstanceStore } from '../src/dsl/instance-store.js';
@@ -15,6 +19,34 @@ const examples = readGuide(source).chapters.flatMap(({ title, blocks }) =>
 const score = name => examples.find(({ text }) => text.split('\n').includes(`loop ${name}`)).text;
 
 describe('Music guide', () => {
+  it('opens a real guide chapter from each Help shortcut', () => {
+    const lessons = [...help().matchAll(/data-chapter="([^"]+)"/g)].map(match => match[1]);
+    expect(lessons).toEqual(['Fourths', 'Wire', 'Hear selection', 'Parts']);
+    const { chapters } = readGuide(source);
+    for (const title of lessons) expect(chapters.filter(c => c.title === title)).toHaveLength(1);
+    for (const [, name] of source.matchAll(/\*\*starters → ([^*]+)\*\*/g)) {
+      expect(PRESETS.some(p => p.name === name)).toBe(true);
+    }
+  });
+
+  it('teaches the same two-row hand shape a whole tone higher', () => {
+    const [major, minor, higher] = shapes;
+    expect(shapes.map(s => s.pads.map(i => rowNotes[i]))).toEqual([
+      ['C3', 'E3', 'G3'], ['C3', 'E♭3', 'G3'], ['D3', 'F♯3', 'A3'],
+    ]);
+    expect(higher.pads).toEqual(major.pads.map(i => i + 2));
+    expect(minor.pads[1]).toBe(major.pads[1] - 1);
+  });
+
+  it('finds the five-step Hear selection exercise in the shipped Wire starter', () => {
+    const doc = PRESETS.find(p => p.name === 'Wire').doc;
+    const anchor = doc.indexOf('note g4 for 2');
+    const head = doc.indexOf('note a4 for 2', anchor) + 'note a4 for 2'.length;
+    const state = EditorState.create({ doc, selection: { anchor, head } });
+    const track = parse(doc).loop.tracks.find(t => t.name === 'melody');
+    expect(selectionSpan(state, track)?.steps).toBe(5);
+  });
+
   it('keeps score indentation and separates the exercise from the copyable text', () => {
     const guide = readGuide([
       '# Music', '', '## Start', '', '### Listen', '', 'Play once.', '',

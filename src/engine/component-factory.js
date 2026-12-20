@@ -380,15 +380,25 @@ export function createModulatorFor(ctx, store, name, scopeKey, env = {}, seen = 
 function workletNode(ctx, name, options) {
   const node = new AudioWorkletNode(ctx, name, { numberOfInputs: 1, numberOfOutputs: 1, ...options });
   node.stopProcessing = () => { try { node.port.postMessage({ stop: true }); } catch (e) { /* fine */ } };
+  // A processor that fails restarts itself (see survive in ./dsp/worklet.js);
+  // say so, since the one silent block and the lost tail would otherwise
+  // have no explanation. A processor the browser ends cannot restart.
+  if (node.port) {
+    node.port.onmessage = (e) => {
+      if (e.data?.error) console.warn(`Clarity's ${name} restarted after an error: ${e.data.error}`);
+    };
+  }
+  node.onprocessorerror = () => console.warn(`Clarity's ${name} stopped after an error and is silent until the sound is rebuilt`);
   return node;
 }
 
-function buildFilter(ctx, store, component, scopeKey) {
+function buildFilter(ctx, store, component, scopeKey, stereo) {
   const num = reader(store, component, scopeKey);
   if (usesNewEngine(ctx)) {
     // The new engine's state-variable filter: same cutoff and resonance,
     // smoother sweeps and a resonance that rounds off instead of whistling
     const filter = workletNode(ctx, 'clarity-filter', {
+      ...(stereo && { outputChannelCount: [2] }),
       processorOptions: { mode: component.type },
       parameterData: { frequency: num('frequency'), resonance: num('resonance') },
     });
@@ -549,7 +559,7 @@ function buildDelay(ctx, store, component, scopeKey) {
   const delay = ctx.createDelay(2.0);
   delay.delayTime.value = Math.min(2, Math.max(0.001, num('time') / 1000));
   const feedbackGain = ctx.createGain();
-  const feedback = Math.min(0.95, num('feedback') / 100);
+  const feedback = Math.min(0.95, Math.max(0, num('feedback') / 100));
   const nodes = [...shell.nodes, delay, feedbackGain];
   let feedbackParam = feedbackGain.gain;
   let feedbackSource = null;
@@ -705,7 +715,7 @@ function distortionCurve(amount) {
 // Decimating on phase 3 leaves (47 - 3) / 4 samples to match at the mixer.
 const DRIVE_LATENCY_SAMPLES = 11;
 
-function buildDistortion(ctx, store, component, scopeKey) {
+function buildDistortion(ctx, store, component, scopeKey, stereo) {
   const num = reader(store, component, scopeKey);
   const useDrive = usesNewEngine(ctx);
   const shell = wetDryShell(ctx, num('mix'), useDrive ? DRIVE_LATENCY_SAMPLES : 0);
@@ -718,7 +728,10 @@ function buildDistortion(ctx, store, component, scopeKey) {
   if (useDrive) {
     // The same curve, run at four times the sample rate: heavy settings
     // stay free of the harsh aliasing a plain waveshaper adds
-    const shaper = workletNode(ctx, 'clarity-drive', { parameterData: { amount } });
+    const shaper = workletNode(ctx, 'clarity-drive', {
+      ...(stereo && { outputChannelCount: [2] }),
+      parameterData: { amount },
+    });
     driveGain.connect(shaper);
     shaper.connect(shell.wet);
     const amountParam = shaper.parameters.get('amount');
@@ -818,13 +831,13 @@ export function processorSignature(component, store = null, ctx = null) {
  * The result: { input, output, params, signature, refresh(), release(when),
  * stop(at), tail(), dispose() }.
  */
-export function createProcessor(ctx, store, component, scopeKey, { when = ctx.currentTime, env = {} } = {}) {
+export function createProcessor(ctx, store, component, scopeKey, { when = ctx.currentTime, env = {}, stereo = false } = {}) {
   const build = PROCESSOR_BUILDERS[component.type];
   if (!build) {
     console.warn(`No processor builder for component type "${component.type}"`);
     return null;
   }
-  const built = build(ctx, store, component, scopeKey);
+  const built = build(ctx, store, component, scopeKey, stereo);
   const modulators = [];
 
   for (const { attr, ref, unit } of liveModulationsOf(store, component)) {
@@ -853,9 +866,19 @@ export function createProcessor(ctx, store, component, scopeKey, { when = ctx.cu
       const now = currentComponent(store, component);
       for (const [attrName, param] of Object.entries(built.params || {})) {
         const scale = built.paramScale?.[attrName] ?? 1;
-        const raw = resolveNumeric(store, now.attributes[attrName], scopeKey, param.value / scale);
+        // An omitted line means the same as a fresh load. Keep the last
+        // value only while a written reference cannot yet be resolved.
+        const written = now.attributes[attrName];
+        const raw = written == null ? schemaDefault(component.type, attrName)
+          : resolveNumeric(store, written, scopeKey, param.value / scale);
         const target = raw * scale;
-        if (Math.abs(target - param.value) > 1e-6) smoothSet(ctx, param, target);
+        // Match the bounds used at construction for mix, pan, delay time
+        // and feedback. Clamp at the destination, never on a shared variable.
+        const range = COMPONENT_SCHEMAS[component.type].attributes[attrName];
+        const bounded = attrName === 'mix' || attrName === 'position'
+          || (component.type === 'delay' && (attrName === 'time' || attrName === 'feedback'));
+        const value = bounded ? Math.max(range.min * scale, Math.min(range.max * scale, target)) : target;
+        if (Math.abs(value - param.value) > 1e-6) smoothSet(ctx, param, value);
       }
       if (built.update) built.update();
       for (const modulator of modulators) modulator.refresh();

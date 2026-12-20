@@ -1,0 +1,57 @@
+.fourths {
+  --pad-ink: var(--track-ink, var(--spray-yellow, var(--accent)));
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--text);
+  border-left: 1px solid var(--text);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.fourths:not([hidden]) { display: grid; }
+
+.fourths-pad {
+  appearance: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  border-right: 1px solid var(--text);
+  border-bottom: 1px solid var(--text);
+  color: var(--text);
+  background: var(--bg-deep);
+  font: 700 clamp(12px, min(4.8cqi, 5.2svh), 22px)/1 var(--font-ui);
+  white-space: nowrap;
+  touch-action: none;
+  cursor: pointer;
+}
+.fourths-pad.accidental {
+  background: color-mix(in srgb, var(--pad-ink) 12%, var(--bg-deep));
+}
+.fourths-pad[aria-pressed=true] {
+  background: color-mix(in srgb, var(--pad-ink) 78%, white);
+  color: #151515;
+}
+.fourths-pad[aria-pressed=true]::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: calc(50% - 1px);
+  height: 21%;
+  border-left: 2px solid currentColor;
+}
+.fourths-pad:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}

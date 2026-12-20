@@ -23,50 +23,28 @@ npm run dev</pre>
 
 export function content() {
   return `
-    <p class="help-lede">Clarity is a synthesizer you write. The text on the left is the instrument:
-    change a line and you hear it. The panel beside it shows a control for each number, and moving one rewrites the text.</p>
-
-    <p><button class="help-link" type="button" data-action="guide"><strong>Music guide</strong> · loops, songs, sounds and playing live</button></p>
+    <p class="help-lede">Clarity is a synthesizer you write. Change a number to hear the difference.
+    Move a control and the text follows.</p>
 
     <h3>make a sound</h3>
-    <p>Click the keyboard strip along the bottom, then play your computer keys. The letter rows are notes,
-    from C3 on <kbd>Z</kbd> upwards. In the starting document, hold a number key from <kbd>1</kbd> to <kbd>8</kbd>
-    for a chord while you play a letter for its root. A MIDI keyboard works too. <kbd>Esc</kbd> takes you back to the text.</p>
-    <p>Choose <em>+ loop</em> to write a phrase one key press at a time, then add tracks and arrange them into a song.
-    Open the Dusk or First Light starters to hear one.</p>
-    <p>Try the <em>Daybreak</em> starter for Kalimba and Aurora. Press play, then move <em>dawn</em>
-    to change both sounds. Select <em>lantern mallet</em> or <em>mist glow</em> to find its line in the text.
-    Choose <em>unlink</em> to keep that setting at its current value.</p>
-    <p>Tap a dotted setting name, like <em>ripple</em>, to follow <em>dawn</em> or make a new control.
-    Give each setting its own range. <em>Swap</em> reverses it. Tap <em>learn</em> by the variable,
-    turn a MIDI knob, drag the scale or type a CC number, then tap <em>link</em>. Move the hollow tick to the solid handle
-    to take over. Tap the CC tag and choose remove to drop the assignment.</p>
-    <p>The keys play the selected track. Dots mark the notes in its phrase across octaves.
-    <em>Try</em> plays freely. <em>Write</em> appends each note to the phrase.
-    Open <em>arrange</em> (<em>steps</em> on a phone) to add tracks.</p>
-    <p>Choose a <em>sound</em> to try it on the selected track and the keys. Hold the original to compare.
-    A plus sign adds a new instrument when you choose <em>keep</em>. Other sounds share an existing definition.
-    <em>Cancel</em>, switching tracks or editing the text brings back the original.
-    With the piano focused, browse with the arrow keys, hold <kbd>Shift</kbd> to compare,
-    press <kbd>Enter</kbd> to keep or <kbd>Esc</kbd> to cancel.</p>
-    <p>Tap the name beside the song map to repeat a passage. Adjacent rows with the same
-    name play together. Tap again to finish the pass and continue. For an unnamed section,
-    use <em>repeat</em> to stay on that row.</p>
-    <p>Speaker buttons mute individual tracks. Turn on <em>mute on beat</em> under
-    <em>arrange</em> or <em>steps</em> to time changes to the next beat.
-    Tap the same speaker again before the beat to cancel.</p>
-    <p>Tap the circle to record the master output. Tap the square beside the timer to finish,
-    then <em>save take</em> before leaving Clarity. Switching apps ends the recording.</p>
-    <p>For an immediate stop, tap the crossed speaker or press <kbd>Esc</kbd> twice.
-    This clears held notes, the pedal, loops and effect tails. Play again whenever you’re ready.</p>
-    <p>Tap the visualizer to switch between Terrain and Trace.</p>
+    <p>Tap a piano key or play a MIDI keyboard. On a computer, click the keys and press <kbd>Z</kbd> for C3.
+    Choose a track to play its sound. <strong>Try</strong> lets you play along. <strong>Write</strong> adds notes to the score.</p>
+    <p>Tap the grid icon beside the keys for a larger piano or <strong>Fourths</strong>.
+    In either view, tap the Clarity logo for help. The crossed speaker silences everything.</p>
+
+    <nav class="help-lessons" aria-label="Music guide lessons">
+      <button data-chapter="Fourths"><strong>Fourths</strong><span>Move a chord shape across the pads</span></button>
+      <button data-chapter="Wire"><strong>Wire</strong><span>Shape the attack and the ringing strings</span></button>
+      <button data-chapter="Hear selection"><strong>Hear selection</strong><span>Play a few written lines once</span></button>
+      <button data-chapter="Parts"><strong>Parts</strong><span>Try, save and reuse a sound or riff</span></button>
+    </nav>
+    <p><button class="help-link" type="button" data-action="guide"><strong>Music guide</strong></button>
+    · loops, songs, MIDI and live playing</p>
 
     <h3>commands</h3>
-    <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere, for every command:
-    new sections, starters, saving, share links, recording. The top bar has the common ones.</p>
-
+    <p>Type <kbd>/</kbd> on an empty line or press <kbd>Cmd/Ctrl + P</kbd> for starters, saving, sharing and recording.</p>
     <p class="help-more"><button class="help-link" data-action="syntax">Syntax reference and shortcuts</button>
-    · <a href="${REPO_URL}#readme" target="_blank" rel="noopener">Run the original Clarity locally</a></p>
+    <a href="${REPO_URL}#readme" target="_blank" rel="noopener">Run the original Clarity locally</a></p>
 
     <p class="help-foot">Built in 2026 by Nick Pyati · <a href="${REPO_URL}" target="_blank" rel="noopener">source</a>.
     The sequencer, the First Light starters and the Terrain and Trace displays are by Corey Bricker.
@@ -105,11 +83,14 @@ export function toggleHelp() {
 
   openDialog('About Clarity');
   dialog.innerHTML = `
-    <div class="cheat-header">clarity<button class="cheat-close" aria-label="Close help">✕</button></div>
+    <div class="cheat-header"><strong>clarity</strong><button class="cheat-close" aria-label="Close help">close</button></div>
     <div class="cheat-body help-body">${content()}</div>`;
 
   dialog.querySelector('.cheat-close').addEventListener('click', closeHelp);
-  dialog.querySelector('[data-action="guide"]').addEventListener('click', openGuide);
+  dialog.querySelector('[data-action="guide"]').addEventListener('click', () => openGuide());
+  for (const link of dialog.querySelectorAll('[data-chapter]')) {
+    link.addEventListener('click', () => openGuide(link.dataset.chapter));
+  }
   dialog.querySelector('[data-action="syntax"]').addEventListener('click', () => {
     closeHelp();
     toggleCheatsheet();
@@ -131,7 +112,7 @@ function openDialog(label) {
   release = holdFocus(dialog, () => closeHelp({ restore: false }));
 }
 
-export async function openGuide() {
+export async function openGuide(chapter) {
   openDialog('Music guide');
   const reader = dialog;
   reader.textContent = 'Opening music guide…';
@@ -139,6 +120,7 @@ export async function openGuide() {
     const { mountGuide } = await import('./guide/reader.js');
     if (dialog !== reader) return;
     mountGuide(reader, {
+      chapter,
       close: closeHelp,
       openScore(text) {
         closeHelp();

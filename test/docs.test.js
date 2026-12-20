@@ -74,6 +74,14 @@ describe('About dialog', () => {
 });
 
 describe('Cheatsheet keys', () => {
+  it('distinguishes transport shortcuts from playing on the grid', () => {
+    const keys = Object.fromEntries(KEYS);
+    expect(keys['Cmd/Ctrl + Shift + Enter']).toMatch(/selected/);
+    expect(keys.Space).toMatch(/piano/);
+    expect(keys['Space or Enter']).toMatch(/Fourths/);
+    expect(keys['Arrow keys']).toMatch(/Parts/);
+  });
+
   it('writes shortcuts one way', () => {
     for (const [keys] of KEYS) expect(keys).not.toMatch(/[⌘⇧⌥]/);
     expect(KEYS.map(([, what]) => what).join(' ')).not.toMatch(/click the panel/);

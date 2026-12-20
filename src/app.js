@@ -17,17 +17,19 @@ import { uiGenerator, initializeUIGenerator } from './ui/panel.js';
 import { initializeVisualizer } from './ui/visualizer.js';
 import { audioEngine, initializeAudioEngine } from './engine/engine.js';
 import { Transport } from './engine/transport.js';
-import { isH1Ready, prepareH1, supportsH1 } from './engine/h1/index.js';
+import { supportsWorkletVoices } from './engine/worklet-family.js';
+import { isWireReady, prepareWire } from './engine/wire/index.js';
+import { isH1Ready, prepareH1 } from './engine/h1/index.js';
 import { keyToNote } from './ui/key-layout.js';
 import { loopSounds } from './editor/loop-edits.js';
 import { lightNotes } from './ui/voice-panel.js';
 import { loadNewEngine, usesNewEngine, chosenEngine, chooseEngine, onEngineChange } from './engine/dsp/next.js';
-import workletUrl from './engine/dsp/worklet.js?url';
+import workletUrl from './engine/dsp/worklet.js?worker&url';
 import { PRESETS } from './presets.js';
 import { createLibrary } from './instruments.js';
 import { encodeShare, decodeShare, sharePayload, starterName } from './share.js';
 import { showNotice, hideNotice } from './ui/notice.js';
-import { createHeldKeys } from './ui/held-keys.js';
+import { createHeldKeys, keyVelocity } from './ui/held-keys.js';
 import { bindTakeRecorder } from './ui/take-recorder.js';
 import { createPerformanceScreen } from './ui/performance-screen.js';
 import { bindAudioControls } from './ui/audio-controls.js';
@@ -52,6 +54,7 @@ import { sectionColors } from './ui/section-colors.js';
 import { sectionColorHighlight, refreshSectionColors } from './editor/section-colors.js';
 import { initFilter, applyFilter } from './ui/filter.js';
 import { variableLinks, goToText, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
+import { createPlaySurface } from './ui/play-surface.js';
 import { createSequencer } from './ui/sequencer.js';
 
 // ============================================================================
@@ -65,6 +68,7 @@ const performanceScreen = createPerformanceScreen(navigator.wakeLock, warning =>
 });
 let editorView = null;
 let panelFilter = null; // the top bar's panel filter (src/ui/filter.js)
+let playSurface;
 let sequencer = null;   // the loop sequencer under the panes (src/ui/sequencer.js)
 
 function initializeNewArchitecture() {
@@ -219,30 +223,47 @@ function updateParseStatus(result) {
 
 // Load the extra audio code only for scores that use it. Give the editor
 // one actionable error, even if a loop is scheduling many notes.
-let voicesRequested = false;
-let voiceErrorShown = false;
-function reportVoiceError(error) {
-  if (voiceErrorShown) return;
-  voiceErrorShown = true;
-  console.warn('Could not start instrument voices', error);
+const wireFamily = { label: 'Wire', prepare: prepareWire, ready: isWireReady };
+const h1Family = { label: 'Kalimba and Aurora', prepare: prepareH1, ready: isH1Ready };
+const familyFor = model => model === 'wire' ? wireFamily : h1Family;
+const requested = new Set();
+const failed = new Set();
+
+function reportVoiceError(error, model) {
+  const family = familyFor(model);
+  if (failed.has(family)) return;
+  failed.add(family);
+  console.warn('Could not start ' + family.label, error);
   if (!window.isSecureContext) {
-    showNotice('Kalimba and Aurora need HTTPS or localhost.');
-  } else if (!supportsH1(audioContext)) {
-    showNotice('Kalimba and Aurora need a browser with AudioWorklet and WebAssembly support.');
-  } else if (isH1Ready(audioContext)) {
+    showNotice('Use HTTPS or localhost to play ' + family.label + '.');
+  } else if (!supportsWorkletVoices(audioContext)) {
+    showNotice('This browser needs AudioWorklet and WebAssembly to play ' + family.label + '.');
+  } else if (family.ready(audioContext)) {
     showNotice('The instrument processor stopped. Reload Clarity to restart it.');
   } else {
-    showNotice('Kalimba and Aurora couldn’t load.', {
-      actions: [{ label: 'try again', run: loadVoices }],
+    showNotice('Couldn’t load ' + family.label + '.', {
+      actions: [{ label: 'try again', run: () => loadVoice(model) }],
     });
   }
 }
 
-function loadVoices() {
-  voicesRequested = true;
-  voiceErrorShown = false;
-  return prepareH1(audioContext).then(() => true, error => {
-    reportVoiceError(error);
+// A preview belongs to the picker or Tape. Let that UI report a failure
+// only if its choice is still current. An abandoned download must never
+// replace a document notice (especially Go Back or Undo) or consume the
+// written score's first request for this model.
+function preparePreviewVoice(model) {
+  const family = familyFor(model);
+  if (family.ready(audioContext)) return true;
+  return family.prepare(audioContext).then(() => true, () => false);
+}
+
+function loadVoice(model) {
+  const family = familyFor(model);
+  if (family.ready(audioContext)) return true;
+  requested.add(family);
+  failed.delete(family);
+  return family.prepare(audioContext).then(() => true, error => {
+    reportVoiceError(error, model);
     return false;
   });
 }
@@ -268,13 +289,21 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
   if (audioEngine && (result.success || (!result.loop && !sequencer?.hasLoop))) {
     // InstanceStore.reset replaces the registry objects on each parse
     Object.assign(audioEngine.store, instanceStore);
-    const voices = instanceStore.getTriggersByType('instrument').some(key => instanceStore.getInstrumentVoice(key));
+    let voices = false, wire = false;
+    for (const key of instanceStore.getTriggersByType('instrument')) {
+      const voice = instanceStore.getInstrumentVoice(key);
+      if (!voice) continue;
+      voices = true;
+      if (voice.model === 'wire') wire = true;
+      if (!requested.has(familyFor(voice.model))) loadVoice(voice.model);
+    }
     document.documentElement.toggleAttribute('data-voices', voices);
-    if (voices && !voicesRequested) loadVoices();
+    document.documentElement.toggleAttribute('data-wire', wire);
     audioEngine.applySnapshot();
   }
   sequencer?.sync(result, currentSectionColors);
   syncKeyboardTarget();
+  playSurface?.refresh();
 
   if (rebuildUI) {
     updateFocusedPanel();
@@ -400,7 +429,7 @@ function updateFocusedPanel() {
 // exceed CodeMirror's usual typing delay. Two drags undo separately.
 let drag = null;
 document.addEventListener('pointerdown', event => {
-  if (!event.target.closest('#oscillators-container input[type="range"]') ||
+  if (!event.target.closest(':is(#oscillators-container, #play-controls) input[type="range"]') ||
       event.target.closest('.control-sheet')) return;
   drag = { element: event.target, id: event.pointerId, time: Date.now(), changed: false };
 }, true);
@@ -521,18 +550,21 @@ function syncKeyboardTarget() {
 
 // The keyboard plays the selected track's instrument. A re-voiced note
 // keeps the instrument it started with, and isn't written into the score
-function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope(), revoice = false, instrument, source } = {}) {
+function startNote(inputId, midiNote, { velocity = 127, touch, keyScope = currentModifierScope(), revoice = false, instrument, source } = {}) {
   if (!audioEngine) return;
   if (!revoice) {
     flushSync();
     const target = sequencer?.hasLoop ? sequencer.keyInstrument : keyboardTarget();
     // A later pad can revoice this key even if its instrument was renamed.
     instrument = typeof target === 'string' ? audioEngine.instrumentFor(target) : target;
+    if (Number.isFinite(touch) && instrument?.store.getInstrumentVoice(instrument.scopeKey)?.model === 'wire') {
+      velocity = keyVelocity(touch);
+    }
   }
   stopNote(inputId);
   heldNotes.set(inputId, { midiNote, velocity, instrument, source });
   noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope, instrument, source }));
-  if (!revoice) sequencer?.record(midiNote, keyScope);
+  if (!revoice && !playSurface?.active) sequencer?.record(midiNote, keyScope);
   updateNoteDisplay();
 }
 
@@ -552,6 +584,7 @@ function silence() {
 }
 
 function stopAllNotes() {
+  playSurface?.clear();
   controlLinks.reset();
   midiControls.reset();
   midiKeys.clear();
@@ -582,6 +615,7 @@ function updateNoteDisplay() {
   const noteDisplayText = document.getElementById('note-display-text');
   if (!noteDisplayText || !audioEngine) return;
   lightNotes(audioEngine);
+  playSurface?.showNotes(heldNotes);
   const html = readoutHTML({
     voices: audioEngine.activeVoiceInfo(),
     labels: [...sequencerChordLabels(), ...audioEngine.heldChordLabels()],
@@ -842,7 +876,7 @@ document.addEventListener('click', (e) => {
 });
 
 // Shared by physical keys and pointer taps on the on-screen keys
-function pressKey(key) {
+function pressKey(key, touch) {
   if (!audioEngine) return false;
   const midiNote = keyToNote[key];
   if (midiNote === undefined) return false;
@@ -860,7 +894,7 @@ function pressKey(key) {
     return true;
   }
 
-  startNote(`kb-${key}`, midiNote, { velocity: 127 });
+  startNote(`kb-${key}`, midiNote, { touch });
   return true;
 }
 
@@ -921,11 +955,31 @@ document.addEventListener('keyup', (e) => {
 // Click/touch playing: pointer down on a key plays it until release
 document.addEventListener('pointerdown', (e) => {
   const keyElement = e.target.closest('.key-label');
-  if (!keyElement || !keyElement.dataset.key) return;
+  if (!keyElement || !keyElement.dataset.key || e.button !== 0) return;
   e.preventDefault();
   const keyboard = document.getElementById('virtual-keyboard');
   if (keyboard) keyboard.focus();
-  heldKeys.down(e.pointerId, keyElement.dataset.key);
+  if (e.pointerType === 'mouse' && e.isTrusted) keyElement.setPointerCapture(e.pointerId);
+  const rect = keyElement.getBoundingClientRect();
+  heldKeys.down(e.pointerId, keyElement.dataset.key, (e.clientY - rect.top) / rect.height);
+});
+
+// Brush across the piano in Try to pick successive strings. Hit-test
+// through pointer capture. A second finger on a rail never owns a key.
+document.addEventListener('pointermove', e => {
+  const from = heldKeys.keyOf(e.pointerId);
+  if (!from || sequencer?.writing || !e.buttons) return;
+  const patch = heldNotes.get('kb-' + from)?.instrument;
+  if (patch?.store.getInstrumentVoice(patch.scopeKey)?.model !== 'wire') return;
+  const prior = document.querySelector('.key-label[data-key="' + from + '"]');
+  if (!prior?.dataset.piano) return; // an octave turn moved the original key
+  const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.key-label[data-piano]');
+  if (!el || el.dataset.key === from || el.classList.contains('has-definition')) return;
+  const box = el.getBoundingClientRect();
+  // Ignore the first two pixels to avoid retriggering on a key boundary.
+  if (e.clientX < box.left + 2 || e.clientX > box.right - 2) return;
+  heldKeys.up(e.pointerId);
+  heldKeys.down(e.pointerId, el.dataset.key, (e.clientY - box.top) / box.height);
 });
 
 // A second finger can move a slider while a key is held. WebKit
@@ -1071,6 +1125,7 @@ function keepBeforeSwitch(name, text) {
  * the seed). `opened` describes it for the notice.
  */
 function switchTo(view, name, text, { opened = null } = {}) {
+  playSurface?.close();
   const prevName = library.current();
   const prevText = view.state.doc.toString();
   if (prevText === text && prevName === name) return true;
@@ -1309,6 +1364,18 @@ function createAppEditor(initialDoc) {
       run: () => sequencer.toggle(),
     },
     {
+      name: 'Hear Selection',
+      description: 'Select complete notes and rests in one track in stopped Try (Cmd/Ctrl+Shift+Enter)',
+      run: () => {
+        if (!sequencer.hearSelection()) showNotice('Stop playback, choose Try and select complete notes in one audible track without phrases. Rests are fine.');
+      },
+    },
+    {
+      name: 'Play in Fourths',
+      description: 'Expand the keyboard with a grid of notes and play along in Try',
+      run: () => playSurface.open({ mode: 'fourths' }),
+    },
+    {
       name: 'Music Guide',
       description: 'Write loops, songs and instruments with playable examples',
       run: () => openGuide(),
@@ -1442,7 +1509,15 @@ document.addEventListener('DOMContentLoaded', () => {
       engine: audioEngine, view: editorView, flush: flushSync, updateDisplay: updateNoteDisplay,
       getInstrument: keyboardTarget,
       onPlaying: performanceScreen.playing,
-      prepareVoice: () => isH1Ready(audioContext) || loadVoices(),
+      prepareVoice: preparePreviewVoice,
+    });
+    playSurface = createPlaySurface({
+      sequencer, flush: flushSync, store: audioEngine.store, valid: () => lastParseResult?.success,
+      target: () => sequencer.hasLoop ? sequencer.instrument : keyboardTarget(),
+      colors: () => currentSectionColors, write: window.updateTextFromUIChange,
+      press: (id, pitch, velocity) => startNote(id, pitch, { velocity }),
+      release: stopNote, releasePiano: releasePlayingKeys,
+      updateDisplay: updateNoteDisplay,
     });
     window.clarityEditor = editorView; // debug/e2e handle
 
@@ -1461,8 +1536,12 @@ document.addEventListener('DOMContentLoaded', () => {
     initClaudePanel({ getDoc: getDocumentText, setDoc: setDocumentText });
 
     // A link pasted into a tab that already has Clarity open
-    openShareLink(editorView, saved, import.meta.env.VITE_CLARITY_STARTER);
-    window.addEventListener('hashchange', () => openShareLink(editorView));
+    async function openLocation(initialDoc, starter) {
+      await openShareLink(editorView, initialDoc, starter);
+      if (new URLSearchParams(location.search).get('view') === 'fourths') playSurface.open({ focus: false, mode: 'fourths' });
+    }
+    openLocation(saved, import.meta.env.VITE_CLARITY_STARTER);
+    window.addEventListener('hashchange', () => openLocation());
   } catch (error) {
     console.error('Error during initialization:', error);
   }

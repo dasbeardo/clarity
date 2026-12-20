@@ -10,7 +10,10 @@
     "preview": "vite preview",
     "test": "vitest run --passWithNoTests",
     "check": "npm test && npm run build && node scripts/check-voices.mjs",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "build:wire": "sh wire/build.sh",
+    "build:study": "vite build --config vite.wire.config.js",
+    "build:dsp": "node scripts/build-dsp.mjs"
   },
   "devDependencies": {
     "@codemirror/commands": "^6.10.4",

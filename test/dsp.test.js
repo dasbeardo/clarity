@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SVFilter, FDNReverb, Drive, driveCurve, resonanceToQ, softClip } from '../src/engine/dsp/worklet.js';
+import { SVFilter, FDNReverb, Drive, driveCurve, resonanceToQ, softClip } from '../src/engine/dsp/kernel.js';
 
 const SR = 48000;
 
@@ -112,15 +112,8 @@ describe('the reverb', () => {
     expect(Math.abs(correlation)).toBeLessThan(0.3);
   });
 
-  it('keeps the oldest modulated sample at 192 kHz', () => {
-    const room = new FDNReverb(192000);
-    const delay = room.lengths[1] + room.modDepth;
-    // A descending ramp gives each sample its age, even between samples.
-    const line = room.lines[1];
-    for (let age = Math.ceil(delay); age > 0; age--) line.push(age);
-    expect(line.read(delay - 1)).toBeCloseTo(delay, 3);
-  });
-
+  // Modulation at 176.4 and 192 kHz is checked through the public Rust
+  // kernel in dsp-kernel.test.js, which can observe the early reflections.
   it('stays bounded at the longest decay with steady noise', () => {
     const r = new FDNReverb(SR);
     r.setDecay(8);

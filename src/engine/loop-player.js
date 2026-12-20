@@ -278,10 +278,15 @@ export class LoopPlayer {
 
   // One extra take for the selected track. Share its clock and immutable
   // spans but give the new sound its own voices, wake and release bookings.
-  previewInstrument(patch, now = this.clock.currentTime) {
+  previewInstrument(patch, now = this.clock.currentTime, pattern = null) {
     this._advance(now);
     const take = new LoopPlayer(this.engine);
-    take._current = withInstrument(this._current, patch);
+    // A plain replacement cycle shares the original downbeat. The written
+    // take keeps running so momentary comparison never restarts the loop.
+    const { tempo, origin } = this._current;
+    take._current = pattern
+      ? compileCycle(pattern, tempo, origin, this.engine.chordTable, patch, shapeOf(this.engine))
+      : withInstrument(this._current, patch);
     take._next = withInstrument(this._next, patch);
     take._spans = this._spans;
     take._timeline = this._timeline;

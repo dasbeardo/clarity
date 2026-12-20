@@ -1,0 +1,18 @@
+[package]
+name = "clarity-dsp"
+version = "0.1.0"
+edition = "2021"
+description = "Clarity's signal processing: one source for the web (WebAssembly) and native apps"
+publish = false
+
+[lib]
+# cdylib: the WebAssembly module; staticlib: linked into native apps (iOS);
+# rlib: Rust's own tests
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

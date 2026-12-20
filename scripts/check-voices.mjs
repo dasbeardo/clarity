@@ -30,4 +30,6 @@ function checkAsset(source, pattern) {
 checkCopy('public/h1-LICENSE.txt', join(dist, 'h1-LICENSE.txt'));
 checkAsset('src/engine/h1/voices.wasm', /^voices-[\w-]+\.wasm$/);
 checkAsset('src/engine/h1/processor.js', /^processor-[\w-]+\.js$/);
-console.log('Verified the h1 binary, audio processor, bundle references and MIT notice.');
+checkAsset('src/engine/wire/wire.wasm', /^wire-[\w-]+\.wasm$/);
+checkAsset('src/engine/wire/wire-processor.js', /^wire-processor-[\w-]+\.js$/);
+console.log('Verified both instrument binaries, worklets, bundle references and h1 MIT notice.');

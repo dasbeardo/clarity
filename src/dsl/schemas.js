@@ -665,6 +665,9 @@ function voiceSchema(label, description, defaults) {
 }
 
 const VOICE_SCHEMAS = {
+  wire: voiceSchema('Wire', 'Pluck a string, mute it with your palm or double it with a second string', {
+    point: 41, hardness: 68, damp: 8, pair: 86,
+  }),
   kalimba: voiceSchema('Kalimba', 'Add an instrument with a plucked, ringing voice', {
     mallet: 62, ripple: 25, linger: 57, sink: 7,
   }),

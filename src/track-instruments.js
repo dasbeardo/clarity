@@ -2,13 +2,20 @@
 // definition into the score so the document carries everything it needs.
 import { VOICE_SCHEMAS } from './dsl/schemas.js';
 
-function voiceTemplate(model) {
+function voiceTemplate(model, name = model, settings = {}) {
   const params = Object.entries(VOICE_SCHEMAS[model].attributes);
-  return [`instrument ${model}`, `  voice ${model}`,
-    ...params.map(([key, attr]) => `    ${key} ${attr.default}`)].join('\n');
+  return [`instrument ${name}`, `  voice ${model}`,
+    ...params.map(([key, attr]) => `    ${key} ${settings[key] ?? attr.default}`)].join('\n');
 }
 
+export const WIRE_INSTRUMENTS = {
+  wire: voiceTemplate('wire'),
+  muted: voiceTemplate('wire', 'muted', { point: 74, hardness: 31, damp: 76, pair: 0 }),
+  bridge: voiceTemplate('wire', 'bridge', { point: 13, hardness: 78, damp: 48, pair: 14 }),
+};
+
 export const TRACK_INSTRUMENTS = {
+  ...WIRE_INSTRUMENTS,
   kalimba: voiceTemplate('kalimba'),
   aurora: voiceTemplate('aurora'),
 

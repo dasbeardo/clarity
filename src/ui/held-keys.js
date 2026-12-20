@@ -18,12 +18,15 @@ export function createHeldKeys(press, release) {
   }
 
   return {
-    down(id, key) {
+    down(id, key, ...strike) {
       if (owners.has(id)) return true; // key repeat
-      if (!held(key) && !press(key)) return false;
+      if (!held(key) && !press(key, ...strike)) return false;
       owners.set(id, key);
       return true;
     },
+
+    // A slide moves one owner. Other hands can still be holding either key.
+    keyOf(id) { return owners.get(id); },
 
     up,
 
@@ -37,4 +40,10 @@ export function createHeldKeys(press, release) {
       for (const key of keys) release(key);
     },
   };
+}
+
+// A piano key is a velocity surface on glass. Keep a usable soft end,
+// and let a finger reach full strength before the bottom edge.
+export function keyVelocity(fraction) {
+  return Math.round(51 + 76 * Math.max(0, Math.min(1, (fraction - .06) / .86)));
 }

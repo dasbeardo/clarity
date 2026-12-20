@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en" data-design="tape">
+  <head>
+    <meta charset="utf-8" />
+    <title>Clarity · Parts</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="theme-color" content="#f3f1ec" />
+    <link rel="icon" href="/clarity/favicon.png" />
+    <link rel="stylesheet" href="./parts.css" />
+    <link rel="stylesheet" href="./desk.css" />
+  </head>
+  <body>
+    <header>
+      <a href="../" aria-label="Clarity editor"><span data-wordmark></span></a>
+      <h1>parts</h1>
+      <nav aria-label="Try another design">
+        <button data-design="tape"><small>01</small> tape</button>
+        <button data-design="margin"><small>02</small> margin</button>
+        <button data-design="dial"><small>03</small> dial</button>
+      </nav>
+      <button id="saved">saved <span>0</span></button>
+      <button id="score">score</button><button id="share">share</button>
+    </header>
+    <main>
+      <section id="sheet" class="desk" aria-label="Daybreak score">
+        <div class="heading">
+          <div>
+            <div class="kicker">loop</div>
+            <h2>daybreak</h2>
+          </div>
+          <button id="open-editor" class="line-link">
+            edit in Clarity<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M2 10L10 2M2 2H10V10" fill="none" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+          </button>
+        </div>
+        <div id="tracks" role="group" aria-label="Choose a destination"></div>
+        <div id="paper" tabindex="0" role="region" aria-label="Selected track in the score">
+          <div id="notation">
+            <div><b>track</b> <span id="track-name"></span></div>
+            <div class="indent">
+              <b>instrument</b> <del id="previous-sound" hidden></del
+              ><label id="sound-field"
+                ><span></span
+                ><select aria-label="Track instrument"></select
+              ></label>
+            </div>
+            <div class="indent">
+              <label for="volume"><b>volume</b></label>
+              <input
+                id="volume"
+                type="number"
+                min="1"
+                max="100"
+                inputmode="numeric"
+                aria-label="Track volume"
+              />
+            </div>
+            <div class="indent" id="events"></div>
+          </div>
+        </div>
+      </section>
+      <section id="instrument" aria-label="Parts instrument">
+        <div id="source-row" class="row">
+          <div>
+            <div id="origin" class="kicker"></div>
+            <label class="chooser"
+              ><span id="which">tines</span
+              ><select id="from" aria-label="Source part"></select
+            ></label>
+          </div>
+          <span class="desk bars" id="source-bars"></span><button id="solo">solo</button>
+          <button id="pin">save to parts</button>
+        </div>
+        <div id="upper">
+          <canvas class="roll" id="src-roll" aria-label="Source music"></canvas>
+          <div id="lift-lines" class="snip"></div>
+          <div id="scale">
+            <canvas id="tuner" aria-hidden="true"></canvas>
+            <input
+              aria-label="Turn the dial to try a part"
+              id="dial"
+              type="range"
+              min="0"
+              max="5"
+              step="1"
+              value="0"
+            />
+          </div>
+        </div>
+        <div id="scope" role="group" aria-label="What to bring over">
+          <button data-mode="sound">sound</button><button data-mode="notes">notes</button
+          ><button data-mode="both">both</button>
+        </div>
+        <div class="row" id="destination">
+          <div>
+            <div class="kicker">into daybreak</div>
+            <label class="chooser"
+              ><span id="target-label">melody</span
+              ><select id="target" aria-label="Daybreak track">
+                <option value="0">melody</option>
+                <option value="1">chords</option>
+              </select></label
+            >
+          </div>
+          <span class="desk bars" id="destination-bars"></span>
+          <div id="before"></div>
+        </div>
+        <div id="lower">
+          <canvas class="roll" id="dst-roll" aria-label="Daybreak music"></canvas>
+          <div id="drop-lines" class="snip"><button></button></div>
+        </div>
+        <div id="level-row">
+          <label for="level">level</label><input id="level" type="range" min="1" max="100" step="1" /><output
+            for="level"
+          ></output>
+        </div>
+        <div id="actions">
+          <div id="status" role="status"></div>
+          <div id="compare">
+            <button id="try"></button><button id="cancel">cancel</button
+            ><button id="keep">keep in score</button>
+          </div>
+        </div>
+      </section>
+      <section id="library" class="desk" aria-label="Source parts">
+        <div class="heading">
+          <div>
+            <div class="kicker">borrow from</div>
+            <h2>first light</h2>
+          </div>
+          <span class="bpm">100 bpm</span>
+        </div>
+        <div id="first-parts" role="group" aria-label="First Light parts"></div>
+        <div class="heading">
+          <h2>daybreak</h2>
+          <span class="bpm">92 bpm</span>
+        </div>
+        <div id="day-parts" role="group" aria-label="Original Daybreak parts"></div>
+      </section>
+      <div id="transport">
+        <button id="play"><i></i><span>play</span></button>
+        <span id="state">score</span><span id="tempo">92 bpm</span><span id="counter">01 / 08</span>
+        <div id="meter" class="desk" aria-hidden="true"></div>
+        <button id="undo">undo</button>
+      </div>
+    </main>
+    <footer>
+      <button id="help">how to play</button><button id="reset">reset study</button
+      ><span id="keys" class="desk"
+        ><span><kbd>space</kbd> play</span><span><kbd>1–6</kbd> try</span
+        ><span><kbd>A</kbd> <kbd>B</kbd> track</span><span><kbd>C</kbd> compare</span
+        ><span><kbd>K</kbd> keep</span><span><kbd>Z</kbd> undo</span></span
+      ><button id="theme">ink</button>
+    </footer>
+    <svg id="transfer" aria-hidden="true" hidden>
+      <path />
+      <circle r="5" />
+    </svg>
+    <dialog id="panel" aria-labelledby="title">
+      <div class="panel-head">
+        <h2 id="title"></h2>
+        <button id="close">close</button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <script type="module" src="./parts.js"></script>
+  </body>
+</html>

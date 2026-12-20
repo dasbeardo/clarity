@@ -1,0 +1,40 @@
+/* One contextual control. The compact version borrows the loop title's
+   place to keep the transport, tempo, mode and score at their usual height. */
+#sequencer #loop-hear:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 4px;
+  white-space: nowrap;
+  font-weight: 700;
+  touch-action: manipulation;
+}
+#loop-hear.beside { position: fixed; z-index: 2; }
+#loop-hear:not([hidden], .beside) + #loop-name { display: none; }
+#loop-hear span {
+  text-decoration: underline 3px var(--track-ink, var(--mark));
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+#loop-hear[aria-pressed=true] svg { color: var(--track-ink, var(--mark)); }
+/* Keep CodeMirror's actual range and the usual playing-line underline. */
+#parameters.selection-span .cm-selectionBackground {
+  --accent-soft: color-mix(in srgb, var(--hear-ink) 16%, transparent);
+}
+#parameters.selection-span .cm-loop-playing { text-decoration-color: var(--hear-ink); }
+#loop-parts.selection-span .track-select[aria-pressed=true] .track-preview::after {
+  content: '';
+  position: absolute;
+  inset: 0 var(--hear-out) 0 var(--hear-in);
+  border-inline: 1.5px solid var(--track-ink);
+  background: color-mix(in srgb, var(--track-ink) 10%, transparent);
+  pointer-events: none;
+}
+@media (max-width: 760px) {
+  #sequencer #loop-hear:not([hidden]) { height: 40px; gap: 5px; padding: 0; }
+}
+@media (max-width: 389px) {
+  #loop-hear svg { display: none; }
+}

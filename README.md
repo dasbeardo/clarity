@@ -8,10 +8,16 @@ controller.
 
 [Play Nick Pyati’s original Clarity](https://npyati.github.io/clarity/) · [Choose individual fixes and features](https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks)
 
-This fork adds Kalimba, Aurora and [live performance controls](#playing-live). [Run it locally](#running-it-locally),
-open **starters → Daybreak**, press **play** and move **dawn**. The
-[separate audition study](design/audition/README.md) compares three ways
-to try a sound before writing it into the score.
+## Unified edition
+
+This branch preserves the playable Wire and Parts edition of Nick Pyati’s Clarity. Start with **starters → First Light · Wire**. Choose the grid beside the keyboard for **Fourths**, or select complete events on one track and choose **hear**. For a different sound, open **parts** and turn the dial. A preview leaves the score alone until you choose **keep**.
+
+- [Wire](wire/README.md) is an original plucked-string instrument. Point and hardness shape the next attack. Damp and pair change the strings as they ring.
+- [Tape](design/parts/EDITOR.md) previews a sound, notes or both. The [saved part](design/parts/SAVED-PART.md) stays in this browser. Use **copy score** to take it elsewhere.
+- [Run it locally](#running-it-locally) and see [live controls](#playing-live). The [selection guide](https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks) lists independent repairs for the newer upstream engine.
+
+> [!WARNING]
+> **Experimental voices only.** Daybreak is an original Clarity starter. Its Kalimba and Aurora sounds use code from Jake Handy’s [h1 firmware for the M-VAVE FM-1](https://github.com/dasbeardo/clarity/blob/cbx/clarity-picks/H1.md). Keep the [MIT notice](public/h1-LICENSE.txt) with those assets. Wire and the standalone repairs work independently of h1.
 
 **[Music guide](docs/guide.md)** · Start with one bar, follow the entrances in
 First Light, then shape two voices with a single knob. Open **help → Music

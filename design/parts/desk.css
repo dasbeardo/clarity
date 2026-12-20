@@ -1,0 +1,495 @@
+/* The work surface has one shared instrument, framed by the receiving
+   score and the source collection. The clock is common to all three. */
+@media (min-width: 960px) {
+  body {
+    --gap: clamp(24px, 3vw, 56px);
+    --rail: clamp(18px, 2.65vw, 54px);
+    --head: clamp(62px, 9svh, 90px);
+    --transport: clamp(54px, 7svh, 74px);
+    --foot: 56px;
+    --breath: clamp(14px, 3.2svh, 38px);
+    --work: clamp(
+      430px,
+      calc(100svh - var(--head) - var(--foot) - var(--transport) - 2 * var(--breath)),
+      920px
+    );
+    --row: clamp(54px, 8svh, 88px);
+    --type: clamp(14px, 1.14vw, 18px);
+    font-size: var(--type);
+  }
+  header {
+    height: var(--head);
+    font-size: var(--type);
+    gap: clamp(16px, 1.7vw, 32px);
+  }
+  header a {
+    width: clamp(100px, 9.5vw, 146px);
+    transform: translateY(6px);
+    margin-right: -0.35em;
+  }
+  header h1 {
+    font-size: clamp(25px, 2.05vw, 35px);
+  }
+  nav {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    height: calc(var(--head) - 2px);
+  }
+  nav button {
+    min-width: clamp(100px, 9.6vw, 148px);
+    font-size: 1.16em;
+    column-gap: 10px;
+  }
+  nav button[aria-pressed='true'] {
+    font-weight: 790;
+  }
+  nav button[aria-pressed='true']::after {
+    height: 5px;
+    bottom: -3px;
+  }
+  nav button small {
+    color: var(--sub);
+  }
+  main {
+    display: grid;
+    grid-template-columns: minmax(226px, 1fr) minmax(400px, 1.96fr) minmax(202px, 0.9fr);
+    column-gap: var(--rail);
+    grid-template-rows: var(--work) var(--transport);
+    row-gap: var(--breath);
+    padding-top: var(--breath);
+  }
+  .desk {
+    display: block;
+  }
+  .row,
+  .heading {
+    display: flex;
+    height: var(--row);
+    min-height: 0;
+    align-items: center;
+    gap: clamp(9px, 1.2vw, 20px);
+  }
+  .heading {
+    justify-content: space-between;
+    gap: 6px;
+    border-bottom: 1.5px solid;
+  }
+  .kicker,
+  .bpm,
+  .bars {
+    font-size: clamp(12px, 1vw, 15px);
+    color: var(--sub);
+    font-weight: 530;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .heading h2,
+  .chooser {
+    font: 660 clamp(25px, 2.28vw, 38px) / 1.05 Fredoka;
+    letter-spacing: -0.047em;
+  }
+  .chooser {
+    height: auto;
+    margin: 0;
+  }
+  .chooser:after {
+    display: none;
+  }
+  .chooser select {
+    display: none;
+  }
+  #open-editor {
+    white-space: nowrap;
+    font-size: 0.89em;
+  }
+  #open-editor svg {
+    margin-left: 5px;
+    vertical-align: baseline;
+    transition: transform 0.14s;
+  }
+  #open-editor:hover svg {
+    transform: translate(2px, -2px);
+  }
+  #sheet,
+  #library,
+  #instrument {
+    min-width: 0;
+    min-height: 0;
+  }
+  #sheet {
+    display: flex;
+    flex-direction: column;
+  }
+  #sheet .heading {
+    flex-shrink: 0;
+  }
+  #tracks button,
+  #library button {
+    width: 100%;
+    border-bottom: 1px solid var(--hair);
+    display: grid;
+    align-items: center;
+    text-align: left;
+    font-size: var(--type);
+    font-weight: 520;
+    gap: clamp(8px, 0.85vw, 16px);
+    grid-template-columns: 1.25em 1fr auto 2.7em;
+    padding: 0 9px;
+    position: relative;
+  }
+  #tracks button {
+    height: clamp(43px, 6.1svh, 65px);
+  }
+  #tracks button strong,
+  #library button strong {
+    font-weight: 725;
+    letter-spacing: -0.03em;
+    font-size: 1.1em;
+  }
+  #tracks small {
+    font-size: 0.89em;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  kbd {
+    font:
+      550 0.84em/1.3 Archivo,
+      sans-serif;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    letter-spacing: 0.01em;
+  }
+  #tracks button[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--b) 11%, transparent);
+    box-shadow: inset 3px 0 var(--b);
+  }
+  #tracks button.trying {
+    background: color-mix(in srgb, var(--a) 16%, transparent);
+    box-shadow: inset 3px 0 var(--a);
+  }
+  #paper {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    margin-top: clamp(16px, 2.5svh, 24px);
+    scrollbar-width: thin;
+    scrollbar-color: var(--hair) transparent;
+    overscroll-behavior: contain;
+  }
+  #paper:focus-visible {
+    outline: 1px solid var(--hair);
+    outline-offset: 4px;
+  }
+  #notation {
+    font-size: clamp(15px, 1.15vw, 18px);
+    line-height: 1.54;
+    padding-left: 10px;
+    letter-spacing: -0.018em;
+    font-weight: 460;
+  }
+  #notation b {
+    font-weight: 740;
+  }
+  #notation .indent {
+    padding-left: 14px;
+  }
+  #notation .break {
+    height: 0.85em;
+  }
+  #sound-field,
+  #volume {
+    position: relative;
+    border: 0;
+    border-bottom: 1px solid;
+    background: none;
+    font-size: inherit;
+    letter-spacing: inherit;
+    outline-offset: 3px;
+    padding: 0;
+  }
+  #sound-field:focus-within {
+    outline: 2px solid var(--ink);
+  }
+  #volume {
+    appearance: textfield;
+    cursor: text;
+    border-radius: 0;
+    width: 3.4ch;
+    line-height: 1.1;
+  }
+  #volume::-webkit-inner-spin-button,
+  #volume::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  #notation .revision {
+    background: color-mix(in srgb, var(--a) 28%, transparent);
+  }
+  #events > div {
+    position: relative;
+  }
+  #events .sounding:before {
+    content: '';
+    position: absolute;
+    top: 0.55em;
+    left: -22px;
+    width: 7px;
+    height: 7px;
+    background: var(--accent);
+    border-radius: 100%;
+  }
+  #events .sounding {
+    background: color-mix(in srgb, var(--a) 17%, transparent);
+  }
+  #library {
+    display: grid;
+    grid-template-rows: var(--row) 4fr var(--row) 2fr;
+  }
+  #library > div[role='group'] {
+    display: grid;
+    grid-auto-rows: 1fr;
+    min-height: 0;
+  }
+  #library button {
+    grid-template-columns: 1.25em minmax(4.5em, 1fr) minmax(56px, 1.5fr);
+    touch-action: pan-y;
+    cursor: grab;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  #library button:active canvas {
+    opacity: 1;
+  }
+  #library button:active,
+  #lift-lines button:active {
+    cursor: grabbing;
+  }
+  #library button[aria-pressed='true'] {
+    box-shadow: inset 3px 0 var(--a);
+    background: color-mix(in srgb, var(--a) 16%, transparent);
+  }
+  #library button strong,
+  #library button small {
+    display: block;
+  }
+  #library button small {
+    color: var(--sub);
+    font-size: 0.85em;
+    margin-top: 2px;
+  }
+  #library canvas {
+    height: clamp(24px, 3.75svh, 43px);
+    opacity: 0.72;
+    pointer-events: none;
+  }
+  #library [aria-pressed='true'] canvas {
+    opacity: 1;
+  }
+  #tracks button[data-over],
+  #paper[data-over],
+  #lower[data-over],
+  #destination[data-over] {
+    outline: 2px solid var(--ink);
+    outline-offset: -2px;
+    background: color-mix(in srgb, var(--a) 24%, transparent);
+  }
+  #instrument {
+    display: grid;
+    grid-template-rows: var(--row) minmax(0, 1fr) auto var(--row) minmax(0, 1fr) auto auto;
+    position: relative;
+  }
+  #instrument:before,
+  #instrument:after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(-0.5 * var(--rail));
+    width: 1px;
+    background: color-mix(in srgb, var(--hair) 60%, transparent);
+  }
+  #instrument:after {
+    left: auto;
+    right: calc(-0.5 * var(--rail));
+  }
+  #instrument #upper,
+  #instrument #lower {
+    height: auto;
+    min-height: 0;
+    min-width: 0;
+    margin: 2px 0 clamp(7px, 1svh, 13px);
+  }
+  #instrument #scope {
+    padding: clamp(4px, 0.7svh, 9px) 0;
+  }
+  #scope button {
+    min-height: clamp(36px, 4.6svh, 46px);
+    font-size: var(--type);
+  }
+  #before {
+    font-size: 1.14em;
+  }
+  #level-row {
+    font-size: 0.9em;
+    gap: 16px;
+    min-height: 44px;
+  }
+  #compare {
+    min-height: 0;
+    gap: 14px;
+  }
+  #compare button:not(#cancel) {
+    min-height: clamp(44px, 5.8svh, 62px);
+    font-size: 1.09em;
+  }
+  #status {
+    font-size: max(0.9em, 13px);
+    min-height: clamp(27px, 4svh, 38px);
+    align-items: center;
+  }
+  #transport {
+    grid-column: 1/-1;
+    margin: 0;
+    position: static;
+    min-height: 0;
+    border-top: 2px solid;
+    gap: clamp(16px, 2vw, 36px);
+    font-size: var(--type);
+  }
+  #meter {
+    flex: 1;
+    display: flex;
+    gap: 4px;
+  }
+  #meter span {
+    flex: 1;
+    height: 6px;
+    background: linear-gradient(
+      to right,
+      var(--b) var(--progress),
+      color-mix(in srgb, var(--hair) 42%, transparent) var(--progress)
+    );
+  }
+  #meter .current {
+    background: linear-gradient(to right, var(--accent) var(--progress), var(--hair) var(--progress));
+  }
+  #counter {
+    font-size: var(--type);
+    white-space: nowrap;
+  }
+  #play {
+    font-size: 1.34em;
+  }
+  #state {
+    padding: 3px 12px;
+    min-width: 72px;
+  }
+  footer {
+    height: var(--foot);
+    min-height: 44px;
+    gap: 20px;
+    padding: 0;
+    font-size: clamp(13px, 1vw, 15px);
+  }
+  #keys {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(8px, 1.4vw, 22px);
+    flex: 1;
+  }
+  #keys > span {
+    white-space: nowrap;
+  }
+  #keys kbd {
+    font-size: 0.9em;
+    border: 1px solid var(--hair);
+    border-bottom-width: 2px;
+    border-radius: 3px;
+    padding: 1px 4px;
+    min-width: 19px;
+    display: inline-block;
+  }
+  #theme {
+    margin-left: 0;
+  }
+  [data-design='margin'] #instrument {
+    grid-template-rows: var(--row) minmax(0, 1.13fr) var(--row) minmax(0, 1fr) auto auto;
+  }
+  [data-design='margin'] .snip {
+    display: grid;
+  }
+  #lift-lines {
+    grid-template-rows: 1fr 1fr 1.43fr;
+  }
+  #lift-lines button {
+    cursor: grab;
+  }
+  .snip button {
+    font-size: clamp(15px, 1.25vw, 20px);
+    padding: 0 14px 0 36px;
+    min-height: 0;
+  }
+  .snip button:before {
+    top: calc(50% - 5px);
+  }
+  .snip button small {
+    top: 50%;
+    transform: translateY(-50%);
+    right: 18px;
+  }
+  [data-design='dial'] #instrument {
+    grid-template-rows: var(--row) minmax(0, 1.44fr) auto var(--row) minmax(0, 1fr) auto auto;
+  }
+}
+@media (min-width: 960px) and (max-height: 680px) {
+  #transport {
+    position: sticky;
+    bottom: 0;
+    background: var(--paper);
+    z-index: 5;
+  }
+}
+@media (min-width: 960px) and (max-width: 1100px) {
+  #tracks button,
+  #library button {
+    padding-inline: 6px;
+    gap: 6px;
+  }
+  #tracks button {
+    grid-template-columns: 1.2em 1fr auto 2.4em;
+  }
+  #library button {
+    grid-template-columns: 1em 1fr 64px;
+  }
+  #library button small {
+    font-size: 12px;
+  }
+  .row button {
+    font-size: 13px;
+  }
+}
+
+.roll-mini {
+  position: relative;
+}
+.roll-mini i {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: var(--accent);
+}
+#paper {
+  position: relative;
+}
+#paper.overflows {
+  mask-image: linear-gradient(black calc(100% - 20px), transparent);
+}
+#paper.overflows #events {
+  padding-bottom: 24px;
+}
+#previous-sound {
+  margin-right: 5px;
+}

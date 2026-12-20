@@ -1,12 +1,14 @@
 import { adjacentInstrument, prepareInstrumentChoice } from '../editor/instrument-choice.js';
 import { voiceDestinations } from './voice-panel.js';
+import { preparePartChoice } from '../editor/part-choice.js';
+import { createTape } from './tape.js';
 import './instrument-audition.css';
 
 // The picker, sound strip and piano all use the same temporary choice.
 // Only Keep dispatches a document change. A parser update invalidates the
 // stored line offsets, even if the selected track still has the same name.
 export function createInstrumentAudition({
-  engine, player, picker, keyboard, doc, track, tracks, tempo, edit, flush, prepareVoice, enterTry,
+  engine, player, picker, keyboard, doc, selection, track, tracks, tempo, edit, flush, prepareVoice, enterTry, arranged,
 }) {
   const row = document.getElementById('loop-audition');
   const strip = row.querySelector('.audition-sounds');
@@ -19,10 +21,23 @@ export function createInstrumentAudition({
   const original = () => track().instrument ?? '';
   const focusKeys = () => keyboard.focus({ preventScroll: true });
 
-  function tap(patch) {
+  const tape = createTape({
+    engine, doc, selection, track, arranged, compare, release,
+    start() {
+      flush();
+      if (!track() || picker.disabled) return false;
+      close();
+      enterTry();
+      return true;
+    },
+    choose: (source, scope) => choose(source.value, source, scope),
+    finish(commit) { close(commit); focusKeys(); },
+  });
+
+  function tap(patch, pattern = track()) {
     if (player.running || player.isMuted(track().name)) return;
-    const note = track().events.find(e => e.pitch) ?? { midi: 60, duration: 1 };
-    player.audition(track(), note, tempo(), patch);
+    const note = pattern.events.find(e => e.pitch) ?? { midi: 60, duration: 1 };
+    player.audition(pattern, note, tempo(), patch);
   }
 
   function describe(name) {
@@ -37,14 +52,18 @@ export function createInstrumentAudition({
     return lost.length ? (name || 'global') + ' won’t follow ' + lost.join(', ') : '';
   }
 
-  function paint() {
+  function paint(message) {
+    if (tape.active) return tape.paint({
+      choice, loading, message, comparing: owner != null,
+      detail: choice && describe(choice.name),
+    });
     const before = original() || 'global';
     const selected = loading ?? choice;
     const value = selected?.value ?? original();
     const after = selected?.name || 'global';
     picker.value = value;
     caption.textContent = track().name + ' · ' + before + (selected ? ' → ' + after : '');
-    detail.textContent = loading ? 'loading…' : choice ? describe(choice.name) : 'original';
+    detail.textContent = message || (loading ? 'loading…' : choice ? describe(choice.name) : 'original');
     caption.title = caption.textContent;
     detail.title = detail.textContent;
     hold.textContent = (owner == null ? 'hold for ' : 'hearing ') + before;
@@ -83,7 +102,9 @@ export function createInstrumentAudition({
   }
 
   function close(commit = false) {
-    if (row.hidden) return;
+    if (row.hidden && !tape.active) return;
+    if (commit && (!choice || loading || owner != null)) return;
+    tape.close();
     const changes = choice?.changes;
     owner = choice = loading = null;
     row.hidden = true;
@@ -98,44 +119,57 @@ export function createInstrumentAudition({
 
   function play() {
     if (!choice || !player.running) return;
-    player.previewInstrument(track().name, choice.patch);
+    player.previewInstrument(track().name, choice.patch, choice.pattern);
     if (owner != null) player.compareInstrument(true);
   }
 
-  async function choose(value) {
+  async function choose(value, source, scope) {
     flush();
     if (picker.disabled || !track() || owner != null) return;
-    open();
-    focusKeys();
+    if (source && !tape.active) return;
+    if (!source) {
+      if (tape.active) close();
+      open();
+      focusKeys();
+    }
     loading = null;
-    const proposed = prepareInstrumentChoice(doc(), track(), value, engine);
+    const proposed = source
+      ? preparePartChoice(doc(), track(), source, scope, engine, arranged())
+      : prepareInstrumentChoice(doc(), track(), value, engine);
     if (!proposed) {
       choice = null;
       player.cancelInstrument();
-      paint();
-      if (value === original()) tap();
+      paint(source ? 'unchanged · ' + track().name : undefined);
+      if (source || value === original()) tap();
       else detail.textContent = 'sound unavailable';
       return;
     }
     proposed.value = value;
     // Keep the last audible choice until this one is ready. A later tap,
     // score edit or Cancel wins over an in-flight processor download.
-    if (proposed.patch?.store.getInstrumentVoice(proposed.patch.scopeKey)) {
+    const voice = proposed.patch?.store.getInstrumentVoice(proposed.patch.scopeKey);
+    if (voice) {
       loading = proposed;
       paint();
-      const ready = await prepareVoice();
+      const ready = await prepareVoice(voice.model);
       if (loading !== proposed) return;
       loading = null;
-      if (!ready) return paint();
+      if (!ready) {
+        if (source) {
+          player.cancelInstrument();
+          choice = null;
+        }
+        return paint('sound unavailable');
+      }
     }
     choice = proposed;
     if (player.running) play();
-    else tap(choice.patch);
+    else tap(choice.patch, choice.pattern);
     paint();
   }
 
   function compare(id) {
-    if (hold.disabled || owner != null || !choice) return;
+    if ((!tape.active && hold.disabled) || loading || owner != null || !choice) return;
     owner = id;
     if (player.running) player.compareInstrument(true);
     else tap();
@@ -146,7 +180,7 @@ export function createInstrumentAudition({
     if (owner == null || owner !== id) return;
     owner = null;
     if (player.running) player.compareInstrument(false);
-    else tap(choice.patch);
+    else tap(choice.patch, choice.pattern);
     paint();
   }
 
@@ -177,13 +211,17 @@ export function createInstrumentAudition({
   // Limit shortcuts to the piano and this strip. Editor arrows, text
   // selection, native pickers and the command palette keep their meanings.
   function shortcuts(event) {
-    if (row.hidden || event.altKey || event.ctrlKey || event.metaKey) return;
+    if ((row.hidden && !tape.active) || event.altKey || event.ctrlKey || event.metaKey) return;
     const key = event.key;
     if (key === 'Escape') cancel.click();
     else if (key === 'ArrowLeft' || key === 'ArrowRight') {
-      const value = adjacentInstrument(picker.options, picker.value, key === 'ArrowLeft' ? -1 : 1);
-      if (value != null) choose(value);
-    } else if (event.target === keyboard && key === 'Enter') keep.click();
+      const delta = key === 'ArrowLeft' ? -1 : 1;
+      if (tape.active) tape.move(delta);
+      else {
+        const value = adjacentInstrument(picker.options, picker.value, delta);
+        if (value != null) choose(value);
+      }
+    } else if (event.target === keyboard && key === 'Enter') close(true);
     else if (event.target === keyboard && key === 'Shift') compare(key);
     else return;
     event.preventDefault();
@@ -194,8 +232,15 @@ export function createInstrumentAudition({
 
   return {
     play,
+    sync: tape.sync,
+    get tapeOpen() { return tape.active; },
+    get preview() { return owner == null && choice?.pattern ? player.previewPosition() : null; },
+    openTape: tape.open,
+    tick(position, reduced) {
+      if (tape.active) tape.tick(position, reduced);
+    },
     cancel: () => close(),
     get patch() { return owner == null ? choice?.patch : undefined; },
-    get value() { return (loading ?? choice)?.value; },
+    get value() { return tape.active ? undefined : (loading ?? choice)?.value; },
   };
 }

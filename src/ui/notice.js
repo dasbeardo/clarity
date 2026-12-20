@@ -27,6 +27,15 @@ export function showNotice(message, { actions = [], timeout = 0, near } = {}) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
+    // On touch WebKit a button can blur the editor without taking focus.
+    // The phone's expanded score then shrinks between press and release,
+    // moving Go Back out from under the tap. Keep keyboard activation native.
+    button.addEventListener('mousedown', event => {
+      const focus = document.activeElement;
+      if (event.button === 0 && focus?.isContentEditable && el.parentElement?.contains(focus)) {
+        event.preventDefault();
+      }
+    });
     button.addEventListener('click', () => {
       hideNotice();
       run();

@@ -1,0 +1,233 @@
+/* The resting score gains one word. The ruler owns this space again
+   as soon as the take is kept, dismissed or invalidated by a text edit. */
+#sequencer #loop-borrow {
+  text-decoration: underline 2px var(--text);
+  text-underline-offset: 3px;
+  font-size: var(--text-md);
+  padding: 6px 4px;
+}
+#sequencer #loop-borrow[aria-expanded=true] { font-weight: 750; }
+#sequencer #loop-borrow:disabled { opacity: .55; }
+.loop-score:has(#tape:not([hidden])) :is(.loop-viewport,#loop-empty) { display: none; }
+
+#tape {
+  -webkit-user-select: none;
+  user-select: none;
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: clamp(210px, 21vw, 306px) minmax(0,1fr) auto;
+  align-items: center;
+  gap: clamp(12px, 2.5vw, 46px);
+  padding-inline: clamp(12px, 2vw, 38px) 0;
+  min-height: 106px;
+  color: var(--text);
+  font: 14px/1.2 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+#tape [hidden], #tape[hidden] { display: none; }
+#tape .tape-feedback { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+#tape :focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.tape-dial {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.tape-dial:active { cursor: grabbing; }
+.tape-dial svg { width: 100%; display: block; overflow: visible; pointer-events: none; }
+.tape-dial text { font: 500 13px var(--font-ui); }
+.tape-dial text.active { font-weight: 850; }
+.tape-dial line { stroke: var(--source); }
+.tape-row {
+  display: grid;
+  grid-template-columns: clamp(64px, 6vw, 94px) 1fr;
+  align-items: center;
+  padding: 5px 0;
+  gap: 8px;
+  --tone: var(--source);
+}
+.tape-pair .tape-row + .tape-row { border-top: 1px solid var(--border); --tone: var(--written); }
+.tape-pair .tape-row.lift-notes { --tone: var(--source); }
+.tape-row strong, .tape-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tape-row strong { font-size: 16px; letter-spacing: -.025em; }
+.tape-row small { font-size: 13px; color: var(--text-muted); }
+.tape-pair .tape-row:first-child strong::before, .tape-row:last-child small::before {
+  content: '';
+  display: inline-block;
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  vertical-align: .1em;
+  margin-right: 5px;
+  background: var(--source);
+}
+.tape-row:last-child small::before { background: var(--written); }
+.tape-row.lift-sound small::before {
+  width: 10px;
+  height: 10px;
+  vertical-align: 0;
+  background: linear-gradient(115deg, var(--written) 48%, var(--source) 50%);
+}
+#sequencer:has(#loop-borrow[aria-expanded=true]) .loop-mode { display: none; }
+.tape-hint { font-size: 13px; color: var(--text-muted); }
+@media (min-width: 761px) and (max-width: 1070px) {
+  #sequencer .tape-hint { display: none; }
+}
+.tape-roll { height: 32px; position: relative; }
+.tape-roll svg { width: 100%; height: 100%; fill: var(--tone); stroke: var(--bg-deep); stroke-width: .75; }
+.tape-roll .bar { fill: var(--border); stroke: none; }
+.tape-roll i { position: absolute; inset-block: -2px; width: 2px; background: var(--text); }
+.tape-keys { width: 220px; }
+.tape-keys > div { display: flex; align-items: center; justify-content: space-between; height: 44px; }
+.tape-actions { border-top: 1px solid var(--border); }
+#tape .tape-keys button {
+  background: none;
+  font: inherit;
+  color: var(--text);
+  padding: 0 7px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 2px;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+#tape .tape-keys button:disabled { opacity: .5; cursor: default; }
+#tape .tape-keys :is(.tape-keep,.tape-try,[aria-pressed=true]) {
+  font-weight: 750;
+  text-decoration-line: underline;
+}
+#tape .tape-scope [aria-pressed=true] { text-decoration-color: var(--source); text-decoration-thickness: 3px; }
+#tape .tape-hold { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+@media (hover: hover) {
+  #tape .tape-keys button:hover:not(:disabled) { text-decoration-line: underline; }
+}
+#tape.solid .tape-keys :is(.tape-keep,.tape-try) {
+  background: var(--text);
+  color: var(--bg-deep);
+  min-height: 34px;
+  padding-inline: 14px;
+  text-decoration: none;
+}
+#tape.in-panel {
+  grid-template-columns: minmax(0,1fr);
+  flex: none;
+  gap: 8px;
+  margin: 0 20px;
+  padding: 4px 0 8px;
+  border-bottom: 1px solid var(--border-strong);
+}
+.in-panel .tape-dial { width: min(100%, 310px); margin-inline: auto; }
+.in-panel .tape-keys { width: 100%; }
+.in-panel .tape-keys > div { justify-content: space-around; }
+.in-panel .tape-roll { height: 39px; }
+@media (min-width: 1150px) {
+  .in-panel .tape-keys { display: flex; justify-content: space-between; }
+  .in-panel .tape-actions { border: none; }
+}
+@media (min-width: 761px) and (max-width: 980px) {
+  #sequencer #tape { grid-template-columns: 200px minmax(0, 1fr) 162px; padding-left: 8px; gap: 10px; }
+  #tape .tape-keys { width: auto; }
+  #tape .tape-keys button { padding: 0 2px; font-size: 12px; }
+  #tape.solid .tape-keys :is(.tape-keep,.tape-try) { padding-inline: 4px; }
+}
+@media (max-width: 760px) {
+  #sequencer #loop-borrow { min-height: 38px; }
+  #sequencer #tape {
+    padding: 4px 0 0;
+    border-top: 1px solid var(--border-strong);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
+    gap: 0 8px;
+  }
+  #sequencer:has(#loop-borrow[aria-expanded=true]) #loop-sound > :not(#loop-borrow,#tape-saved) { display: none; }
+  #sequencer #loop-borrow[aria-expanded=true] { padding-left: 0; font-size: 15px; }
+  .tape-hint { font-size: 13px; }
+  .tape-row { padding-block: 3px; }
+  .tape-row strong { font-size: 14px; }
+  .tape-row small { font-size: 12px; }
+  .tape-pair .tape-row { display: block; }
+  .tape-pair .tape-row > div:first-child { display: flex; align-items: baseline; gap: 8px; margin-bottom: 5px; }
+  .tape-pair .tape-row:last-child small::before { display: none; }
+  .track-select:has(.tape-row) { position: relative; }
+  .track-select:has(.tape-row) > :not(.tape-row) { visibility: hidden; }
+  .track-select .tape-row {
+    position: absolute;
+    inset: 0 3px;
+    grid-template-columns: var(--label-width) 1fr;
+    pointer-events: none;
+    --tone: var(--written);
+  }
+  .track-select .tape-row.lift-notes { --tone: var(--source); }
+  .track-select .tape-row strong { text-decoration: underline 3px var(--written); text-underline-offset: 1px; }
+  .track-select .tape-row small { margin-top: 3px; }
+  .track-select .tape-row i { height: 100%; top: 0; }
+  .tape-keys { width: auto; grid-column: 1/-1; display: flex; justify-content: space-between; }
+  #tape .tape-keys button { padding: 0 5px; font-size: 14px; min-width: 42px; }
+  .tape-actions { border: none; }
+  .tape-dial text { font-size: 15px; letter-spacing: -.015em; }
+  #tape.solid .tape-keys :is(.tape-keep,.tape-try) { padding-inline: 8px; }
+  .tape-dial { max-width: 255px; margin: auto; width: 100%; }
+}
+@media (max-width: 375px) {
+  #tape .tape-keys button { padding-inline: 3px; font-size: 12px; }
+  #tape.solid .tape-keys :is(.tape-keep,.tape-try) { padding-inline: 4px; }
+  #sequencer:has(#loop-borrow) #loop-instrument { max-width: 7ch; }
+  #tape .tape-keys button { min-width: 39px; }
+}
+
+/* One saved part has no dial positions. Its proposed names take the
+   dial's place, leaving the two patterns and the scope keys in view. */
+#sequencer #tape-saved, #tape .tape-transfer button, #part-copy button {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0 4px;
+  color: var(--text);
+  font: 600 14px var(--font-ui);
+  cursor: pointer;
+  text-decoration: underline 2px var(--spray-green);
+  text-underline-offset: 4px;
+  min-height: 38px;
+}
+#tape .tape-transfer { min-width: 0; font-size: var(--text-md); padding: 0 4px 5px; }
+#tape .tape-transfer button { padding: 0; font-weight: 450; }
+.tape-transfer :is(strong,span) { display: block; overflow-wrap: anywhere; }
+.tape-transfer strong { font-size: 16px; margin-bottom: 4px; }
+.tape-transfer span { max-height: 2.5em; overflow: auto; }
+#part-copy {
+  background: var(--bg-deep);
+  color: var(--text);
+  width: min(400px, 92vw);
+  max-height: 85dvh;
+  margin: auto;
+  padding: 12px 22px 20px;
+  font: 14px/1.4 var(--font-ui);
+  border: 1px solid var(--border-strong);
+  overflow-wrap: anywhere;
+}
+#part-copy::backdrop { background: rgb(0 0 0 / .26); }
+#part-copy header { display: flex; justify-content: space-between; align-items: center; }
+#part-copy h2 { font-size: 23px; letter-spacing: -.035em; }
+#part-copy h3 { font-size: 16px; }
+#part-copy section { border-top: 1px solid var(--border-strong); padding: 14px 0 6px; margin-top: 6px; }
+#part-copy button { padding: 0; margin-right: 16px; min-height: 42px; }
+#part-copy button:disabled { color: var(--text-muted); text-decoration: none; cursor: default; }
+#part-copy button:is(.dismiss,.copy) { font-weight: 450; text-decoration-color: currentColor; margin-right: 0; }
+#part-copy summary { cursor: pointer; padding: 6px 0; }
+#part-copy textarea {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  background: var(--bg-surface);
+  color: inherit;
+  border: 1px solid var(--border);
+  font: 13px/1.45 var(--font-mono, monospace);
+}
+#part-copy p:not(:empty) { margin-top: 5px; white-space: pre-line; }
+#part-copy :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+#part-copy footer { font-size: 13px; color: var(--text-muted); margin-top: 12px; }

@@ -6,3 +6,4 @@
 // JetBrains Mono, used only by the classic themes, is loaded by src/ui/themes.js.
 import './app.js';
 import './ui/compact.js';
+import './ui/play-surface.css';

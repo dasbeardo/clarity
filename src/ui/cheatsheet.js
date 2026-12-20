@@ -36,6 +36,7 @@ export const LOOPS = [
   ['song\n  1 bar air\n  2 bars air pulse\n  2 beats pulse\n\nloop glow\n  track air\n    note g4 for 16\n  track pulse\n    note g3', 'each row: how long, then the tracks to hear; the song plays once'],
   ['song\n  2 bars verse: bass\n  2 bars bass.lift\n\nloop dawn\n  track bass\n    phrase verse\n      note a2 for 4\n    phrase lift\n      note c3 for 4', 'a label picks the phrase of that name on each track; track.phrase picks one for one track'],
   ['loop evening\n  track keys\n    instrument felt\n    note c4 for 2\n\ninstrument felt\n  oscillator soft\n    wave triangle\n    volume 20', 'a track can play its own instrument, defined at the left margin with oscillators or a single voice'],
+  [TRACK_INSTRUMENTS.wire, 'a plucked string. Point moves the pick from the bridge toward the middle. Hardness sets the attack. Move damp and pair while holding a note to mute it or add a second string'],
   [TRACK_INSTRUMENTS.kalimba, 'a struck voice with four controls from 0 to 100. Set the hardness of the strike, beating, ringing time and pitch drop'],
   [TRACK_INSTRUMENTS.aurora, 'a sustained voice. Glow opens the filter, halo raises resonance, drift detunes the oscillators and surge adds swells'],
   ['variable dawn = 49 [25, 76]\ninstrument lantern\n  voice kalimba\n    mallet dawn\ninstrument mist\n  voice aurora\n    glow dawn', 'one slider moves two voices. A voice takes numbers, variables and expressions. Put it inside a named instrument in place of oscillators'],
@@ -47,13 +48,19 @@ export const LOOPS = [
 // One way of writing keys throughout (Cmd on a Mac, Ctrl elsewhere)
 export const KEYS = [
   ['Z X C … P', 'notes, chromatic from C3 on Z (click the keyboard strip first)'],
-  ['1 2 3 … 0', 'more notes, or chords where a key section gives them one (1-8 in the starting document)'],
-  ['Esc', 'from the keyboard back to the text; closes a dialog'],
+  ['1 2 3 … 0', 'more notes, or chords where a key section assigns them'],
+  ['Esc', 'end a preview, close a dialog or return from the keyboard to the score'],
+  ['Esc twice', 'silence notes, playback and effect tails'],
   ['/', 'command palette, on an empty line'],
   ['Cmd/Ctrl + P', 'command palette, anywhere'],
   ['Cmd/Ctrl + ↑ / ↓', 'nudge the number under the cursor (add Shift for ×10)'],
   ['Cmd/Ctrl + K', 'focus the playing keyboard'],
-  ['Space', 'play or stop the loop or song, with the keyboard focused'],
+  ['Space', 'with the piano focused, play or stop the loop or song'],
+  ['Cmd/Ctrl + Shift + Enter', 'stop playback, choose Try and hear selected lines once'],
+  ['Arrow keys', 'on the Fourths grid, move between pads. On the Parts dial, choose a source'],
+  ['Space or Enter', 'hold the focused Fourths pad to play it, then release'],
+  ['Shift', 'hold to compare the original during a sound or Parts preview'],
+  ['Enter', 'keep a preview from the Parts dial or the focused piano'],
   ['Cmd/Ctrl + S', 'save instrument'],
   ['Cmd/Ctrl + /', 'comment a line in or out'],
   ['Cmd/Ctrl-click, F12', "go to a variable's definition"],
@@ -98,6 +105,7 @@ function buildContent() {
     root.appendChild(dl);
   };
 
+  addGroup('keys', KEYS);
   addGroup('basics', GENERAL);
   addGroup('loops and songs', LOOPS);
 
@@ -109,8 +117,6 @@ function buildContent() {
     const name = { instrument: 'felt', note: 'c4', key: 'f', pad: '1', cc: '74' }[type];
     return [exampleFor(type, schema, name), schema.description || type];
   }));
-
-  addGroup('keys', KEYS);
 
   return root;
 }
@@ -280,10 +286,12 @@ export function toggleCheatsheet() {
 
   const header = document.createElement('div');
   header.className = 'cheat-header';
-  header.textContent = 'clarity syntax';
+  const title = document.createElement('strong');
+  title.textContent = 'clarity syntax';
+  header.append(title);
   const close = document.createElement('button');
   close.className = 'cheat-close';
-  close.textContent = '✕';
+  close.textContent = 'close';
   close.setAttribute('aria-label', 'Close cheatsheet');
   close.addEventListener('click', () => closeCheatsheet());
   header.appendChild(close);

@@ -3,7 +3,7 @@ import { instanceStore } from '../dsl/instance-store.js';
 import { ExpressionEvaluator } from '../dsl/expression.js';
 import { variableSliderRange } from './write-back.js';
 import { voiceValues } from '../engine/resolve.js';
-import { horizonPrint, instrumentName, linkedPair, voiceDestinations, voicePrint } from './voice-panel.js';
+import { drawPrint, horizonPrint, instrumentName, linkedPair, voiceDestinations, voicePrint, wireControlGroups } from './voice-panel.js';
 import { settingDestinations } from './setting-destinations.js';
 import './voice-panel.css';
 import { expressionReadout, sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables, isInherited, inheritedValue, shownAttributes } from './panel-layout.js';
@@ -615,7 +615,10 @@ class UIGenerator {
         if ([field.dataset.air, field.dataset.tines].includes(name)) card.classList.add('pictured');
       }
     }
-    if (voices.childElementCount) container.appendChild(voices);
+    if (!voices.childElementCount) return;
+    // Only a set of matching Wire portraits shares the horizontal layout.
+    if ([...voices.children].every(card => card.dataset.voiceModel === 'wire')) voices.classList.add('wire-bank');
+    container.appendChild(voices);
   }
 
   _generateVoiceVariable(container, name) {
@@ -667,7 +670,7 @@ class UIGenerator {
       low.textContent = slider.min;
       high.textContent = slider.max;
       const fraction = (slider.value - slider.min) / (slider.max - slider.min || 1);
-      field.innerHTML = horizonPrint(fraction, left, right);
+      drawPrint(field, horizonPrint(fraction, left, right));
       last = key;
     };
     refresh();
@@ -721,7 +724,7 @@ class UIGenerator {
   _addVoicePrint(section, voice) {
     const element = document.createElement('div');
     element.className = 'voice-print';
-    element.dataset[voice.model === 'kalimba' ? 'tines' : 'air'] = instrumentName(voice);
+    element.dataset.instrument = instrumentName(voice);
     section.appendChild(element);
     let last;
     const refresh = () => {
@@ -730,7 +733,7 @@ class UIGenerator {
       const values = voiceValues(this.store, current, voice.scopeKey);
       const key = Object.values(values).join(',');
       if (key === last) return;
-      element.innerHTML = voicePrint(voice.model, values);
+      drawPrint(element, voicePrint(voice.model, values));
       last = key;
     };
     refresh();
@@ -772,6 +775,7 @@ class UIGenerator {
     section.appendChild(header);
 
     if (isVoice) this._addVoicePrint(section, component);
+    const groups = isVoice && component.model === 'wire' ? wireControlGroups(section) : null;
 
     // A voice always offers its four controls in model order. An omitted
     // setting shows its default and gets a text line only when moved.
@@ -780,10 +784,11 @@ class UIGenerator {
       const attrValue = component.attributes[attrName];
       const attrSchema = schema.attributes[attrName];
       if (!attrSchema) continue;
+      const target = groups?.get(attrName) ?? section;
       const ref = this._unwrap(attrValue);
       if (isVoice && ref?.type === 'variable_ref' &&
           this._voiceLinks.get(ref.value)?.some(d => d.scopeKey === component.scopeKey && d.attribute === attrName)) {
-        section.appendChild(this._createVoiceLink(component, attrName, ref.value));
+        target.appendChild(this._createVoiceLink(component, attrName, ref.value));
         continue;
       }
 
@@ -807,7 +812,7 @@ class UIGenerator {
       );
 
       if (control) {
-        section.appendChild(control);
+        target.appendChild(control);
       }
     }
 

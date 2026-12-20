@@ -6,7 +6,7 @@ import {
 import { InstanceStore } from '../src/dsl/instance-store.js';
 import { Parser } from '../src/dsl/parser.js';
 import { AudioEngine } from '../src/engine/engine.js';
-import { Drive } from '../src/engine/dsp/worklet.js';
+import { Drive } from '../src/engine/dsp/kernel.js';
 import { _markLoaded, _setChosen, usesNewEngine } from '../src/engine/dsp/next.js';
 import { fakeContext, manualTransport, installFakeWorklet } from './helpers/fake-audio.js';
 
@@ -53,6 +53,23 @@ const MASTER_FX = lines(
   'oscillator tone',
   '  wave sawtooth',
 );
+
+it.each(['new', 'classic'])('restores omitted processor values in place on %s', engineName => {
+  const bare = lines('oscillator tone', 'master', '  filter tonefilter', '  effect echo', 'lowpass tonefilter', 'delay echo');
+  const initial = bare.replace('delay echo', lines('  frequency 150', '  resonance 10',
+    'delay echo', '  time 120', '  feedback 75', '  mix 24'));
+  const { parser, engine } = setup(initial, { engine: engineName });
+  const [{ processor: filter }, { processor: delay }] = engine.busProcessors;
+  expect(filter.params.frequency.value).toBe(150);
+  expect(delay.params.feedback.value).toBeCloseTo(0.75);
+  expect(parser.parse(bare).errors).toEqual([]);
+  expect(engine.applySnapshot()).toBe(false);
+  expect(filter.params.frequency.lastTarget).toBe(20000);
+  expect(filter.params.resonance.lastTarget).toBe(1);
+  expect(delay.params.time.lastTarget).toBeCloseTo(0.30);
+  expect(delay.params.feedback.lastTarget).toBeCloseTo(0.35);
+  expect(delay.params.mix.fanout[0][0].lastTarget).toBeCloseTo(0.40);
+});
 
 describe('The new engine', () => {
   it('builds its own filter and reverb on the master chain', () => {
@@ -105,6 +122,16 @@ describe('The new engine', () => {
     expect(oldFilter.port.messages).toContainEqual({ stop: true });
   });
 
+  it('retains stereo master tails without converting a mono source before a panner', () => {
+    const create = effect => setup(lines('master', '  filter warm', '  effect fx',
+      'lowpass warm', effect + ' fx', 'oscillator note1')).ctx.created;
+    const worklet = (nodes, name) => nodes.find(n => n.name === 'clarity-' + name);
+    const stereo = create('distortion');
+    expect(worklet(stereo, 'filter').options.outputChannelCount).toEqual([2]);
+    expect(worklet(stereo, 'drive').options.outputChannelCount).toEqual([2]);
+    expect(worklet(create('pan'), 'filter').options.outputChannelCount).toBeUndefined();
+  });
+
   it('a note filter is the new filter too, and stops with the note', () => {
     const doc = lines(
       'oscillator tone',
@@ -148,6 +175,7 @@ describe('The new engine', () => {
     const { ctx } = setup(doc, { sampleRate });
     const drive = new Drive();
     const impulse = Array.from({ length: 48 }, (_, i) => drive.tick(i === 0 ? 1 : 0, 0));
+    drive.free();
     const peak = impulse.indexOf(Math.max(...impulse));
     expect(peak).toBe(11);
 
@@ -179,5 +207,30 @@ describe('The new engine', () => {
     expect(detunes.length).toBe(3);
     for (const d of detunes) expect(Math.abs(d)).toBeLessThanOrEqual(3);
     expect(new Set(detunes).size).toBeGreaterThan(1);
+  });
+});
+
+describe.each(['new', 'classic'])('%s effect bounds', engineName => {
+  const delay = knob => lines(
+    `variable knob = ${knob} [0, 100]`, 'master', '  effect echo', 'delay echo',
+    '  feedback knob * 3 - 120', '  mix knob * 2', '  time knob * 30', 'oscillator tone',
+  );
+
+  it('limits feedback for expressions on creation and while playing', () => {
+    const { engine, parser } = setup(delay(0), { engine: engineName });
+    const { feedback, mix, time } = engine.busProcessors[0].processor.params;
+    expect(feedback.value).toBe(0);
+    expect(time.value).toBeCloseTo(0.001);
+    const [wet, dry] = mix.fanout.map(([param]) => param);
+    for (const [k, gain, blend, seconds] of [[90, 0.95, 1, 2], [50, 0.30, 1, 1.5], [10, 0, 0.20, 0.3]]) {
+      expect(parser.parse(delay(k)).errors).toEqual([]);
+      expect(engine.applySnapshot()).toBe(false);
+      expect(feedback.lastTarget).toBeCloseTo(gain);
+      expect(wet.lastTarget).toBeCloseTo(blend);
+      expect(dry.lastTarget).toBeCloseTo(1 - blend);
+      expect(time.lastTarget).toBeCloseTo(seconds);
+      // The fake records targets but has no clock. Settle before the next edit.
+      for (const p of [feedback, wet, dry, time]) p.value = p.lastTarget;
+    }
   });
 });

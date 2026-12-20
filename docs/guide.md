@@ -39,6 +39,24 @@ With the piano focused, **Space** starts or stops playback. **Esc** takes you ba
 
 > Change `rest` to `note c4`. Then replace both opening notes with one `note c4 for 2`. The bar lasts just as long. Listen for two attacks becoming one.
 
+## Hear selection
+
+Pick out a few lines of music and hear them once. The rest of the score stays quiet.
+
+Open **starters → Wire**. Stop playback, choose **try** and find the first `note g4 for 2` under `track melody`.
+
+### Two notes, five steps
+
+Select three whole lines, starting with `note g4 for 2`, including the `rest` and ending with `note a4 for 2`. Choose **hear 5 steps** beside your selection. On a phone, look beside **play**. You can also press **Cmd/Ctrl + Shift + Enter** in the editor.
+
+Count **G, hold, gap, A, hold**. The button counts time, so two notes and a rest take five steps. The underline follows the music. The last string can still ring after the preview ends. Press **Esc** to stop early.
+
+### When the button stays hidden
+
+Select whole note and rest lines in one unmuted track with its volume above zero. Include at least one note. Close any sound or Parts preview first. A chord written on a note line works. For tracks with named phrases or passages with chord changes indented under a note, use the regular player.
+
+> Select just the G line. Hear its two steps, then extend the selection through the rest. Listen for the extra space before you play it again.
+
 ## Time and pitch
 
 A **beat** is the pulse you tap with your foot. A **step** is how finely you divide the music. A **bar** holds four beats. At 100 beats per minute a beat lasts 0.6 seconds.
@@ -189,6 +207,32 @@ During a trial with the piano focused, use Left and Right to browse sounds, hold
 
 > In **First Light**, select **horizon** and try **+ glass** while the high G is sounding. Compare before the next attack. Then cancel and listen to the original note continue.
 
+## Parts
+
+Try a riff with your own sound, or hear your notes on another instrument. The selected track is where the change will land.
+
+### Compare two versions
+
+Open **starters → First Light · Wire**, select **melody** and tap **parts** beside **edit**. Choose **sound** and turn the dial to **tines**. With playback stopped you hear a single note. Press **play** to hear the pattern in the mix. Press **hold original** to compare. Release to hear the new sound again.
+
+**Sound** keeps your notes. **Notes** brings the source notes, rests, lengths and step size to your instrument. **Both** brings the pattern and the sound together. Your track level, master effects and tempo stay in place.
+
+**Keep** writes the change into the score. **Cancel** restores the original. Keep a trial before switching tracks or opening the expanded keys. With the dial focused, use the arrow keys to browse, hold **Shift** to compare and press **Enter** to keep a preview or **Esc** to cancel.
+
+### Save a riff
+
+Select the note and rest lines you want in a track with a named instrument. Clear the selection to save the whole track. Choose **parts → saved**. Check the track, step count and sound, then choose **save part**. The copy includes the instrument and the definitions it needs.
+
+There is one saved part in this browser. **Replace saved part** swaps it out. **Undo replacement** brings the previous copy back while the dialog is open. Use **copy score** to keep a separate text copy or send it to someone.
+
+### Bring the riff into a different score
+
+Select the receiving track and open **parts → saved**. Check any new names for the sound. If you chose the melody track, tap **try on melody**. Compare the choices and press **keep** when it fits. The saved copy stays available for another track.
+
+To borrow notes, use a loop track with at least one event and no song, named phrases or nested chord changes. For a more complex arrangement, try **sound** or copy the lines by hand. See **Save and share** for moving a phrase.
+
+> Save a few notes from Wire. In Daybreak, try them on melody with **notes**. Listen to Kalimba play the riff, then choose **both** to hear Wire play it in the same mix.
+
 ## Songs
 
 A song is a list of entrances and exits. Read each row from left to right. How long does this passage last? Which players should we hear?
@@ -306,9 +350,48 @@ Select complete lines and use **Alt/Option + Up or Down** to move them. Add **Sh
 
 > During playback tap the bridge label beside the map. Both four-bar rows repeat together. Tap again to leave at the end of the pass. You can rehearse a transition without writing any extra bars.
 
+## Wire
+
+Play a low note and keep holding it. Wire gives you four controls. Two change the next strike. The other two work on the strings already ringing.
+
+```clarity
+instrument cedar
+  voice wire
+    point 41
+    hardness 68
+    damp 8
+    pair 86
+
+loop wood
+  track pluck
+    instrument cedar
+    step 1/8
+    note c3 for 6
+    rest for 2
+
+master
+  tempo 100
+  volume 70
+  limiter on
+```
+
+### Next pluck
+
+**Point** moves the pick from near the bridge toward the middle. **Hardness** gives the attack more bite as you turn it up. The drawing follows your settings immediately. Play another note to hear the new attack.
+
+Tap near the top of a piano key or pad for a soft pluck, near the bottom for a stronger one. In **try**, slide across the piano keys to brush the strings. For two different starting sounds, try **+ muted** or **+ bridge** under **sound**.
+
+### While ringing
+
+**Damp** shortens the ring. Raise it to quiet the string, then lower it again. Pluck again to hear the longer ring. **Pair** brings in a second, slightly detuned string. Hold a note and raise pair slowly to hear the two strings beating together.
+
+All four controls take values from 0 to 100. They also accept a variable or a calculation. The expanded keyboard shows damp and pair. If either follows a variable, change that variable in the editor.
+
+> Set pair to 0 and damp to 8. Play the loop. Raise pair during the first C, then raise damp during the next. Listen for the difference between a wider sound and a shorter note.
+
 ## Kalimba and Aurora
 
-Play **Daybreak** for a plucked melody over a swelling chord. Here is a smaller duet. Listen for three short attacks and one sustained note underneath them.
+In **Daybreak**, press **play** and move **dawn** to change the plucked melody and swelling chord together. Here is a smaller duet. Listen for three short attacks and one sustained note underneath them.
 
 ```clarity
 instrument lantern
@@ -449,6 +532,30 @@ The number in the score is shared across inputs and channels. Each physical knob
 
 > In **Daybreak**, learn CC 74 on dawn. With dawn at 49 on its 25–76 range, a 7-bit knob catches near position 60 of 127. Start below it and turn slowly. The first part of the turn leaves the sound steady.
 
+## Fourths
+
+Tap the grid icon beside the piano and choose **fourths**. One pad right moves up a semitone. One row up moves five semitones, a perfect fourth. Try going straight up from C to F.
+
+### Play a chord
+
+In the guide, tap a chord name to see where your fingers go. On the playing grid, use the octave buttons to put C3 at the bottom left. Hold C3 and E3 on the bottom row, then add G3 from the row above. That’s C major. Tap near the bottom of a pad for a stronger note.
+
+Keep C3 and G3 still. Move E3 one pad left to E♭3 for C minor. To play D major, start again with the C major shape and shift all three fingers two pads right. The distance between the notes stays the same.
+
+### Play with a track
+
+Open **starters → First Light · Wire**. Tap the grid icon, press **play** and choose **melody**, **chords** or **bass** to play that track’s instrument. Change **damp** or **pair** while holding a pad. The note names below the grid show what you’re holding.
+
+The expanded **piano** and **fourths** both stay in **try**. The keys leave your written notes alone. Moving damp, pair or tempo edits the score. Keep a Parts preview before opening the expanded keys.
+
+### Find your way back
+
+Changing octave releases the pads you’re holding. F3 and F♯3 each appear twice in the bottom two rows. You can reach the same pitch from either row. Each finger has its own release.
+
+On a computer, open **Play in Fourths** from the command palette. Press **Tab** until a pad has focus. Move with the arrow keys. Hold **Space** or **Enter** to play it. Choose **back to score** or press **Esc** to return to your place in the editor. Tap the Clarity logo to open Help from either layout.
+
+> Play C3, E3 and G3 one after another. Let each one ring as you add the next. Lift just E3, then try E♭3 in its place.
+
 ## Playing live
 
 Decide what belongs in every performance and what you want to decide on stage. Write entrances into `song`. Use the speaker buttons and repeat control for choices you want to make in the moment.
@@ -518,7 +625,11 @@ The current document autosaves in this browser. Use **Save Instrument** with **C
 
 **Share** or **Copy Share Link** puts the written document into the link. Anyone with the link can read the music and edit their own copy. Keep a sound trial first if you want it included. Mutes, extra repeats and a knob’s physical position stay with the performance. A written CC assignment travels with the score.
 
-Use a version of Clarity with the same voice names. Kalimba and Aurora need a supported browser on HTTPS or localhost. A link opened over a draft keeps the previous work in the browser library. Use **go back** in the notice to return when offered. Keep a text copy somewhere else for music you cannot afford to lose.
+Use a version of Clarity with the same voice names. Wire, Kalimba and Aurora need a supported browser on HTTPS or localhost. A link opened over a draft keeps the previous work in the browser library. Use **go back** in the notice to return when offered. Keep a text copy somewhere else for music you cannot afford to lose.
+
+### Save one part
+
+Use **parts → saved** for one local copy of a track or a selection with its instrument. **Copy score** there gives you the text of just that part. The saved slot stays in this browser when you share a link. See **Parts** for how to try it in another score.
 
 ### Reuse a part by hand
 

@@ -2,6 +2,30 @@ import { ExpressionEvaluator } from '../dsl/expression.js';
 
 export const instrumentName = voice => voice.scopeKey.slice('instrument_'.length);
 
+// Wire samples the pick at note-on. The palm and second string can
+// change mid-note. Use the same groups for sliders and variable links.
+export function wireControlGroups(section) {
+  const targets = new Map();
+  for (const [timing, names] of [
+    ['next pluck', ['point', 'hardness']],
+    ['while ringing', ['damp', 'pair']],
+  ]) {
+    const group = document.createElement('div');
+    group.className = 'wire-group';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', timing);
+    const caption = document.createElement('strong');
+    caption.setAttribute('aria-hidden', 'true');
+    caption.textContent = timing.replace(' ', '\n');
+    const rows = document.createElement('div');
+    rows.className = 'wire-rows';
+    group.append(caption, rows);
+    section.appendChild(group);
+    for (const name of names) targets.set(name, rows);
+  }
+  return targets;
+}
+
 /** The controls each variable actually drives, in document order. */
 export function voiceDestinations(store) {
   const links = new Map();
@@ -23,7 +47,7 @@ export function voiceDestinations(store) {
 }
 
 /**
- * Daybreak portraits: a small print of the current settings. The only
+ * Instrument portraits: a small print of the current settings. The only
  * interpolated data are the engine's four bounded numeric controls. No
  * timer or audio analyser. Light the print separately at note onset.
  */
@@ -31,7 +55,9 @@ export function voicePrint(model, values) {
   const paint = 'var(--spot, var(--accent))';
   const paper = 'var(--bg-deep)';
   let shapes = '';
-  if (model === 'kalimba') {
+  if (model === 'wire') {
+    shapes = wirePrint(values, paint);
+  } else if (model === 'kalimba') {
     const { mallet, ripple, linger, sink } = values;
     // Mallet lights the tines outwards. Linger stretches the centre ones,
     // ripple offsets their ends and sink lowers the bridge.
@@ -63,6 +89,40 @@ export function voicePrint(model, values) {
     }
   }
   return `<svg aria-hidden="true" viewBox="0 0 288 104" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round">${shapes}</svg>`;
+}
+
+// Twelve strings share two pins. The pick travels from the bridge to
+// the midpoint. A softer pick rounds the bend, a palm narrows the fan,
+// and a second pass of the section ink opens into the paired course.
+function wirePrint({ point, hardness, damp, pair }, paint) {
+  const x = 26 + 1.18 * point;
+  const spread = 37 - .15 * damp;
+  const offset = spread / 11 * pair / 100;
+  const round = (100 - hardness) * .0066;
+  const left = x - (x - 10) * round;
+  const right = x + (278 - x) * round;
+  const line = y => `M10 55Q${left.toFixed(2)} ${y} ${x.toFixed(2)} ${y}Q${right.toFixed(2)} ${y} 278 55`;
+  let strings = '', twins = '';
+  for (let pitch = 0; pitch < 12; pitch++) {
+    const y = 55 + (1 - 2 * pitch / 11) * spread;
+    if (pair) twins += line((y + offset).toFixed(2));
+    strings += `<g class="wire-course" data-pitch="${pitch}">
+      <path d="${line(y.toFixed(2))}"/>
+      <circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${(spread / 11).toFixed(2)}" fill="${paint}"/>
+    </g>`;
+  }
+  const tip = (2 + (100 - hardness) * .14).toFixed(2);
+  return `<g fill="none">
+    ${pair ? `<path d="${twins}" stroke="${paint}" stroke-width="${(.55 + pair * .007).toFixed(2)}"/>` : ''}
+    ${strings}
+  </g>
+  <circle cx="10" cy="55" r="7" fill="currentColor"/>
+  <circle cx="278" cy="55" r="7" fill="currentColor"/>
+  <g fill="${paint}">
+    <circle cx="10" cy="55" r="3" stroke="none"/>
+    <circle cx="278" cy="55" r="3" stroke="none"/>
+    <path d="M${x.toFixed(2)} ${(51 - spread).toFixed(2)}c-${tip} -4 -14 -13 0 -13s${tip} 9 0 13Z"/>
+  </g>`;
 }
 
 // One field for a complementary pair. The picture belongs to the
@@ -119,9 +179,26 @@ export function playingNotes(voices, now) {
   for (const v of voices) {
     if (!v.instrument || v.audible === false || v.startTime > now || (v.released && !(v.releaseAt > now))) continue;
     if (!notes.has(v.instrument)) notes.set(v.instrument, new Set());
-    notes.get(v.instrument).add(v.env.midi % 12);
+    // Match the pitch sent to the renderer. A frequency round trip can
+    // leave a key such as F♯2 a fraction above its integer MIDI number.
+    notes.get(v.instrument).add(Math.round(v.env.midi) % 12);
   }
   return notes;
+}
+
+// Redrawing settings during a held note must not blink the strings off
+// between ticks of the note display. Only the current print owns its lights.
+const lit = new WeakMap();
+
+function lightPitches(element, pitches) {
+  for (const mark of element.querySelectorAll('[data-pitch]')) {
+    mark.classList.toggle('struck', !!pitches?.has(Number(mark.dataset.pitch)));
+  }
+}
+
+export function drawPrint(element, svg) {
+  element.innerHTML = svg;
+  if (lit.has(element)) lightPitches(element, lit.get(element));
 }
 
 export function lightNotes(engine) {
@@ -129,12 +206,12 @@ export function lightNotes(engine) {
   if (!prints.length) return;
   const playing = playingNotes(engine.voices.values(), engine.audioContext.currentTime);
   for (const element of prints) {
-    const { tines, air } = element.dataset;
-    const pitches = playing.get(tines);
-    element.classList.toggle('rising', playing.has(air));
-    if (!tines) continue;
-    for (const tine of element.querySelectorAll('.tine')) {
-      tine.classList.toggle('struck', !!pitches?.has(Number(tine.dataset.pitch)));
-    }
+    const { instrument, tines, air } = element.dataset;
+    const pitches = playing.get(instrument ?? tines);
+    element.classList.toggle('rising', playing.has(instrument ?? air));
+    if (!pitches && !lit.has(element)) continue;
+    lightPitches(element, pitches);
+    if (pitches) lit.set(element, pitches);
+    else lit.delete(element);
   }
 }

@@ -21,7 +21,7 @@
 
 /* One piano, played on the existing shortcuts. Its black keys sit across
    the joins between white keys, including when the register changes. */
-:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .keyboard-layout {
+:is(:root[data-voices], :root[data-performing=piano], .keyboard-strip[data-paged]) #virtual-keyboard .keyboard-layout {
   display: grid;
   grid-template-columns: repeat(var(--naturals, 8), minmax(0, 1fr));
   grid-template-rows: 100%;
@@ -32,7 +32,7 @@
   border-left: 0;
   isolation: isolate;
 }
-:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano] {
+:is(:root[data-voices], :root[data-performing=piano], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano] {
   grid-area: 1 / var(--key-column);
   height: 100%;
   margin: 0;
@@ -49,7 +49,7 @@
   text-align: center;
   -webkit-touch-callout: none;
 }
-:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano]:not([data-piano="natural"]) {
+:is(:root[data-voices], :root[data-performing=piano], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano]:not([data-piano="natural"]) {
   justify-self: end;
   width: clamp(24px, 66%, 46px);
   max-width: 80%;
@@ -63,39 +63,39 @@
 }
 .key-label[data-piano="inset"] { --key-offset: 15%; }
 .key-label[data-piano="edge"] { --key-offset: 0%; }
-:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano].has-definition {
+:is(:root[data-voices], :root[data-performing=piano], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano].has-definition {
   font-size: 11px;
   box-shadow: inset 0 3px var(--sec, var(--spot, var(--accent)));
 }
-:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-chord]::after {
+:is(:root[data-voices], :root[data-performing=piano], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-chord]::after {
   font-size: 10px;
   font-weight: 700;
   font-stretch: 75%;
   opacity: 1;
 }
-:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label.phrase-key:not(.active)::before {
+:is(:root[data-voices], :root[data-performing=piano], .keyboard-strip[data-paged]) #virtual-keyboard .key-label.phrase-key:not(.active)::before {
   top: var(--sharp-dot, 20%);
   left: 50%;
   transform: translateX(-50%);
   width: 5px;
   height: 5px;
 }
-:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano="natural"].phrase-key:not(.active)::before {
+:is(:root[data-voices], :root[data-performing=piano], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano="natural"].phrase-key:not(.active)::before {
   top: calc(55% + 4px);
 }
-:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano].loop-key {
+:is(:root[data-voices], :root[data-performing=piano], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano].loop-key {
   box-shadow: inset 0 -4px var(--sec, var(--track-ink, var(--accent)));
 }
-:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano].active {
+:is(:root[data-voices], :root[data-performing=piano], .keyboard-strip[data-paged]) #virtual-keyboard .key-label[data-piano].active {
   background: var(--sec, var(--track-ink, var(--spot, var(--accent))));
   color: var(--text);
 }
-:is(:root[data-voices], .keyboard-strip[data-paged]) #virtual-keyboard .key-label.active::before { content: none; }
+:is(:root[data-voices], :root[data-performing=piano], .keyboard-strip[data-paged]) #virtual-keyboard .key-label.active::before { content: none; }
 
 @media (min-width: 761px) {
   .key-page { display: none; }
-  :root[data-voices] #virtual-keyboard .key-label:not([data-chord])::after { content: none; }
-  :root[data-voices] #virtual-keyboard .key-label[data-piano="natural"][data-note^="c"]:not([data-chord], [data-modifier])::after {
+  :root:is([data-voices], [data-performing=piano]) #virtual-keyboard .key-label:not([data-chord])::after { content: none; }
+  :root:is([data-voices], [data-performing=piano]) #virtual-keyboard .key-label[data-piano="natural"][data-note^="c"]:not([data-chord], [data-modifier])::after {
     content: attr(data-note);
     position: absolute;
     top: 5px;
@@ -106,13 +106,13 @@
   }
 }
 @media (min-width: 761px) and (max-width: 1040px) {
-  :root[data-voices] #virtual-keyboard .keyboard-hint { display: none; }
-  :root[data-voices] #virtual-keyboard {
+  :root:is([data-voices], [data-performing=piano]) #virtual-keyboard .keyboard-hint { display: none; }
+  :root:is([data-voices], [data-performing=piano]) #virtual-keyboard {
     --octave-inset: 2px;
     --octave-size: 10px;
     --octave-width: 80%;
   }
-  :root[data-voices] #virtual-keyboard .keyboard-layout .key-label[data-piano="inset"] { max-width: 68%; }
+  :root:is([data-voices], [data-performing=piano]) #virtual-keyboard .keyboard-layout .key-label[data-piano="inset"] { max-width: 68%; }
 }
 @media (max-width: 760px) {
   .keyboard-strip {

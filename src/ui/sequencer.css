@@ -239,7 +239,7 @@
   .loop-event .loop-pitch { font-size: 18px; padding-left: 0; }
 }
 @container (width < 32px) {
-  .loop-event.is-rest .loop-pitch { font-size: 0; }
+  #sequencer .loop-event.is-rest .loop-pitch { font-size: 0; }
 }
 .is-rest .loop-pitch {
   font: 400 14px/30px var(--font-ui);

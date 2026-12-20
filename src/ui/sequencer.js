@@ -1,16 +1,19 @@
 import { isolateHistory, undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { markLoopLine } from '../editor/editor.js';
+import { selectionLine } from '../editor/selection-audition.js';
+import { createSelectionAudition } from './selection-audition.js';
 import { addLoop, addPhrase, addSong, addTrack, appendSteps, extendStep, changeStep, changeTempo, changeTrackVolume, loopSounds } from '../editor/loop-edits.js';
 import { MAX_LOOP_STEPS, MAX_LOOP_TRACKS } from '../dsl/loop.js';
 import { TrackPlayer } from '../engine/track-player.js';
 import { trackInk } from './section-colors.js';
+import { loopFeedback } from './loop-feedback.js';
 import { createTrackList } from './track-list.js';
 import { createSongMap } from './song-map.js';
 import { midiToNoteName } from '../engine/engine.js';
 import { DUSK_PHRASE } from '../presets.js';
 import { createInstrumentAudition } from './instrument-audition.js';
-import { TRACK_INSTRUMENTS } from '../track-instruments.js';
+import { TRACK_INSTRUMENTS, WIRE_INSTRUMENTS } from '../track-instruments.js';
 import './sequencer.css';
 
 const el = id => document.getElementById('loop-' + id);
@@ -144,10 +147,11 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
     if (name) choose(t, name);
     return partFor(t);
   }
+  let performing = false;
   let writing = false, selected = null, frame = 0, highlighted = null;
   let undoSteps = 0, editing = false, dirty = false;
   const doc = () => view.state.doc;
-  const cursor = () => doc().lineAt(view.state.selection.main.head).number;
+  const cursor = () => selectionLine(view.state);
   const picked = () => selected == null ? null
     : loop?.events.find(e => e.line === selected || e.groupLine === selected);
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -155,11 +159,17 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
   const picker = el('instrument');
   const audition = createInstrumentAudition({
     engine, player, picker, keyboard, doc, tracks, edit, flush, prepareVoice,
-    track: () => loop, tempo: () => tempo,
+    selection: () => view.state.selection.main,
+    track: () => loop, tempo: () => tempo, arranged: () => !!score?.song,
     enterTry() { if (writing) mode(false); },
   });
-  const phrase = el('phrase');
   let listed, colors, hasGlobal = true;
+  const hear = createSelectionAudition({
+    engine, view, prepareVoice, flush, refresh, tempo: () => tempo,
+    track: () => valid && !dirty && !writing && !performing && !player.running &&
+      loop && !player.isMuted(loop.name) && (loop.instrument || hasGlobal) ? loop : null,
+  });
+  const phrase = el('phrase');
 
   // Reuse a definition by name, or copy a fresh, independent patch into
   // the score. A shared document never depends on a local sound library.
@@ -175,12 +185,15 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
       defined.append(prompt);
     }
     for (const name of sounds.names) defined.append(new Option(name, name));
+    const strings = make('optgroup', '');
+    strings.label = 'Wire';
     const templates = make('optgroup', '');
     templates.label = 'new instrument';
     for (const name of Object.keys(TRACK_INSTRUMENTS)) {
-      templates.append(new Option('+ ' + name, 'new:' + name));
+      const group = Object.hasOwn(WIRE_INSTRUMENTS, name) ? strings : templates;
+      group.append(new Option('+ ' + name, 'new:' + name));
     }
-    picker.replaceChildren(defined, templates);
+    picker.replaceChildren(defined, strings, templates);
   }
 
   function status() {
@@ -210,7 +223,7 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
     el('try').setAttribute('aria-pressed', !writing);
     el('write').setAttribute('aria-pressed', writing);
     parts.sync(partList(), loop.name, valid, hasGlobal, colors);
-    el('write').disabled = !valid;
+    el('write').disabled = !valid || performing;
     el('undo').hidden = !writing || !undoSteps;
     el('extend').hidden = el('rest').hidden = !writing;
     el('rest').disabled = full;
@@ -221,6 +234,7 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
     for (const name of queuedMutes) if (!player.mutePending(name)) queuedMutes.delete(name);
     el('sound').hidden = !score.tracks;
     picker.disabled = !editable;
+    audition.sync(!editable || !score.tracks || !loop.length);
     picker.value = audition.value ?? loop.instrument ?? '';
     el('edit').disabled = !valid;
     el('edit').hidden = !loop.instrument;
@@ -267,16 +281,17 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
     el('status').classList.toggle('is-playing', el('status').textContent === 'playing');
     el('status').classList.toggle('mute-queued', el('status').textContent === 'mute changes next beat');
     for (const button of el('notes').children) button.disabled = !editable;
+    hear.sync();
   }
 
   function highlight(event) {
     if (highlighted === event) return;
     highlighted = event;
     for (const [i, button] of Array.from(el('notes').children).entries()) {
-      button.classList.toggle('current', shown.events[i] === event);
+      button.classList.toggle('current', !!event && shown?.events[i] === event);
     }
     const note = event?.pitch ? midiToNoteName(event.midi) : null;
-    if (event && !player.running) {
+    if (event && !player.running && !hear.available) {
       const left = event.start / shown.length * track.clientWidth;
       const right = (event.start + event.duration) / shown.length * track.clientWidth;
       if (left < viewport.scrollLeft || right > viewport.scrollLeft + viewport.clientWidth) {
@@ -316,17 +331,23 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
       (queuedMutes.size && [...queuedMutes].some(name => !player.mutePending(name)))) status();
     map.paint(song, motion.matches);
     parts.paint(motion.matches, song?.section);
+    const trial = audition.preview;
+    audition.tick(trial ?? pos, motion.matches);
     const present = !song || song.section.tracks.includes(loop.name);
-    const event = pos ? (present ? pos.event : null) : (!player.running && valid ? picked() : null);
-    highlight(player.isMuted(loop.name) || audible.volume === 0 ? null : event);
+    const passage = hear.tick();
+    const event = pos ? (present ? pos.event : null)
+      : (!player.running && valid ? (hear.available ? passage : picked()) : null);
+    const silent = player.isMuted(loop.name) || (trial?.loop ?? audible).volume === 0;
+    const cue = loopFeedback(event, trial, silent || !present);
+    highlight(cue.event);
     const mapped = valid && !dirty && !player.songPending;
-    markLoopLine(view, mapped && !player.pendingFor(loop.name) ? event?.line : null,
+    markLoopLine(view, mapped && !player.pendingFor(loop.name) ? cue.line : null,
       mapped ? song?.section.line : null);
     const head = el('head');
     head.hidden = !pos || !present;
     // Schedule from the state we just showed. If the clock crosses the
     // coda during this paint, one last frame still releases the screen.
-    if (wasRunning) frame = requestAnimationFrame(paint);
+    if (wasRunning || passage) frame = requestAnimationFrame(paint);
     if (!pos || !present) return;
     const fraction = (motion.matches ? event.start : pos.step) / shown.length;
     head.style.left = fraction * 100 + '%';
@@ -356,12 +377,13 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
       colors = sectionColors;
       score = result.loop;
       if (score?.tracks) updateInstruments();
+      else if (score) hasGlobal = loopSounds(engine.store).hasGlobal;
       for (const name of choices.keys()) {
         if (!score?.tracks?.some(t => t.name === name && t.phrases)) choices.delete(name);
       }
       for (const t of score?.tracks ?? []) if (t.phrases) choose(t, choices.get(t.name)?.phraseName);
       const fallback = tracks().find(t => t.name === loop?.name) ?? tracks()[0];
-      loop = atLine(cursor()) ?? (fallback ? partFor(fallback) : null);
+      loop = (performing ? null : atLine(cursor())) ?? (fallback ? partFor(fallback) : null);
       tempo = result.loopTempo;
       if (!tracks().some(t => (t.phrases ?? [t]).some(p => p.length))) player.stop();
       else if (player.running) player.queue(playbackScore(), tempo);
@@ -375,12 +397,13 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
       writing = false;
       selected = null;
       highlight(null);
+      hear.sync();
     }
     section.hidden = !loop;
     if (!loop) el('more').setAttribute('aria-expanded', 'false');
     entry.textContent = loop ? 'loop' : '+ loop';
     entry.title = loop ? 'Go to the loop in the editor' : 'Add a loop to this instrument';
-    selected = valid && loop ? cursor() : null;
+    selected = valid && loop ? (performing ? loop.line : cursor()) : null;
     const current = (loop && player.position(loop.name)?.loop) ?? loop;
     if (shown !== current) {
       shown = current;
@@ -391,6 +414,7 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
   }
 
   function stop() {
+    hear.cancel();
     audition.cancel();
     player.stop();
     writing = false;
@@ -404,7 +428,12 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
 
   function toggle() {
     flush();
-    if (player.running) return stop();
+    if (player.running) {
+      if (!audition.tapeOpen) return stop();
+      player.stop();
+      refresh();
+      return;
+    }
     if (!loop || !valid || el('play').disabled) return;
     writing = false;
     player.start(playbackScore(), tempo);
@@ -413,6 +442,7 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
   }
 
   function mode(write) {
+    if (performing) return;
     flush();
     if (!valid || !loop) return;
     if (write) {
@@ -440,12 +470,48 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
     refresh();
   }
 
+  function select(line) {
+    if (!performing && !view.state.selection.main.empty) line = cursor();
+    if (!loop) return;
+    if (selected === line) {
+      // A range can become complete or collapse without changing lines.
+      hear.sync();
+      if (!frame) frame = requestAnimationFrame(paint);
+      return;
+    }
+    const next = valid && !dirty && atLine(line);
+    if (next && next !== loop) {
+      const browsing = audition.tapeOpen;
+      audition.cancel();
+      loop = next;
+      if (browsing) requestAnimationFrame(audition.openTape);
+      if (player.running && !score.song && loop.phrases) player.queue(playbackScore(), tempo);
+      shown = player.position(loop.name)?.loop ?? loop;
+      drawTrack(shown);
+      viewport.scrollLeft = 0;
+    }
+    selected = line;
+    refresh();
+  }
+
+  // Performance follows the chosen track without moving the editor caret,
+  // changing its history, or interrupting an already running song.
+  function setPerforming(enabled) {
+    performing = enabled;
+    if (enabled) {
+      writing = false;
+      audition.cancel();
+    } else select(cursor());
+    refresh();
+  }
+
   function selectTrack(name) {
     flush();
     const part = tracks().find(t => t.name === name);
     if (!valid || !part) return;
     const current = player.position(name)?.loop ?? partFor(part);
     const target = part.phrases?.find(p => p.name === current.phraseName);
+    if (performing) return select(target?.line ?? part.line);
     jump(target?.line ?? part.line, true);
     if (writing || touch.matches || document.activeElement === keyboard) keyboard.focus({ preventScroll: true });
     else view.focus();
@@ -484,8 +550,10 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
     try {
       view.dispatch({
         changes, userEvent: 'input.loop', annotations: isolateHistory.of('full'),
-        selection: { anchor: first.from + first.insert.length },
-        scrollIntoView: true,
+        // A tempo edit from the playing surface should map the current
+        // selection through the edit without jumping to the master.
+        selection: performing ? undefined : { anchor: first.from + first.insert.length },
+        scrollIntoView: !performing,
       });
       undoSteps++;
       flush();
@@ -630,35 +698,35 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
     }
   });
   return {
-    sync, stop, record, open, toggle,
-    reset() { audition.cancel(); player.clearMutes(); choices.clear(); score = loop = null; },
+    sync, stop, record, open, toggle, select, setPerforming, hearSelection: hear.toggle,
+    get currentTrack() { return shown ?? loop; },
+    get trackIndex() { return tracks().findIndex(t => t.name === loop?.name); },
+    reset() {
+      audition.cancel();
+      player.clearMutes();
+      choices.clear();
+      // The outgoing ruler still owns its highlights until sync draws
+      // the replacement or clears it for a score without a loop.
+      score = loop = null;
+      hear.sync();
+    },
     changed() {
       audition.cancel();
       dirty = true;
+      hear.sync();
       if (!editing) undoSteps = 0;
     },
-    select(line) {
-      if (!loop || selected === line) return;
-      const next = valid && !dirty && atLine(line);
-      if (next && next !== loop) {
-        audition.cancel();
-        loop = next;
-        if (player.running && !score.song && loop.phrases) player.queue(playbackScore(), tempo);
-        shown = player.position(loop.name)?.loop ?? loop;
-        drawTrack(shown);
-        viewport.scrollLeft = 0;
-      }
-      selected = line;
-      refresh();
-    },
     get events() {
+      if (hear.event) return [hear.event];
       const song = player.songPosition();
       return tracks().filter(t => !player.isMuted(t.name) && (!song || song.section.tracks.includes(t.name)))
-        .map(t => player.position(t.name)).filter(pos => pos && pos.loop.volume !== 0)
+        .map(t => (t.name === loop?.name && audition.preview) || player.position(t.name))
+        .filter(pos => pos && pos.loop.volume !== 0)
         .map(pos => pos.event);
     },
     get hasLoop() { return !!loop; },
     get instrument() { return loop?.instrument; },
+    get writing() { return writing; },
     get keyInstrument() {
       const patch = audition.patch;
       return patch === undefined ? loop?.instrument : patch;
