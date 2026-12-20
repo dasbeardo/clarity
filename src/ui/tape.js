@@ -71,7 +71,8 @@ export function createTape({ engine, doc, selection, track, arranged, choose, st
   trigger.id = 'loop-borrow';
   trigger.type = 'button';
   trigger.textContent = 'parts';
-  trigger.title = 'Try a sound or notes from another part';
+  trigger.hidden = true;
+  trigger.title = 'Close Parts';
   trigger.setAttribute('aria-controls', 'tape');
   trigger.setAttribute('aria-expanded', 'false');
   document.getElementById('loop-edit').after(trigger);
@@ -221,6 +222,7 @@ export function createTape({ engine, doc, selection, track, arranged, choose, st
     dial.querySelectorAll('text').forEach(el => el.remove());
     needle = scale(dial, sources);
     dial.setAttribute('aria-valuemax', sources.length);
+    trigger.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
     section.hidden = false;
     mount();
@@ -230,6 +232,7 @@ export function createTape({ engine, doc, selection, track, arranged, choose, st
     active = held = false;
     slot.close();
     saved = null;
+    trigger.hidden = true;
     trigger.setAttribute('aria-expanded', 'false');
     section.hidden = head.hidden = hint.hidden = true;
     pair.append(to);
@@ -241,11 +244,14 @@ export function createTape({ engine, doc, selection, track, arranged, choose, st
     choose(sources[index], scope);
   }
   function move(direction) { select(index + direction); }
-  trigger.onclick = () => {
-    if (active) return finish(false);
+  trigger.onclick = () => finish(false);
+  // Reopening after a track change keeps focus on the track. Only an
+  // explicit request from the menu or Commands should focus the dial.
+  function browse() {
     open();
-    if (active) dial.focus({ preventScroll: true });
-  };
+    if (active) (saved ? back : dial).focus({ preventScroll: true });
+    return active;
+  }
   for (const button of scopes) button.onclick = () => {
     scope = button.value;
     choose(saved ?? sources[index], scope);
@@ -319,7 +325,7 @@ export function createTape({ engine, doc, selection, track, arranged, choose, st
 
   return {
     get active() { return active; },
-    close, open, paint, move,
+    browse, close, open, paint, move,
     sync(disabled) {
       trigger.disabled = disabled;
       if (!disabled && initial) {

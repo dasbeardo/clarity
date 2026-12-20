@@ -213,7 +213,7 @@ Try a riff with your own sound, or hear your notes on another instrument. The se
 
 ### Compare two versions
 
-Open **starters → First Light · Wire**, select **melody** and tap **parts** beside **edit**. Choose **sound** and turn the dial to **tines**. With playback stopped you hear a single note. Press **play** to hear the pattern in the mix. Press **hold original** to compare. Release to hear the new sound again.
+Open **starters → First Light · Wire**, select **melody** and pick **parts…** in the **sound** menu. You can also search for **Browse Parts** in commands. Choose **sound** and turn the dial to **tines**. With playback stopped you hear a single note. Press **play** to hear the pattern in the mix. Press **hold original** to compare. Release to hear the new sound again.
 
 **Sound** keeps your notes. **Notes** brings the source notes, rests, lengths and step size to your instrument. **Both** brings the pattern and the sound together. Your track level, master effects and tempo stay in place.
 

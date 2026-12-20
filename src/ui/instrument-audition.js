@@ -1,4 +1,4 @@
-import { adjacentInstrument, prepareInstrumentChoice } from '../editor/instrument-choice.js';
+import { adjacentInstrument, isSoundOption, PARTS_ACTION, prepareInstrumentChoice } from '../editor/instrument-choice.js';
 import { voiceDestinations } from './voice-panel.js';
 import { preparePartChoice } from '../editor/part-choice.js';
 import { createTape } from './tape.js';
@@ -87,7 +87,7 @@ export function createInstrumentAudition({
     enterTry();
     const buttons = [];
     for (const option of picker.options) {
-      if (option.disabled) continue;
+      if (!isSoundOption(option)) continue;
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = option.text;
@@ -190,7 +190,11 @@ export function createInstrumentAudition({
   }
   new ResizeObserver(edges).observe(strip);
   strip.onscroll = edges;
-  picker.onchange = () => choose(picker.value);
+  picker.onchange = () => {
+    if (picker.value !== PARTS_ACTION) return choose(picker.value);
+    picker.value = original();
+    tape.browse();
+  };
   cancel.onclick = () => { close(); focusKeys(); };
   keep.onclick = () => { close(true); focusKeys(); };
   hold.onpointerdown = event => {
@@ -236,6 +240,7 @@ export function createInstrumentAudition({
     get tapeOpen() { return tape.active; },
     get preview() { return owner == null && choice?.pattern ? player.previewPosition() : null; },
     openTape: tape.open,
+    browseParts: tape.browse,
     tick(position, reduced) {
       if (tape.active) tape.tick(position, reduced);
     },

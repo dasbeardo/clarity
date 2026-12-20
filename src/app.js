@@ -1639,6 +1639,13 @@ function createAppEditor(initialDoc) {
       run: () => sequencer.toggle(),
     },
     {
+      name: 'Browse Parts',
+      description: 'Try another sound or pattern on this track, or save a part',
+      run: () => {
+        if (!sequencer.browseParts()) showNotice('Choose a track with notes or rests in an editable loop to browse Parts.');
+      },
+    },
+    {
       name: 'Hear Selection',
       description: 'Select complete notes and rests in one track in stopped Try (Cmd/Ctrl+Shift+Enter)',
       run: () => {

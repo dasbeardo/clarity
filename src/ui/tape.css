@@ -1,5 +1,4 @@
-/* The resting score gains one word. The ruler owns this space again
-   as soon as the take is kept, dismissed or invalidated by a text edit. */
+/* The Parts and Saved controls share the sound row while the dial is open. */
 #sequencer #loop-borrow {
   text-decoration: underline 2px var(--text);
   text-underline-offset: 3px;
@@ -176,7 +175,6 @@
 @media (max-width: 375px) {
   #tape .tape-keys button { padding-inline: 3px; font-size: 12px; }
   #tape.solid .tape-keys :is(.tape-keep,.tape-try) { padding-inline: 4px; }
-  #sequencer:has(#loop-borrow) #loop-instrument { max-width: 7ch; }
   #tape .tape-keys button { min-width: 39px; }
 }
 

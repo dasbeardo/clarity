@@ -12,6 +12,7 @@ import { createTrackList } from './track-list.js';
 import { createSongMap } from './song-map.js';
 import { midiToNoteName } from '../engine/engine.js';
 import { DUSK_PHRASE } from '../presets.js';
+import { PARTS_ACTION } from '../editor/instrument-choice.js';
 import { createInstrumentAudition } from './instrument-audition.js';
 import { templatesForScore, WIRE_INSTRUMENTS } from '../track-instruments.js';
 import './sequencer.css';
@@ -157,6 +158,7 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const touch = matchMedia('(pointer: coarse)');
   const picker = el('instrument');
+  const browse = new Option('parts…', PARTS_ACTION);
   const audition = createInstrumentAudition({
     engine, player, picker, keyboard, doc, tracks, edit, flush, prepareVoice,
     selection: () => view.state.selection.main,
@@ -193,7 +195,7 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
       const group = Object.hasOwn(WIRE_INSTRUMENTS, name) ? strings : templates;
       group.append(new Option('+ ' + name, 'new:' + name));
     }
-    picker.replaceChildren(defined, strings, templates);
+    picker.replaceChildren(defined, browse, strings, templates);
   }
 
   function status() {
@@ -234,7 +236,8 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
     for (const name of queuedMutes) if (!player.mutePending(name)) queuedMutes.delete(name);
     el('sound').hidden = !score.tracks;
     picker.disabled = !editable;
-    audition.sync(!editable || !score.tracks || !loop.length);
+    browse.disabled = !editable || !score.tracks || !loop.length || performing;
+    audition.sync(browse.disabled);
     picker.value = audition.value ?? loop.instrument ?? '';
     el('edit').disabled = !valid;
     el('edit').hidden = !loop.instrument;
@@ -699,6 +702,11 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
   });
   return {
     sync, stop, record, open, toggle, select, setPerforming, hearSelection: hear.toggle,
+    browseParts() {
+      flush();
+      if (performing || !valid || !score?.tracks || !loop?.length || browse.disabled) return false;
+      return audition.browseParts();
+    },
     get currentTrack() { return shown ?? loop; },
     get trackIndex() { return tracks().findIndex(t => t.name === loop?.name); },
     reset() {

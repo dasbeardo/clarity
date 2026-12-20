@@ -39,10 +39,15 @@ export function prepareInstrumentChoice(doc, track, value, engine) {
   return { name, patch: { name, scopeKey: 'instrument_' + name, store }, changes };
 }
 
+// Keep the menu action outside both the playable strip and arrow navigation.
+// The colon also keeps it distinct from a real instrument named "parts".
+export const PARTS_ACTION = 'action:parts';
+export const isSoundOption = option => !option.disabled && option.value !== PARTS_ACTION;
+
 // The picker owns the order. An empty value can be a playable global patch
 // or a disabled prompt, so test disabled explicitly.
 export function adjacentInstrument(options, value, direction) {
-  const choices = Array.from(options).filter(option => !option.disabled);
+  const choices = Array.from(options).filter(isSoundOption);
   if (!choices.length) return null;
   const current = choices.findIndex(option => option.value === value);
   if (current < 0) return (direction < 0 ? choices.at(-1) : choices[0]).value;

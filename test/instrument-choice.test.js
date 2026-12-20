@@ -82,7 +82,8 @@ describe('Instrument choices', () => {
   });
 
   it('wraps among enabled sounds including the original and the global patch', () => {
-    const options = [{ value: '' }, { value: 'mist' }, { value: 'new:tines' }];
+    const options = [{ value: '' }, { value: 'mist' }, { value: 'new:tines' }, { value: 'action:parts' }];
+    expect(adjacentInstrument([{ value: 'parts' }, options.at(-1)], 'parts', 1)).toBe('parts');
     expect(adjacentInstrument(options, 'new:tines', 1)).toBe('');
     expect(adjacentInstrument(options, '', -1)).toBe('new:tines');
     options[0].disabled = true;

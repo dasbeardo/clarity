@@ -48,6 +48,7 @@ export function content() {
     <h3>commands</h3>
     <p>Type <kbd>/</kbd> on an empty line or press <kbd>Cmd/Ctrl + P</kbd> to save, share, record or connect MIDI.
     A dot beside the name marks unsaved changes. Drop a <code>.clarity</code> file on the page to open it.</p>
+    <p>To try a sound or riff, choose <strong>parts…</strong> in a track’s sound menu or search for <strong>Browse Parts</strong>.</p>
     <p>Drag a component from the panel into the text or click it to add it at the end.
     Drop a filter or effect on <strong>master</strong> to attach it.</p>
     <details class="help-starters">

@@ -21,6 +21,7 @@ export const APP_COMMANDS = [
     ['Reset to Seed Document', 'Go back to the starting document. Your current one is kept in the library.'],
   ]],
   ['loops', [
+    ['Browse Parts', 'Try a sound or pattern on a track, or save a part.'],
     ['Hear Selection', 'Play complete selected events from one track once.'],
     ['New Loop', 'Add a loop, or find the one already in the document.'],
     ['Play or Stop Loop', 'Space does the same with the keyboard focused.'],
