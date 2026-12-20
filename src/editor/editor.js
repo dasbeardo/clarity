@@ -97,7 +97,7 @@ export function setEditorDark(view, dark) {
 
 // Tab indents the current line(s) by two spaces; Shift-Tab outdents.
 // (Line-based like the old editor, not insert-at-cursor.)
-function indentLines(view) {
+export function indentLines(view) {
   const { state } = view;
   const lines = new Set();
   for (const range of state.selection.ranges) {
@@ -108,12 +108,14 @@ function indentLines(view) {
       pos = line.to + 1;
     }
   }
-  const changes = [...lines].map(n => ({ from: state.doc.line(n).from, insert: '  ' }));
-  view.dispatch({ changes, userEvent: 'input.indent' });
+  const changes = state.changes([...lines].map(n => ({ from: state.doc.line(n).from, insert: '  ' })));
+  // A cursor at the start of a line (a fresh empty one, above all) goes
+  // after the new indent, so what is typed next is indented
+  view.dispatch({ changes, selection: state.selection.map(changes, 1), userEvent: 'input.indent' });
   return true;
 }
 
-function outdentLines(view) {
+export function outdentLines(view) {
   const { state } = view;
   const changes = [];
   const seen = new Set();
