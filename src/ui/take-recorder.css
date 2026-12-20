@@ -9,7 +9,20 @@
   touch-action: manipulation;
   font-variant-numeric: tabular-nums;
 }
-#record-take span:empty { display: none; }
+/* The full-screen instrument hides the wordmark status. Move the clock
+   to the square there, keeping one readout in either layout. */
+#record-take span { display: none; }
+:root[data-performing] #record-take span:not(:empty) { display: inline; }
+#topbar-status[data-kind="held"] { font-variant-numeric: tabular-nums; }
+#topbar-status[data-kind="held"] button {
+  min-width: 44px;
+  min-height: 40px;
+  touch-action: manipulation;
+}
+:root[data-layout="player"] #topbar-status[data-kind="held"] button {
+  min-height: 28px;
+  margin-block: -4px;
+}
 #record-take::before {
   content: '';
   width: 12px;
@@ -33,20 +46,26 @@
   border-top: 1px solid var(--border-strong);
 }
 #recorded-take a, #recorded-take button {
-  padding: 13px 2px;
+  min-width: 40px;
+  padding: 14px 2px;
+  text-align: center;
   font: inherit;
   color: var(--text);
   border: none;
   background: transparent;
   cursor: pointer;
+  touch-action: manipulation;
 }
-#recorded-take a { font-weight: 700; text-decoration: underline 2px var(--spot, var(--accent)); }
-#recorded-take span { margin-right: auto; }
+#recorded-take a {
+  font-weight: 700;
+  text-decoration: underline 2px var(--spot, var(--accent));
+  text-underline-offset: 3px;
+}
+#recorded-take span { flex: 1 1 min-content; padding-block: 6px; }
 @media (max-width: 430px) {
   .topbar-links #record-take, .topbar-links #silence { min-width: 34px; padding-inline: 4px; }
   .topbar .topbar-links #silence { width: 34px; }
   .topbar .topbar-links [data-action] { padding-inline: 1vw; }
-  .recording .topbar-links [data-action="share"] { display: none; }
 }
 @media (max-width: 359px) {
   .topbar:has(#record-take) { padding-inline: 6px; }

@@ -93,7 +93,7 @@ Try **First Light**. Press **play**, select **horizon** and choose **+ aurora** 
 - **Mute** a track with its speaker. Turn on **mute on beat** in **arrange** (**steps** on a phone) to line up changes with the next beat. A coloured line under the speaker means a change is queued. Tap it again before the beat to cancel. Mutes leave the text untouched.
 - **Repeat a section** by tapping its name beside the song map during playback. Adjacent rows with the same label repeat together. For an unlabelled row use **repeat**. Tap again to finish the current pass and continue. The map follows the score while the clock counts the full take.
 - **Stop** ends the sequence. Use the crossed speaker or press **Esc twice** to silence keys, loops, arpeggios and effect tails together. If the browser interrupts audio, tap **resume**.
-- **Record** with the circle in the top bar. It captures the master output, including effects and live comparisons. Tap the square next to the timer, then **save take** before closing the page. Changing apps stops playback and ends the recording. No microphone is involved.
+- **Record** with the circle in the top bar. It captures the master output, including effects and live comparisons. Tap the square or **stop** beside the timer. Save **WAV**, **compressed** or both before closing the page. Changing apps stops playback and ends the recording. No microphone is involved.
 
 Clarity asks the browser to keep the screen awake during playback and recording. The request ends when both stop. If the browser declines or releases it, the editor can show **Screen may dim or lock**. Keep the page visible throughout the take.
 

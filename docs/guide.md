@@ -639,7 +639,9 @@ For the sound too, take its left-edge `instrument` definition and any variables,
 
 ### Keep the performance
 
-Tap the record circle before **play**. The recording hears the master output, including comparisons, mutes and effects. Stop the sequence and let the tail fade. Tap the square beside the timer and choose **save take** before leaving the page. Stay in the app while recording. Switching away ends the take. The file format depends on the browser.
+Tap the record circle before **play**. The recording hears the master output, including comparisons, mutes and effects. Stop the sequence and let the tail fade. Tap the square or **stop** beside the recording timer. The recording ends immediately, even if the loop keeps playing.
+
+Choose **WAV** to edit the take or **compressed** to send a smaller file. You can save both when available. Save or dismiss the take before starting another. Switching apps ends recording. Save your files before leaving the page.
 
 > Make two takes of the same short score. In the second, extend the chorus live and turn a linked control. Send the score to someone who wants to play it and the take to someone who wants to hear your version.
 

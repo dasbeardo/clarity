@@ -1687,7 +1687,7 @@ function createAppEditor(initialDoc) {
     },
     {
       name: 'Start Recording',
-      description: 'Record what you play (the top bar shows the time; stop to download)',
+      description: 'Record what you play. Stop, then choose WAV or compressed audio.',
       run: () => takes.start(),
     },
     {
