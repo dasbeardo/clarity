@@ -458,8 +458,10 @@
 }
 :root[data-theme="ruled"] .value-number {
   font-family: var(--font-ui);
-  /* as large as the widest number of the range fits (panel sets --chars) */
-  font-size: min(var(--value-size), calc((100cqi - var(--unit-chars, 2) * 9px - 12px) / (var(--chars, 4) * 0.62)));
+  /* One size for every cell, so a row reads evenly: room for four
+     figures and a short unit. Only a range wider than that (panel sets
+     --chars) sets its number smaller. */
+  font-size: min(var(--value-size), calc((100cqi - 2 * 9px - 12px) / (max(4, var(--chars, 4)) * 0.62)));
   line-height: 1;
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
