@@ -2398,7 +2398,7 @@ body {
 :root[data-layout="player"] #virtual-keyboard .key-label[data-key="l"] { grid-column: 37 / span 8; }
 :root[data-layout="player"] #virtual-keyboard .key-label[data-key="q"] { grid-column: 47 / span 8; }
 :root[data-layout="player"] #virtual-keyboard .key-label[data-key="e"] { grid-column: 57 / span 8; }
-=======
+
 /* Component tray (src/ui/tray.js): one plain labelled piece per kind of
    component, in section-colour ink, under the panel filter. Drag one into
    the document (a rule shows where it lands) or click it to add one. */
