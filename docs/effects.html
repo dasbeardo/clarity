@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Effects and master's chain · Clarity docs</title>
+  <meta name="description" content="Delay, reverb, distortion, pan and the compressor, and the order master runs them in.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>Effects and master's chain</h1>
+
+  <p class="lede">Effects work on everything the instrument plays. Write the effect as a component, then name it under <code>master</code> with <code>effect</code>.</p>
+
+  <h2 id="delay">Delay</h2>
+  <p>Echoes. <code>time</code> is the gap between echoes in milliseconds, <code>feedback</code> how much of each echo comes back, and <code>mix</code> how much of the echo you hear.</p>
+
+  <pre class="clarity">
+oscillator pluck
+  wave square
+  volume 35
+
+delay echo
+  time 300
+  feedback 40
+  mix 30
+
+master
+  attack 2
+  decay 200
+  sustain 20
+  effect echo
+</pre>
+
+  <h2 id="reverb">Reverb</h2>
+  <p>A room around the sound. <code>decay</code> is how long the room rings, up to 8 seconds, and <code>mix</code> how much of it you hear.</p>
+
+  <pre class="clarity">
+oscillator pad
+  wave triangle
+  volume 40
+
+reverb hall
+  decay 3000
+  mix 35
+
+master
+  release 1200
+  effect hall
+</pre>
+
+  <h2 id="distortion">Distortion</h2>
+  <p>Drives the sound harder until it breaks up. <code>amount</code> is the drive, <code>mix</code> the blend with the clean sound.</p>
+
+  <pre class="clarity">
+oscillator grit
+  wave sawtooth
+  volume 40
+
+distortion fuzz
+  amount 60
+  mix 70
+
+master
+  effect fuzz
+</pre>
+
+  <h2 id="pan">Pan</h2>
+  <p>Places the sound left or right. <code>position</code> runs from -100 (left) to 100 (right). An lfo under it makes the sound swing from side to side.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave triangle
+  volume 40
+
+pan swing
+  position 0
+    modulation sway
+
+lfo sway
+  rate 0.5
+  depth 60
+
+master
+  effect swing
+</pre>
+
+  <h2 id="compressor">Compressor</h2>
+  <p>Evens out the level: loud passages are turned down past the <code>threshold</code>, by the <code>ratio</code>. Its <code>attack</code> and <code>release</code> are in seconds, not milliseconds. Name it with <code>compressor</code>.</p>
+
+  <pre class="clarity">
+oscillator keys
+  wave sawtooth
+  volume 45
+
+compressor glue
+  threshold -24
+  ratio 4
+
+master
+  compressor glue
+</pre>
+
+  <h2 id="chain">Master's chain</h2>
+  <p>Everything you play goes through master in this order:</p>
+  <p><strong>notes → compressor → filter → effect → limiter → out</strong></p>
+  <p>Master takes one of each: one <code>compressor</code>, one <code>filter</code> and one <code>effect</code>. To switch effects, change the name after <code>effect</code>. A component nothing names does nothing, and the editor says so.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  volume 40
+
+compressor glue
+  threshold -20
+  ratio 3
+
+lowpass tone
+  frequency 1800
+
+reverb room
+  decay 1800
+  mix 25
+
+master
+  compressor glue
+  filter tone
+  effect room
+  limiter on
+</pre>
+
+  <p>The sound changes at once when you edit an effect. Change its name or add one and Clarity crossfades to the new chain, so held notes carry on.</p>
+</main>
+</body>
+</html>

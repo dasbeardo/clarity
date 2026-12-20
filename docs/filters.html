@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Filters · Clarity docs</title>
+  <meta name="description" content="Lowpass, highpass, bandpass and notch filters, on the whole instrument or on each note.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>Filters</h1>
+
+  <p class="lede">A filter takes away part of the sound. A lowpass on a bright sawtooth makes it warm and dark.</p>
+
+  <p>There are four kinds. Each has a <code>frequency</code> in hertz and a <code>resonance</code>, which makes the sound ring at that frequency.</p>
+  <ul>
+    <li><code>lowpass</code> lets the lows through and cuts above the frequency.</li>
+    <li><code>highpass</code> lets the highs through and cuts below it.</li>
+    <li><code>bandpass</code> keeps a band around the frequency.</li>
+    <li><code>notch</code> cuts a band around the frequency.</li>
+  </ul>
+
+  <h2 id="master-filter">On the whole instrument</h2>
+  <p>A filter does nothing until something names it. Name it under <code>master</code> with <code>filter</code> and everything you play goes through it.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  volume 40
+
+lowpass tone
+  frequency 900
+  resonance 6
+
+master
+  filter tone
+</pre>
+
+  <p>Move <code>frequency</code> down and the sound gets darker. Raise <code>resonance</code> and it starts to sing at the cutoff.</p>
+
+  <h2 id="own-filter">On each note</h2>
+  <p>Name the filter under an oscillator instead, and each note that oscillator plays gets a filter of its own. An <a href="./envelopes.html#envelope-component">envelope</a> on the frequency then sweeps every key press separately, the classic synth pluck.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  filter tone
+
+lowpass tone
+  frequency 600
+    modulation sweep
+
+envelope sweep
+  attack 10
+  decay 300
+  sustain 20
+</pre>
+
+  <h2 id="key-tracking">Brighter higher up</h2>
+  <p>Real instruments get brighter as they go up. The built-in source <code>key</code> is the note's distance from middle C in octaves. Under a per-note filter's frequency, it opens the filter for high notes and closes it for low ones.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  filter tone
+
+lowpass tone
+  frequency 800
+    modulation key * 0.5
+</pre>
+
+  <h2 id="moving">A filter that moves</h2>
+  <p>A slow lfo under the frequency makes the sound breathe on its own. A <a href="./variables.html">variable</a> with a range gives the cutoff a slider and lets a <a href="./midi.html#knobs">MIDI knob</a> drive it.</p>
+
+  <pre class="clarity">
+variable cutoff = 1200 [200, 6000]
+
+oscillator pad
+  wave sawtooth
+  volume 35
+
+lowpass tone
+  frequency cutoff
+    modulation breath
+  resonance 4
+
+lfo breath
+  rate 0.2
+  depth 40
+
+master
+  filter tone
+</pre>
+
+  <p>See <a href="./reference.html#lowpass">lowpass</a> in the reference for every range.</p>
+</main>
+</body>
+</html>

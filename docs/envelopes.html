@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Envelopes and inheritance · Clarity docs</title>
+  <meta name="description" content="Attack, decay, sustain and release, set once on master and inherited by every oscillator unless it sets its own.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>Envelopes and inheritance</h1>
+
+  <p class="lede">An envelope shapes each note over time: how it starts, how it settles, and how it fades when you let go.</p>
+
+  <ul>
+    <li><code>attack</code>: milliseconds to rise to full level.</li>
+    <li><code>decay</code>: milliseconds to fall to the sustain level.</li>
+    <li><code>sustain</code>: the level held while the key is down, 0 to 100.</li>
+    <li><code>release</code>: milliseconds to fade out after you let go.</li>
+  </ul>
+
+  <h2 id="master">Set it once on master</h2>
+  <p><code>master</code> holds the envelope for the whole instrument. Here a slow attack and a long release make a pad.</p>
+
+  <pre class="clarity">
+oscillator pad
+  wave sawtooth
+  volume 35
+
+master
+  attack 600
+  decay 400
+  sustain 70
+  release 1500
+</pre>
+
+  <p>A short attack, a quick decay and a low sustain make a pluck.</p>
+
+  <pre class="clarity">
+oscillator pluck
+  wave square
+  volume 40
+
+master
+  attack 2
+  decay 180
+  sustain 10
+  release 200
+</pre>
+
+  <h2 id="inheritance">Elements inherit unless set</h2>
+  <p>This is a rule throughout Clarity. An oscillator without its own <code>attack</code>, <code>decay</code>, <code>sustain</code> or <code>release</code> uses master's. Set one on the oscillator and only that one changes. The panel shows an inherited value as master's, and moving it writes the line into the oscillator.</p>
+
+  <pre class="clarity">
+master
+  attack 10
+  release 800
+
+oscillator lead
+  wave sawtooth
+  volume 35
+  release 2000
+
+oscillator pad
+  wave triangle
+  volume 30
+</pre>
+
+  <p>Here <code>lead</code> keeps master's attack of 10 but rings for 2000 ms. <code>pad</code> sets nothing, so it takes all four from master. Change master's attack and both follow.</p>
+
+  <p>The same goes for a track's <a href="./songs.html#instruments">instrument</a>: its envelope falls back to master's for anything it leaves out.</p>
+
+  <h2 id="envelope-component">An envelope that moves something else</h2>
+  <p>An <code>envelope</code> component has the same four times, plus a <code>depth</code>. Put it under any number as a modulation and it moves that number on each note. Under a filter's frequency, it sweeps the filter every time you press a key.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  filter tone
+
+lowpass tone
+  frequency 500
+    modulation sweep
+
+envelope sweep
+  attack 5
+  decay 400
+  sustain 20
+  depth 300
+</pre>
+
+  <p>See <a href="./modulation.html">LFOs and modulation</a> and <a href="./filters.html#own-filter">an oscillator's own filter</a>.</p>
+</main>
+</body>
+</html>

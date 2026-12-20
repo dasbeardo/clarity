@@ -38,7 +38,8 @@ export function content() {
     <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere, for every command:
     new sections, starters, saving, share links, recording. The top bar has the common ones.</p>
 
-    <p class="help-more"><button class="help-link" data-action="syntax">Syntax reference and shortcuts</button>
+    <p class="help-more"><a href="./docs/" target="_blank" rel="noopener">The docs: a guide, every attribute, every command</a>
+    · <button class="help-link" data-action="syntax">Syntax reference and shortcuts</button>
     · <a href="${REPO_URL}#readme" target="_blank" rel="noopener">How it works, and running it on your computer</a></p>
 
     <p class="help-foot">Built in 2026 by Nick Pyati · <a href="${REPO_URL}" target="_blank" rel="noopener">source</a>.

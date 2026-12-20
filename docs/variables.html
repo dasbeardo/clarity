@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Variables and ranges · Clarity docs</title>
+  <meta name="description" content="Variables name a value once and use it anywhere; a range turns one into a slider and a MIDI knob target.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>Variables and ranges</h1>
+
+  <p class="lede">A variable names a value. Use the name wherever a number goes, and change it in one place.</p>
+
+  <pre class="clarity">
+variable level = 40
+
+oscillator left
+  wave sawtooth
+  volume level
+  detune -6
+
+oscillator right
+  wave sawtooth
+  volume level
+  detune 6
+</pre>
+
+  <h2 id="ranges">Ranges become controls</h2>
+  <p>Give a variable a range in square brackets, <code>[min, max]</code>. It gets a slider in the panel across that range. Moving the slider rewrites the value in the text and keeps the range.</p>
+
+  <pre class="clarity">
+variable cutoff = 2000 [200, 8000]
+
+oscillator lead
+  wave sawtooth
+  filter tone
+
+lowpass tone
+  frequency cutoff
+</pre>
+
+  <p>A range also makes the variable a target for a MIDI knob: a <code>cc</code> section maps the knob's full turn onto the range. See <a href="./midi.html#knobs">knobs</a>.</p>
+
+  <h2 id="math">Math</h2>
+  <p>Numbers can be sums of variables and numbers, with <code>+ - * /</code> and parentheses.</p>
+
+  <pre class="clarity">
+variable vibrato_rate = 5 [0, 12]
+
+oscillator lead
+  wave triangle
+  pitch 0
+    modulation vibrato
+
+lfo vibrato
+  rate vibrato_rate + 2
+  depth vibrato_rate * 3
+</pre>
+
+  <h2 id="modulated">A variable that moves</h2>
+  <p>Put a modulation under a variable and everything that uses it moves together, each in its own unit.</p>
+
+  <pre class="clarity">
+variable cutoff = 800 [200, 4000]
+  modulation sweep
+
+lfo sweep
+  rate 0.2
+  depth 30
+
+oscillator lead
+  wave sawtooth
+  filter tone
+
+lowpass tone
+  frequency cutoff
+</pre>
+
+  <h2 id="tips">Tips</h2>
+  <ul>
+    <li>Cmd/Ctrl-click a variable's name, or press <kbd>F12</kbd> on it, to jump to where it is defined. Names in the panel link there too.</li>
+    <li>Names are one word of letters, digits and <code>_</code>, and don't start with a digit.</li>
+  </ul>
+</main>
+</body>
+</html>

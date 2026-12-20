@@ -69,8 +69,10 @@ spaces, and a `modulation` line under an attribute is indented four.
   underlined with the reason, and numbers out of range are clamped with a
   warning. `#` starts a comment, on its own line or after a value.
 
-The full reference is in the app: open the command palette and choose
-*Syntax Cheatsheet*, or *Help* for the short version.
+The full reference is in the docs at
+**https://npyati.github.io/clarity/docs/**: a guide to the language, every
+attribute with its range and default, and every command. In the app, the
+command palette's *Syntax Cheatsheet* has the short version.
 
 ## Loops and songs
 

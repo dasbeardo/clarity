@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The computer keyboard · Clarity docs</title>
+  <meta name="description" content="Play Clarity from your computer keys: four chromatic rows from C3, and chord keys.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>The computer keyboard</h1>
+
+  <p class="lede">Click the keyboard strip along the bottom, or press <kbd>Cmd/Ctrl + K</kbd>, then play your computer keys. <kbd>Esc</kbd> goes back to the text.</p>
+
+  <h2 id="map">The map</h2>
+  <p>The keys are chromatic: each key is one semitone above the last. <kbd>Z</kbd> is C3. The bottom row runs <kbd>Z</kbd> to <kbd>/</kbd>, then carries on from <kbd>A</kbd>, then <kbd>Q</kbd>, then the digits. Middle C is <kbd>D</kbd>.</p>
+  <div data-generate="keys"><p>The keyboard map loads with the page.</p></div>
+  <p>On a touch screen, tap the keys on the strip.</p>
+
+  <h2 id="chord-keys">Chord keys</h2>
+  <p>A key with a <code>key</code> section stops playing its note. Held, it changes the notes you play with the other hand: a chord, a way of playing it, a pitch or a volume. The strip shows each chord key's chord.</p>
+
+  <pre class="clarity" data-hold="key_1">
+oscillator keys
+  wave triangle
+  volume 40
+
+key 1
+  chord major
+key 2
+  chord minor
+key 3
+  chord major
+  mode arp
+</pre>
+
+  <p>Press a chord key while you hold a note and the note changes chord at once. The last chord key you pressed wins. See <a href="./chords.html#chord-keys">chord keys</a> for what a key can set.</p>
+
+  <h2 id="velocity">Velocity</h2>
+  <p>Computer keys always play at full velocity. A MIDI keyboard sends how hard you play; see <a href="./midi.html">MIDI</a>.</p>
+
+  <h2 id="loops">Loops</h2>
+  <p>With a loop in the document, <kbd>Space</kbd> starts and stops it while the keyboard is focused. In <strong>write</strong> mode each key adds a step. See <a href="./loops.html#writing">writing from the keyboard</a>.</p>
+
+  <p>Every other shortcut is listed under <a href="./commands.html#shortcuts">commands and shortcuts</a>.</p>
+</main>
+</body>
+</html>

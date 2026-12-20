@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LFOs and modulation · Clarity docs</title>
+  <meta name="description" content="Make any number move: lfos, envelopes, noise, and the built-in sources velocity, key and bend.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>LFOs and modulation</h1>
+
+  <p class="lede">Almost every number in Clarity can move. Write <code>modulation</code> and a source under the number, four spaces in.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  pitch 0
+    modulation vibrato
+
+lfo vibrato
+  rate 5
+  depth 20
+</pre>
+
+  <p>The <code>lfo</code> named <code>vibrato</code> swings the oscillator's pitch 20 cents up and down, five times a second.</p>
+
+  <h2 id="lfo">LFO</h2>
+  <p>A low-frequency oscillator: a slow wave that moves a number back and forth.</p>
+  <ul>
+    <li><code>rate</code>: cycles a second, 0 to 20.</li>
+    <li><code>depth</code>: how far it moves, in the unit of what it moves. Cents for pitch, a percent of the value for volume and filters.</li>
+    <li><code>wave</code>: <code>sine</code>, <code>triangle</code>, <code>square</code> or <code>sawtooth</code>.</li>
+  </ul>
+  <p>Under <code>volume</code> an lfo makes tremolo. A square wave jumps between two values.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave triangle
+  volume 50
+    modulation throb
+
+lfo throb
+  rate 6
+  depth 60
+  wave square
+</pre>
+
+  <h2 id="noise">Noise</h2>
+  <p>A <code>noise</code> source wanders at random. A little of it on pitch makes oscillators drift like an old analogue synth.</p>
+
+  <pre class="clarity">
+oscillator left
+  wave sawtooth
+  volume 30
+  pitch 0
+    modulation drift
+
+oscillator right
+  wave sawtooth
+  volume 30
+  detune 7
+
+noise drift
+  rate 0.5
+  depth 6
+</pre>
+
+  <h2 id="envelope">Envelope</h2>
+  <p>An <code>envelope</code> rises and falls with each note. It suits filter sweeps and the start of a sound. See <a href="./envelopes.html#envelope-component">envelopes</a>.</p>
+
+  <h2 id="depth">How much: depth</h2>
+  <p>Scale a modulation with <code>*</code>. <code>modulation vibrato * 0.5</code> moves half as far. The amount can be a variable, so one slider sets how much.</p>
+
+  <pre class="clarity">
+variable wobble = 0.5 [0, 1]
+
+oscillator lead
+  wave sawtooth
+  pitch 0
+    modulation vibrato * wobble
+
+lfo vibrato
+  rate 5
+  depth 30
+</pre>
+
+  <h2 id="built-in">Built-in sources</h2>
+  <p>Three sources need no section. Each counts as depth 100, so scale them with <code>*</code>.</p>
+  <ul>
+    <li><code>velocity</code>: how hard the key was struck, 0 to 1.</li>
+    <li><code>key</code>: which note it is, in octaves from middle C. <code>c4</code> is 0, <code>c5</code> is 1, <code>c3</code> is -1.</li>
+    <li><code>bend</code>: a controller's pitch wheel or strip, -1 to 1.</li>
+  </ul>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  volume 50
+    modulation velocity * 0.6
+  attack 300
+    modulation velocity * -0.8
+</pre>
+
+  <p>Here a harder key is louder and starts faster.</p>
+
+  <h2 id="timing">Live, or as each note starts</h2>
+  <p>Most numbers move while the note sounds: pitch, volume, a filter's frequency. Some are read once, as each note starts: envelope times, octave, and the settings of arpeggios and strums. A modulation on those changes the next note, not the one you hold. <a href="./reference.html">The reference</a> says which is which for every attribute.</p>
+
+  <h2 id="modulating-modulators">Modulating a modulator</h2>
+  <p>An lfo's <code>rate</code> and <code>depth</code> can move too. Here a slow lfo speeds the vibrato up and down.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  pitch 0
+    modulation vibrato
+
+lfo vibrato
+  rate 5
+    modulation slow
+  depth 20
+
+lfo slow
+  rate 0.2
+  depth 60
+</pre>
+
+  <p>To move several numbers at once, put the modulation under a <a href="./variables.html#modulated">variable</a> they share.</p>
+</main>
+</body>
+</html>
