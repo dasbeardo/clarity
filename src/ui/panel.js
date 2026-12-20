@@ -1,6 +1,7 @@
 import { AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils } from '../dsl/schemas.js';
 import { instanceStore } from '../dsl/instance-store.js';
 import { ExpressionEvaluator } from '../dsl/expression.js';
+import { resolveNumeric } from '../engine/resolve.js';
 import { variableSliderRange } from './write-back.js';
 import { sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables, isInherited, inheritedValue, shownAttributes } from './panel-layout.js';
 /**
@@ -923,6 +924,11 @@ class UIGenerator {
     // `chord 0 4 7 # comment`: the comment isn't part of the value
     if (typeof attrValue === 'string') {
       return attrValue.replace(/\s+#.*$/, '');
+    }
+
+    // `1/8 bar`: the number it plays at master tempo now
+    if (typeof attrValue === 'object' && attrValue.type === 'expression' && attrValue.sync) {
+      return resolveNumeric(this.store, attrValue, null, attrSchema.default);
     }
 
     // Handle expressions - evaluate them for display

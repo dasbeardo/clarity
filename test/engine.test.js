@@ -496,7 +496,7 @@ describe('Filter sweeps', () => {
     const osc = voice.oscillators[0].osc;
     expect(osc.connections).toContain(filters[0]);
     // The envelope shape starts at the note and is released with it
-    const shapes = ctx.nodesOf('constant').filter(n => n !== engine.bendSource && n !== engine.bendPosition);
+    const shapes = ctx.nodesOf('constant').filter(n => n !== engine.bendSource && n !== engine.bendPosition && n !== engine.pressureNode);
     expect(shapes).toHaveLength(3);
     expect(shapes[0].starts[0][0]).toBe(0);
     voice.release(1);
