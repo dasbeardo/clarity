@@ -137,3 +137,58 @@ export function orderNotes(notes, direction, octaves = 1) {
       return span;
   }
 }
+
+/**
+ * Where an interval sits in a chord: its third (sus tones too), fifth,
+ * sixth or seventh, or an extension above the octave (each its own slot)
+ */
+function slotOf(interval) {
+  if (interval === 0) return 'root';
+  if (interval >= 12) return `ext${interval}`;
+  if (interval <= 5) return 'third';
+  if (interval <= 8) return 'fifth';
+  return 'seventh';
+}
+
+/**
+ * Two or more held chord keys make one chord: minor + dominant7 is
+ * minor7. The chord with the fewest tones sets the slots it has (a triad
+ * gives the third and fifth); bigger chords add only what it leaves open
+ * (the seventh, the ninth). Between chords of the same size the one
+ * pressed last wins. `chords` are interval lists in the order pressed.
+ */
+export function combineChords(chords) {
+  const ranked = chords
+    .map((intervals, order) => ({ intervals, order }))
+    .sort((a, b) => a.intervals.length - b.intervals.length || b.order - a.order);
+  const slots = new Map([['root', 0]]);
+  for (const { intervals } of ranked) {
+    for (const interval of intervals) {
+      const slot = slotOf(interval);
+      if (!slots.has(slot)) slots.set(slot, interval);
+    }
+  }
+  return [...slots.values()].sort((a, b) => a - b);
+}
+
+/**
+ * A walking bass over a chord: four steps from the root through the
+ * chord, the fourth a semitone approach into the root that comes next.
+ * Bars alternate up (root, third, fifth, a semitone above) and down
+ * (root, the seventh or sixth below, the fifth below, the leading tone).
+ * `intervals` are the chord's tones above the root (0 = root).
+ */
+export function walkStep(intervals, i) {
+  const pcs = intervals.map(x => ((x % 12) + 12) % 12);
+  const find = (lo, hi, prefer, fallback) => {
+    const hits = pcs.filter(x => x >= lo && x <= hi);
+    return hits.find(x => prefer.includes(x)) ?? hits[0] ?? fallback;
+  };
+  const third = find(1, 5, [3, 4], 4);
+  const fifth = find(6, 8, [7], 7);
+  const seventh = find(9, 11, [10, 11], 9);
+  const bar = Math.floor(i / 4) % 2;
+  const up = [0, third, fifth, 1];
+  const down = [0, seventh - 12, fifth - 12, -1];
+  return (bar === 0 ? up : down)[((i % 4) + 4) % 4];
+}

@@ -402,14 +402,18 @@ setInterval(() => {
 // keeps the instrument it started with, and isn't written into the score
 function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope(), revoice = false, instrument } = {}) {
   if (!audioEngine) return;
+  const chordScopes = [...activeModifierScopes];
   if (!revoice) {
     flushSync();
     instrument = sequencer?.instrument;
+    stopNote(inputId);
   }
-  stopNote(inputId);
+  // A chord change under a held note hands the old note to the new one:
+  // shared tones and the bass keep sounding, an arpeggio keeps its place
+  const from = revoice ? noteHandles.get(inputId) : null;
   heldNotes.set(inputId, { midiNote, velocity, instrument });
-  noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope, instrument }));
-  if (!revoice) sequencer?.record(midiNote, keyScope);
+  noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope, chordScopes, instrument, from }));
+  if (!revoice) sequencer?.record(midiNote, keyScope, chordScopes);
   updateNoteDisplay();
 }
 
@@ -552,6 +556,25 @@ function padScope(channel, note) {
   return instanceStore.components.triggers[scope] ? scope : null;
 }
 
+// A `key c1` section turns that MIDI key into a chord key
+const MIDI_KEY_SCOPE = /^key_[a-g]#?-?\d$/;
+function midiKeyScope(note) {
+  const scope = `key_${midiName(note)}`;
+  return instanceStore.components.triggers[scope] ? scope : null;
+}
+
+// Press or lift a modifier (a chord key, pad or button). Pressing a chord
+// changes the chord of held notes; lifting leaves it: a chord, once it has
+// sounded, lasts as long as its note
+function holdModifier(scope, down) {
+  if (down) {
+    activeModifierScopes.add(scope);
+    if (isChordScope(scope)) revoiceHeldNotes();
+  } else {
+    activeModifierScopes.delete(scope);
+  }
+}
+
 function isChordScope(scope) {
   const chord = instanceStore.getTriggerAttribute(scope, 'chord');
   return !!((chord && chord !== 'none') || instanceStore.getTriggerAttribute(scope, 'mode'));
@@ -567,10 +590,15 @@ function handleMIDIMessage(message) {
   if (noteOn || noteOff) {
     const scope = padScope(channel, data1);
     if (scope) {
-      if (noteOn) activeModifierScopes.add(scope);
-      else activeModifierScopes.delete(scope);
-      if (isChordScope(scope)) revoiceHeldNotes();
+      holdModifier(scope, noteOn);
       showMIDIActivity(`pad ${data1 - PAD_BASE_NOTE + 1}`);
+      return;
+    }
+    // A MIDI key with a `key c1` section holds its chord instead of playing
+    const midiKey = midiKeyScope(data1);
+    if (midiKey) {
+      holdModifier(midiKey, noteOn);
+      showMIDIActivity(`key ${midiName(data1)}`);
       return;
     }
     const inputId = `midi-${channel}-${data1}`;
@@ -585,6 +613,12 @@ function handleMIDIMessage(message) {
       midiNoteOff(inputId);
     }
   } else if (kind === 0xb0) {
+    // A button on a CC with a chord or mode is a chord key: 64 and up holds it
+    const ccScope = `cc_${data1}`;
+    if (isChordScope(ccScope)) {
+      const down = data2 >= 64;
+      if (down !== activeModifierScopes.has(ccScope)) holdModifier(ccScope, down);
+    }
     handleMIDIControlChange(data1, data2);
     showMIDIActivity(`cc ${data1} · ${data2}`);
   } else if (kind === 0xd0 || kind === 0xa0) {
@@ -625,14 +659,9 @@ function releaseMIDIState() {
   for (const inputId of [...noteHandles.keys()]) {
     if (inputId.startsWith('midi-')) stopNote(inputId);
   }
-  let padsChanged = false;
   for (const scope of [...activeModifierScopes]) {
-    if (scope.startsWith('pad_')) {
-      activeModifierScopes.delete(scope);
-      padsChanged = padsChanged || isChordScope(scope);
-    }
+    if (!scope.startsWith('key_') || MIDI_KEY_SCOPE.test(scope)) activeModifierScopes.delete(scope);
   }
-  if (padsChanged) revoiceHeldNotes();
   if (audioEngine) {
     audioEngine.setBend(0);
     audioEngine.setPressure(0);
@@ -757,8 +786,9 @@ function currentModifierScope() {
 }
 
 // A chord key (key scope with chord or play) changes what held notes sound:
-// re-voice them so pressing or releasing it acts immediately, like a chord
-// instrument where one hand picks the chord and the other the root
+// re-voice them so pressing it acts immediately, like a chord instrument
+// where one hand picks the chord and the other the root. Lifting it
+// changes nothing: the chord latches for the life of the note
 function isChordKey(key) {
   return isChordScope(`key_${key}`);
 }
@@ -828,8 +858,7 @@ function pressKey(key) {
   const keyScope = `key_${key}`;
   const isModifier = instanceStore.collectActions(keyScope).length > 0 || isChordKey(key);
   if (isModifier) {
-    activeModifierScopes.add(keyScope);
-    if (isChordKey(key)) revoiceHeldNotes();
+    holdModifier(keyScope, true);
     return true;
   }
 
@@ -845,8 +874,7 @@ function releaseKey(key) {
   if (keyElement) keyElement.classList.remove('active');
 
   if (activeModifierScopes.has(`key_${key}`)) {
-    activeModifierScopes.delete(`key_${key}`);
-    if (isChordKey(key)) revoiceHeldNotes();
+    holdModifier(`key_${key}`, false);
     return;
   }
 
@@ -864,8 +892,16 @@ function keyOfEvent(e) {
   return (e.key || '').toLowerCase();
 }
 
+// A fresh tab has nothing focused: a playing key there goes to the
+// keyboard, so the first sound is one key press away
 document.addEventListener('keydown', (e) => {
-  if (e.target.id !== 'virtual-keyboard') return;
+  if (e.target !== document.body || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (keyToNote[keyOfEvent(e)] === undefined) return;
+  document.getElementById('virtual-keyboard')?.focus();
+}, true);
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.id !== 'virtual-keyboard' && !(e.target === document.body && document.activeElement?.id === 'virtual-keyboard')) return;
   // Esc leaves the keyboard for the editor (blurring stops held notes)
   if (e.key === 'Escape' && !e.repeat) {
     e.preventDefault();
@@ -961,14 +997,11 @@ document.addEventListener('blur', (e) => {
       if (keyElement) keyElement.classList.remove('active');
     });
     activeKeys.clear();
-    let chordKeyLifted = false;
+    // (computer keys only: a MIDI key section, `key c1`, ends in a digit
+    // and stays held, like the MIDI notes)
     for (const scope of [...activeModifierScopes]) {
-      if (scope.startsWith('key_')) {
-        activeModifierScopes.delete(scope);
-        chordKeyLifted = chordKeyLifted || isChordScope(scope);
-      }
+      if (scope.startsWith('key_') && !MIDI_KEY_SCOPE.test(scope)) activeModifierScopes.delete(scope);
     }
-    if (chordKeyLifted) revoiceHeldNotes();
   }
 }, true);
 

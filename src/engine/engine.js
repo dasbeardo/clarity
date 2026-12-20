@@ -28,7 +28,7 @@ import { resolveAttr, resolveNumeric } from './resolve.js';
 import { smoothSet } from './param.js';
 import { cancelAndHold } from './envelopes.js';
 import { ComponentRole, TRIGGER_SCHEMAS } from '../dsl/schemas.js';
-import { resolveChord, voiceChord, orderNotes, noteNameToMidi } from './voicing.js';
+import { resolveChord, voiceChord, orderNotes, noteNameToMidi, combineChords, walkStep } from './voicing.js';
 
 const NOTE_NAMES = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
 
@@ -37,6 +37,9 @@ const CHAIN_PREROLL = 0.012; // new chain runs silently this long before fading 
 const MIN_STEP = 0.03;       // arp / bass rhythm floor, seconds per step
 const TAIL_PRESSURE = 0.75;  // share of the voice cap where arp tails shorten
 const MONO_HANDOFF = 0.02;   // one note at a time: the last note's release, cut short
+const LATE_START = 0.04;     // a synced part pressed this soon after a step plays at once
+const WALK_STEP = 0.25;      // a walking bass with no rhythm walks in quarter notes
+const MIN_STRUM_TONE = 0.03; // a tapped strum's tones sound at least this long
 
 export function midiToNoteName(midiNote) {
   const octave = Math.floor(midiNote / 12) - 1;
@@ -74,6 +77,9 @@ export class AudioEngine {
     this._voiceSeq = 0;
     this._handleSeq = 0;
     this.transport = null;
+    // The shared beat: arpeggio and bass steps sit on a grid of the tempo
+    // counted from here (a loop that starts moves it to its own downbeat)
+    this.beatOrigin = 0;
 
     // Chord name -> semitones (0 = root)
     this.chordTable = {};
@@ -378,11 +384,21 @@ export class AudioEngine {
   // Notes and voices
   // --------------------------------------------------------------------
 
-  // Held chord key > note-specific chord ('c4', then 'c') > master chord
-  _chordSpec(noteName, keyScope) {
+  // Held chord keys > note-specific chord ('c4', then 'c') > master chord.
+  // `chordScopes`: every held chord key and pad, in the order pressed;
+  // two or more combine into one chord. Without it, `keyScope` alone.
+  _chordSpec(noteName, keyScope, chordScopes = null) {
     const get = (scope) => this.store.getTriggerAttribute(scope, 'chord');
-    const keyChord = keyScope && get(keyScope);
-    return (keyChord && keyChord !== 'none' && keyChord)
+    const set = (chord) => chord && chord !== 'none';
+    const held = (chordScopes ?? (keyScope ? [keyScope] : [])).map(get).filter(set);
+    if (held.length > 1) {
+      const lists = held.map(spec => resolveChord(spec, this.chordTable)).filter(Boolean).map(c => c.intervals);
+      const combined = combineChords(lists).join(' ');
+      const named = Object.keys(this.chordTable)
+        .find(name => [...this.chordTable[name]].sort((a, b) => a - b).join(' ') === combined);
+      return named || combined;
+    }
+    return held[0]
       || get(`note_${noteName}`)
       || get(`note_${noteName.replace(/-?\d+$/, '')}`)
       || get('master')
@@ -441,6 +457,7 @@ export class AudioEngine {
       rate: Math.max(1 / 64, num('rate', 0.125)),
       octaves: Math.max(1, Math.min(4, Math.round(num('octaves', 1)))),
       gate: Math.max(0.05, Math.min(1, num('gate', 80) / 100)),
+      sync: raw('sync') !== 'off',
     };
   }
 
@@ -478,6 +495,7 @@ export class AudioEngine {
       mode: this.store.getTriggerAttribute('bass', 'mode') || 'off',
       octave: Math.round(num('octave', -1)),
       rhythm: Math.max(0, num('rhythm', 0)),
+      sync: this.store.getTriggerAttribute('bass', 'sync') !== 'off',
     };
   }
 
@@ -485,9 +503,9 @@ export class AudioEngine {
    * The notes a key press will sound, after chord lookup and voicing.
    * Pure with respect to audio; updates the voice-leading memory.
    */
-  chordNotes(midiNote, keyScope = null) {
+  chordNotes(midiNote, keyScope = null, chordScopes = null) {
     const noteName = midiToNoteName(midiNote);
-    const spec = this._chordSpec(noteName, keyScope);
+    const spec = this._chordSpec(noteName, keyScope, chordScopes);
     const chord = resolveChord(spec, this.chordTable) || { intervals: [0], custom: false };
     const master = (attr) => this.store.getTriggerAttribute('master', attr);
     const notes = voiceChord(midiNote, chord.intervals, {
@@ -569,19 +587,29 @@ export class AudioEngine {
    * Start a note: chord lookup, voicing, play mode (chord / strum / arp)
    * and the bass part. Returns a NoteHandle that owns every voice and
    * every scheduled event, so off() always silences everything.
+   *
+   * `chordScopes` are the held chord keys and pads, in the order pressed:
+   * two or more make one chord (minor + dominant7 is minor7).
+   *
+   * `from` is the handle this note replaces when a chord key changes the
+   * chord under a held note: tones both chords share, and a held bass,
+   * keep sounding rather than starting again, and an arpeggio or bass line
+   * carries on from its place instead of restarting.
    * @param {number} midiNote - MIDI note number of the root
    */
-  noteOn(midiNote, { velocity = 127, keyScope = null, instrument = null, when = 0 } = {}) {
+  noteOn(midiNote, { velocity = 127, keyScope = null, chordScopes = null, instrument = null, when = 0, from = null } = {}) {
     this._resumeIfNeeded();
     const t = this._time(when);
     const noteName = midiToNoteName(midiNote);
     // The keyboard can play a loop track's instrument
     const patch = this.instrumentFor(instrument);
-    const { notes, label } = this.chordNotes(midiNote, keyScope);
-    velocity = this._curveVelocity(velocity);
+    const { notes, label } = this.chordNotes(midiNote, keyScope, chordScopes);
+    if (from && !this.handles.has(from.id)) from = null;
+    // A re-voiced note keeps its press: velocity, seed and when it began
+    velocity = from ? from.velocity : this._curveVelocity(velocity);
 
     // What note-time modulation reads: the key press, how hard, which key
-    const handleInfo = { origin: t, velocity, midi: midiNote, seed: Math.random() };
+    const handleInfo = from?.info ?? { origin: t, velocity, midi: midiNote, seed: Math.random() };
 
     const handle = {
       id: `h${this._handleSeq++}`,
@@ -595,6 +623,8 @@ export class AudioEngine {
       info: handleInfo,
       voices: [],
       events: [],
+      repeaters: {},
+      start: t,
       stopped: false,
       pressure: 0,
       pressureNode: null,
@@ -603,7 +633,18 @@ export class AudioEngine {
 
     if (this._masterSetting('voices') === 'mono') {
       handle.mono = true;
-      this._monoOn(handle, t);
+      if (from) this._monoReplace(from, handle, t);
+      else this._monoOn(handle, t);
+    } else if (from) {
+      this._soundHandle(handle, t, null, from);
+      // What was adopted now belongs to the new handle; the rest stops
+      const kept = new Set(handle.voices.map(v => v.voiceId));
+      from.voices = from.voices.filter(v => !kept.has(v.voiceId));
+      this.handles.delete(from.id);
+      // Its aftertouch carries on with it
+      handle.pressureNode = from.pressureNode;
+      from.pressureNode = null;
+      this._silence(from, t, Infinity, { cut: true });
     } else {
       this._soundHandle(handle, t, this._glideFrom(midiNote, t, handleInfo));
     }
@@ -630,23 +671,34 @@ export class AudioEngine {
   }
 
   /** Start a handle's voices: its chord, in each play group, and the bass */
-  _soundHandle(handle, t, glide = null) {
+  _soundHandle(handle, t, glide = null, from = null) {
     const { midi: midiNote, root: noteName, notes, keyScope, patch, velocity, info: handleInfo } = handle;
     const rootPc = ((midiNote % 12) + 12) % 12;
     handle.stopped = false;
+    handle.cut = false;
+
+    // Held tones of the old chord that the new one sounds too
+    const adoptable = from ? this._adoptable(from, keyScope) : new Map();
 
     // All chord voices use the played note's scope (note_c4 overrides apply).
     // `chordSize` is how many tones sound together, for master `balance`.
     const sound = (m, at, part = 'chord', playGroup = '', chordSize = 1) => {
+      const key = `${part}|${playGroup}|${m}`;
+      if (!handle.repeating && adoptable.has(key)) {
+        const entry = adoptable.get(key);
+        adoptable.delete(key);
+        handle.voices.push(entry);
+        return entry.voiceId;
+      }
       const frequency = midiToFrequency(m);
       const voiceId = this.voiceOn(noteName, frequency, {
         velocity, keyScope, patch, when: at, part, playGroup, chordSize,
         isSynthetic: ((m % 12) + 12) % 12 !== rootPc,
-        origin: t, seed: handleInfo.seed,
+        origin: from ? handleInfo.origin : t, seed: handleInfo.seed,
         glide: glide && at <= t + 1e-9 ? glide : null,
         handle,
       });
-      handle.voices.push({ voiceId, frequency, m, part, isRoot: m === midiNote, repeating: handle.repeating });
+      handle.voices.push({ voiceId, frequency, m, part, key, isRoot: m === midiNote, repeating: handle.repeating });
       return voiceId;
     };
 
@@ -654,10 +706,35 @@ export class AudioEngine {
     // hold it while another arpeggiates it
     for (const group of this._playGroups(noteName, keyScope, patch)) {
       this._playChord(handle, notes, t, (at) => this._playSettings(keyScope, group, this._info(handleInfo, at)),
-        (m, at, size) => sound(m, at, 'chord', group, size), handleInfo);
+        (m, at, size) => sound(m, at, 'chord', group, size), handleInfo, { group, from });
     }
 
-    this._startBass(handle, midiNote, t, (m, at, part, size) => sound(m, at, part, '', size), handleInfo);
+    this._startBass(handle, midiNote, t, (m, at, part, size) => sound(m, at, part, '', size), handleInfo,
+      { notes, from });
+  }
+
+  /**
+   * The held, single tones of a handle that a new chord can take over,
+   * keyed part|group|note. Only when the key scope sounds the same: a
+   * chord key with its own pitch, level or oscillators starts afresh.
+   */
+  _adoptable(from, keyScope) {
+    const adoptable = new Map();
+    const sig = (scope) => {
+      const get = (attr) => JSON.stringify((scope && this.store.getTriggerAttribute(scope, attr)) ?? null);
+      if (!scope) return `${get('pitch')}|${get('volume')}`;
+      const own = Object.values(this.store.getTriggerScopedComponents(scope) || {})
+        .some(instances => Object.keys(instances).length > 0);
+      return own ? `own:${scope}` : `${get('pitch')}|${get('volume')}`;
+    };
+    if (sig(from.keyScope) !== sig(keyScope)) return adoptable;
+    for (const entry of from.voices) {
+      if (entry.repeating || !entry.key) continue;
+      const voice = this.voices.get(entry.voiceId);
+      if (!voice || voice.released) continue;
+      if (!adoptable.has(entry.key)) adoptable.set(entry.key, entry);
+    }
+    return adoptable;
   }
 
   // --------------------------------------------------------------------
@@ -674,6 +751,14 @@ export class AudioEngine {
     const current = this._monoSounding && this.handles.has(this._monoSounding.id) ? this._monoSounding : null;
     this._monoStack = [...stack, handle];
     this._monoMove(current, handle, t);
+  }
+
+  /** A chord change under a held mono note: the new handle takes its place */
+  _monoReplace(from, handle, t) {
+    this._monoStack = (this._monoStack || []).map(h => (h === from ? handle : h));
+    this.handles.delete(from.id);
+    if (this._monoSounding === from) this._monoMove(from, handle, t);
+    else this._silence(from, t, Infinity, { cut: true });
   }
 
   _monoOff(handle, t) {
@@ -725,7 +810,7 @@ export class AudioEngine {
       if (this._playSettings(to.keyScope, group, info).mode === 'arp') return false;
     }
     const bass = this._bassSettings(info);
-    if (bass.mode !== 'off' && bass.rhythm > 0) return false;
+    if (bass.mode !== 'off' && (bass.rhythm > 0 || bass.mode === 'walk')) return false;
     const moves = [];
     for (const entry of from.voices) {
       const voice = this.voices.get(entry.voiceId);
@@ -753,16 +838,39 @@ export class AudioEngine {
   }
 
   /**
+   * When a repeating part's first step falls. Synced (the default), steps
+   * sit on one grid of the tempo shared by every arpeggio, bass line and
+   * loop, so the part starts on the next step; a press just after a step
+   * (within LATE_START) plays at once. Free (`sync off`), it starts now.
+   */
+  _firstStep(t, step, sync) {
+    if (!sync) return t;
+    const origin = this.beatOrigin;
+    const k = Math.ceil((t - origin) / step - 1e-9);
+    const next = origin + k * step;
+    const late = Math.min(LATE_START, step / 4);
+    return next - t > step - late ? t : next;
+  }
+
+  /** The step after `at`: on the shared grid when synced */
+  _nextStep(at, step, sync) {
+    if (!sync) return at + step;
+    const origin = this.beatOrigin;
+    const next = origin + Math.round((at + step - origin) / step) * step;
+    return next > at + step / 2 ? next : next + step;
+  }
+
+  /**
    * `playAt(at)` gives the play settings at a moment: an arpeggio reads
    * its rate, gate and octaves again at every step, so a modulation on
    * them (an lfo, velocity...) moves the pattern while it plays
    */
-  _playChord(handle, notes, t, playAt, sound, handleInfo = null) {
+  _playChord(handle, notes, t, playAt, sound, handleInfo = null, { group = '', from = null } = {}) {
     const play = playAt(t);
     if (play.mode === 'arp' && this.transport && notes.length > 0) {
       const stepAt = (at, now = playAt(at)) =>
         Math.max(MIN_STEP, now.rate * this._barSeconds(this._info(handleInfo, at)));
-      this._repeat(handle, t, stepAt, (i, at) => {
+      this._repeat(handle, `arp:${group}`, t, stepAt, play.sync, (i, at) => {
         const now = playAt(at);
         const sequence = orderNotes(notes, now.direction, now.octaves);
         const step = stepAt(at, now);
@@ -771,7 +879,7 @@ export class AudioEngine {
           : sequence[i % sequence.length];
         const id = sound(m, at, 1);
         this.voiceOff(id, { when: at + step * now.gate, maxRelease: this._tailLimit(step) });
-      });
+      }, from);
     } else if (play.mode === 'strum' && notes.length > 1) {
       const ordered = play.direction === 'random'
         ? [...notes].sort(() => Math.random() - 0.5)
@@ -782,26 +890,30 @@ export class AudioEngine {
     }
   }
 
-  _startBass(handle, midiNote, t, sound, handleInfo = null) {
+  _startBass(handle, midiNote, t, sound, handleInfo = null, { notes = [midiNote], from = null } = {}) {
     const bass = this._bassSettings(this._info(handleInfo, t));
     if (bass.mode === 'off') return;
     const root = midiNote + 12 * bass.octave;
+    const intervals = notes.map(n => n - midiNote);
+    const walk = bass.mode === 'walk';
     const pattern = bass.mode === 'fifth' ? [root, root + 7] : [root];
 
-    if (bass.rhythm <= 0 || !this.transport) {
+    if ((bass.rhythm <= 0 && !walk) || !this.transport) {
       pattern.forEach(m => sound(m, t, 'bass', pattern.length));
       return;
     }
-    // The rhythm is read again at every step (it may be modulated)
+    // The rhythm is read again at every step (it may be modulated). A walk
+    // with no rhythm set walks in quarter notes
     const stepAt = (at) => {
-      const rhythm = this._bassSettings(this._info(handleInfo, at)).rhythm || bass.rhythm;
+      const rhythm = this._bassSettings(this._info(handleInfo, at)).rhythm || bass.rhythm || WALK_STEP;
       return Math.max(MIN_STEP, rhythm * this._barSeconds(this._info(handleInfo, at)));
     };
-    this._repeat(handle, t, stepAt, (i, at) => {
+    this._repeat(handle, 'bass', t, stepAt, bass.sync, (i, at) => {
       const step = stepAt(at);
-      const id = sound(pattern[i % pattern.length], at, 'bass', 1);
+      const m = walk ? root + walkStep(intervals, i) : pattern[i % pattern.length];
+      const id = sound(m, at, 'bass', 1);
       this.voiceOff(id, { when: at + step * 0.9, maxRelease: this._tailLimit(step) });
-    });
+    }, from);
   }
 
   /**
@@ -813,15 +925,22 @@ export class AudioEngine {
   }
 
   /**
-   * Run fn(i, at) now and every `step` seconds until the handle stops.
-   * Steps already in the past (a background tab slowed the timers) are
-   * skipped rather than played in a burst; the pattern keeps its phase.
+   * Run fn(i, at) at the first step and every step after until the handle
+   * stops. Steps already in the past (a background tab slowed the timers)
+   * are skipped rather than played in a burst; the pattern keeps its phase.
+   * `name` keeps the part's place on the handle, so a handle that replaces
+   * it (`from`, a chord change) carries on at the same step.
    */
-  _repeat(handle, t, stepOf, fn) {
-    const tick = (i, at) => {
-      if (handle.stopped) return;
+  _repeat(handle, name, t, stepOf, sync, fn, from = null) {
+    const stepAtTime = (at) => (typeof stepOf === 'function' ? stepOf(at) : stepOf);
+    const state = { next: null, last: null };
+    handle.repeaters[name] = state;
+
+    const tick = (i, at, first = false) => {
+      // A tap shorter than the wait for the first synced step still plays it
+      if (handle.stopped && !(first && !handle.cut)) return;
       const now = this.audioContext.currentTime;
-      const step = typeof stepOf === 'function' ? stepOf(at) : stepOf;
+      const step = stepAtTime(at);
       if (at < now - 0.005) {
         const behind = Math.ceil((now - at) / step);
         i += behind;
@@ -829,17 +948,43 @@ export class AudioEngine {
       }
       handle.repeating = true;
       try { fn(i, at); } finally { handle.repeating = false; }
+      state.last = { i, at };
       // Keep the handle's voice list short: only finished (released) notes
       // drop off, never a held one
       this._trimHandle(handle);
-      const event = this.transport.schedule(at + step, (next) => {
+      if (handle.stopped) return;
+      const nextAt = this._nextStep(at, step, sync);
+      state.next = { i: i + 1, at: nextAt };
+      later(i + 1, nextAt);
+    };
+    const later = (i, at, first = false) => {
+      const event = this.transport.schedule(at, (when) => {
         const k = handle.events.indexOf(event);
         if (k >= 0) handle.events.splice(k, 1);
-        tick(i + 1, next);
+        tick(i, when, first);
       });
+      event.first = first;
       handle.events.push(event);
     };
-    tick(0, t);
+
+    // Carry on from the handle this one replaces: the step it had
+    // scheduled ahead (cancelled with it) or the one after
+    const prior = from?.repeaters?.[name];
+    const now = this.audioContext.currentTime;
+    if (prior && (prior.last || prior.next)) {
+      const resume = prior.last && prior.last.at > Math.max(t, now) + 1e-6 ? prior.last : prior.next;
+      if (resume) {
+        if (resume.at <= t + 1e-6) tick(resume.i, Math.max(resume.at, t));
+        else later(resume.i, resume.at);
+        return;
+      }
+    }
+    const start = this._firstStep(t, stepAtTime(t), sync);
+    if (start <= t) tick(0, t, true);
+    else {
+      state.next = { i: 0, at: start };
+      later(0, start, true);
+    }
   }
 
   _trimHandle(handle, keep = 16) {
@@ -862,17 +1007,26 @@ export class AudioEngine {
     else this._silence(handle, t);
   }
 
-  /** Release a handle's voices; `maxRelease` cuts their tails short */
-  _silence(handle, t, maxRelease = Infinity) {
+  /**
+   * Stop a handle at t. Its tones release (`maxRelease` cuts their tails
+   * short); an arp or bass step scheduled ahead never sounds, except a
+   * synced part's first step, which a tap shorter than the wait still
+   * plays. Strummed tones not yet started finish the strum: each sounds as
+   * long as the first was held. `cut` (a chord change, or everything off)
+   * cancels whatever hasn't started.
+   */
+  _silence(handle, t, maxRelease = Infinity, { cut = false } = {}) {
     handle.stopped = true;
+    handle.cut = cut || Number.isFinite(maxRelease);
+    const keep = (event) => event.first && !handle.cut;
     if (this.transport) {
-      for (const event of handle.events) this.transport.cancel(event);
+      for (const event of handle.events) if (!keep(event)) this.transport.cancel(event);
     }
-    handle.events = [];
+    handle.events = handle.events.filter(keep);
+    const held = Math.max(MIN_STRUM_TONE, t - (handle.start ?? t));
     for (const { voiceId, repeating } of handle.voices) {
       const voice = this.voices.get(voiceId);
-      if (voice && voice.startTime > t && repeating) {
-        // An arp or bass step scheduled ahead never sounds after key-up
+      if (voice && voice.startTime > t && (repeating || handle.cut)) {
         voice.cancel();
         continue;
       }
@@ -881,8 +1035,9 @@ export class AudioEngine {
         voice.stop(t);
         continue;
       }
-      // A strummed tone that hasn't started yet still releases after it starts
-      const at = voice && voice.startTime > t ? voice.startTime + 0.005 : t;
+      // (a strum's later tones: the first sounded from the handle's start)
+      const strummed = voice && !repeating && voice.startTime > (handle.start ?? t) + 1e-6;
+      const at = strummed ? Math.max(t, voice.startTime + held) : t;
       this.voiceOff(voiceId, { when: at, maxRelease });
     }
     // A key's own aftertouch stops once its notes have died away
@@ -979,7 +1134,7 @@ export class AudioEngine {
 
   allOff({ when = 0 } = {}) {
     const t = this._time(when);
-    for (const handle of this.handles.values()) this._silence(handle, t);
+    for (const handle of this.handles.values()) this._silence(handle, t, Infinity, { cut: true });
     for (const voice of this.voices.values()) {
       voice.release(t);
     }
