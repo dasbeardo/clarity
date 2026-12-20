@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { COMPONENT_SCHEMAS, initializeChordValues } from '../src/dsl/schemas.js';
-import { componentKinds, componentLines, buildCommands } from '../src/editor/palette.js';
+import { componentKinds, componentLines, buildCommands, blockFor, findSection } from '../src/editor/palette.js';
 import {
   topBlocks, dropGaps, insertBlockAt, masterSlot, attachToMaster,
 } from '../src/editor/component-drop.js';
@@ -99,5 +99,23 @@ describe('Component tray: dropped on master', () => {
   it('declines without a master or a slot for the kind', () => {
     expect(attachToMaster('lfo a\n  rate 1\n', ['reverb r'], 'reverb')).toBe(null);
     expect(attachToMaster(DOC, ['oscillator o'], 'oscillator')).toBe(null);
+  });
+});
+
+describe('Component tray: sections and variables', () => {
+  it('starts a play section, one per document', () => {
+    const b = blockFor('play');
+    expect(b.single).toBe(true);
+    expect(b.lines[0]).toBe('play');
+    expect(b.lines).toContain('  mode chord');
+    expect(findSection(['master', '', 'play', '  mode arp'], b.lines[0])).toBe(2);
+  });
+  it('starts a variable with a fresh name', () => {
+    const b = blockFor('variable');
+    expect(b.single).toBe(false);
+    expect(b.lines[0]).toMatch(/^variable [a-z_]\w* = 50$/);
+  });
+  it('still starts components', () => {
+    expect(blockFor('lfo').lines[0]).toMatch(/^lfo \w+/);
   });
 });

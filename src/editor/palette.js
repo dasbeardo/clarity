@@ -148,6 +148,22 @@ export function componentLines(type) {
   return templateLines(`${type} ${pickUnusedName()}`, COMPONENT_SCHEMAS[type].attributes);
 }
 
+/**
+ * What starts a new block of any kind the tray offers (src/ui/tray.js):
+ * a component, a section, or a variable. { lines, single }: a single
+ * section (master, play, a default-named key) is one per document, so
+ * adding it again goes to the one there.
+ */
+export function blockFor(kind) {
+  if (COMPONENT_SCHEMAS[kind]) return { lines: componentLines(kind), single: false };
+  if (kind === 'variable') return { lines: [`variable ${pickUnusedName()} = 50`], single: false };
+  if (kind === 'instrument') return { lines: newInstrument('felt', instanceStore).definition.split('\n'), single: false };
+  const schema = TRIGGER_SCHEMAS[kind];
+  if (!schema) return null;
+  const name = TRIGGER_DEFAULT_NAMES[kind];
+  return { lines: templateLines(name ? `${kind} ${name}` : kind, schema.attributes), single: true };
+}
+
 function titleCase(word) {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }

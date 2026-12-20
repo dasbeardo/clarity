@@ -3,7 +3,8 @@
  * written where the cursor is (src/editor/palette-context.js works it
  * out from the text):
  *
- * - Outside every block: each kind of component, grouped by what it does.
+ * - Outside every block: each kind of component, grouped by what it does,
+ *   then the sections (play, master, keys...) and a variable.
  *   Click one and its block is written at the cursor (on a blank line
  *   between blocks, or after the block the cursor is in); drag one and a
  *   rule shows where it will land, always between blocks. Dropped on
@@ -20,7 +21,7 @@
  * The cursor's place is kept when focus moves here; after a change, focus
  * goes back to the text. Tapping on a touch screen clicks.
  */
-import { componentKinds, componentLines, sectionInsertion } from '../editor/palette.js';
+import { componentKinds, blockFor, findSection, sectionInsertion } from '../editor/palette.js';
 import {
   dropGaps, insertBlockAt, masterBlock, masterSlot, attachToMaster,
 } from '../editor/component-drop.js';
@@ -49,6 +50,13 @@ function kindGroups() {
     else if (filters.has(kind)) filter.items.push(item);
     else effect.items.push(item);
   }
+  // Sections (how the keys play, master, the bass...) and variables
+  const sections = { name: 'sections', ink: 'yellow', items: [] };
+  for (const kind of Object.keys(TRIGGER_SCHEMAS)) {
+    sections.items.push({ label: kind, act: { type: 'kind', kind }, title: TRIGGER_SCHEMAS[kind].description || kind });
+  }
+  sections.items.push({ label: 'variable', act: { type: 'kind', kind: 'variable' }, title: 'A named number to use in settings: drag it into the document, or click to add one at the cursor' });
+  groups.push(sections);
   return groups.filter(g => g.items.length);
 }
 
@@ -213,12 +221,25 @@ export function initTray(root, getView) {
     if (!item || !view) return;
     const text = view.state.doc.toString();
     if (item.act.type === 'kind') {
-      const { from, insert, caret } = sectionInsertion(text, view.state.selection.main.head, componentLines(item.act.kind));
-      apply(view, { changes: { from, insert }, caret });
+      const block = blockFor(item.act.kind);
+      if (block && !goToSingle(view, block)) {
+        const { from, insert, caret } = sectionInsertion(text, view.state.selection.main.head, block.lines);
+        apply(view, { changes: { from, insert }, caret });
+      }
     } else {
       apply(view, actChange(text, item.act));
     }
   });
+
+  // A section there can only be one of: go to it rather than add a copy
+  function goToSingle(view, block) {
+    if (!block.single) return false;
+    const at = findSection(view.state.doc.toString().split('\n'), block.lines[0]);
+    if (at < 0) return false;
+    view.dispatch({ selection: { anchor: view.state.doc.line(at + 1).to }, scrollIntoView: true });
+    view.focus();
+    return true;
+  }
 
   function apply(view, change) {
     if (!change) return;
@@ -307,7 +328,9 @@ export function initTray(root, getView) {
       apply(view, actChange(text, item.act, t.place ? { place: t.place } : { line: t.line }));
       return;
     }
-    const block = componentLines(item.act.kind);
+    const found = blockFor(item.act.kind);
+    if (!found || goToSingle(view, found)) return;
+    const block = found.lines;
     const attached = t.master && attachToMaster(text, block, item.act.kind);
     if (attached) {
       apply(view, { changes: attached.changes, caret: attached.caret });
