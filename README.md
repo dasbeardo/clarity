@@ -1,94 +1,79 @@
 # Clarity · choose a change
 
-Clarity by **Nick Pyati** · Additions by **Corey Bricker** · Based on [`fad9ae3`](https://github.com/npyati/clarity/commit/fad9ae3e7887aad841329566845fd097b847a0ea)
+Clarity by **Nick Pyati** · Contributions by **Corey Bricker** · Tested on [Nick’s `57c0094`](https://github.com/npyati/clarity/commit/57c009492eeea657caf396df516a4637cc67e72d)
 
-[Download this kit](https://github.com/dasbeardo/clarity/archive/refs/heads/cbx/clarity-picks.zip) · [All 16 fixes](fixes/README.md) · [Optional features](features/README.md) · [Inside the full app](LIVE.md) · [Claude Code](CLAUDE.md)
+**Start with [drafts](v2/patches/drafts.patch).** If the browser runs out of storage while you open a starter, your edits should stay on screen. If the open fails, your filename and the selected starter should stay put too. This repair stands alone.
 
-**I’d start with [01 · the next note after a rest](fixes/01-rests.patch).** Play C4 in Plain Lead, lift, wait three seconds, then play it again. The display could show the second C4 while the filter stayed silent. This small fix keeps the audio processors ready between notes.
-
-There are three branches. Pick the smallest one that serves the change you want.
-
-| If you want to… | Start here |
-| --- | --- |
-| Take a few changes | **This kit** has separate patches and a [picker](#make-one-patch) that includes prerequisites. Download it beside Clarity. |
-| Review fixes as commits | [**Repairs**](https://github.com/dasbeardo/clarity/tree/cbx/clarity-repairs) starts at your engine revision. One commit per numbered fix. No new instruments or performance features. |
-| Hear and play everything together | [**Live**](https://github.com/dasbeardo/clarity/tree/cbx/clarity-live) contains Repairs, Daybreak, the piano, MIDI Learn, the full sequencer controls and the guide. [Run it locally or inspect each commit](LIVE.md). |
-
-**A note from Corey on Daybreak.** I made [Daybreak](#experimental-voices) to see how a plucked melody and a held chord could respond to one slider. I wrote the score and set up **dawn** in Clarity. Jake Handy designed both sounds for [h1, his M‑VAVE FM‑1 firmware](H1.md).
-
-## With Claude Code
-
-Paste this into Claude Code from your Clarity project. Add the names or numbers you’re interested in.
-
-> Review Corey Bricker’s Clarity selections at https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks. Read README.md, CLAUDE.md and catalog.json on that branch. Compare my current checkout to the tested base. Show me what I already have, the smallest useful fixes, and optional features grouped by what they add. Include dependencies, overlapping files and tests. Let me choose before editing. Keep the catalog separate from the app.
-
-For example, ask for **“01, 03 and 05 only”**, **“MIDI Learn with the existing oscillators”** or **“the music guide for my current sequencer.”** The [machine-readable catalog](catalog.json) lists the exact patches, dependencies, tested base and overlaps.
+[Download the kit](https://github.com/dasbeardo/clarity/archive/refs/heads/cbx/clarity-picks.zip) · [Tests and merge notes](v2/README.md) · [Claude Code instructions](CLAUDE.md) · [Machine-readable catalog](v2/catalog.json)
 
 ## Fixes
 
-Click a name to review its commit. [Individual patch files and checks](fixes/README.md) are available for all 16.
+Pick any row. The first link opens a patch against the tested base. Some choices touch the same source or compiled audio file. The [picker](#make-one-patch) handles that overlap.
 
-| ID | Change | What you get |
-| --- | --- | --- |
-| [01](fixes/01-rests.patch) | [Next note after silence](https://github.com/dasbeardo/clarity/commit/7038604c8ce7a5575877fdfd59fdb0ba94f93c29) | Keep the filter, reverb and drive alive through gaps between notes. |
-| [02](fixes/02-held-keys.patch) | [Held key during comparison](https://github.com/dasbeardo/clarity/commit/282267d92b188240a2383c1d1ca0d49908d0ba6c) | Click the engine switch without cutting off a keyboard note. |
-| [03](fixes/03-drive.patch) | [Drive mix](https://github.com/dasbeardo/clarity/commit/b5c060f6997dd7f246d8d9d634614a0ce3546297) | Align dry and oversampled audio to avoid cancellation at half mix. |
-| [04](fixes/04-reverb.patch) | [High-rate reverb](https://github.com/dasbeardo/clarity/commit/95cfc76439d7304c6ee45c3618edfe6e866eeae0) | Keep the full delay modulation range at 192 kHz. |
-| [05](fixes/05-fallback.patch) | [Engine fallback label](https://github.com/dasbeardo/clarity/commit/c38edcb01b4090ff3eef6c867aec5954d95e6a25) | Show classic when the audio worklet fails to load. |
-| [06](fixes/06-expression-readout.patch) | [Calculated readouts](https://github.com/dasbeardo/clarity/commit/3d23877ec97a3e7dbe089b9414c7ae0db2e7a3d9) | Shorten calculated values while preserving the score and audio precision. |
-| [07](fixes/07-focused-sliders.patch) | [Focused sliders](https://github.com/dasbeardo/clarity/commit/aee007c535120d98c7685d407f63077d6a7ffa6f) | Let go of a thumb and see the next controller change immediately. |
-| [08](fixes/08-midi-knobs.patch) | [CC writes after edits](https://github.com/dasbeardo/clarity/commit/f0c1d7367c26deae9cb6975f4086ec923d5a9bd2) | Resolve the latest target and let newer text edits win. |
-| [09](fixes/09-midi-channels.patch) | [MIDI channel isolation](https://github.com/dasbeardo/clarity/commit/035489b7b2181b8b9e53e536d9ebc22aee4c74c0) | Separate keys, pedals, disconnects and resets by input and channel. |
-| [10](fixes/10-missed-sustains.patch) | [Missed sustained notes](https://github.com/dasbeardo/clarity/commit/9ac700adf3b1afac4b6682f50318ec77c33df8d6) | Recover a long note after a late tick without replaying missed short hits. |
-| [11](fixes/11-arp-release.patch) | [Arpeggio release](https://github.com/dasbeardo/clarity/commit/e02a81604abb332f104ca7d4999099311086ff86) | Keep the remaining steps and land the last gate on time. |
-| [12](fixes/12-save-and-share.patch) | [Draft safety and sharing](https://github.com/dasbeardo/clarity/commit/1338a3b48182632f4f9cd2ace56a5357ffe9867e) | Protect a draft if saving fails and keep sharing available without raw deflate. |
-| [13](fixes/13-blocked-storage.patch) | [Storage blocked](https://github.com/dasbeardo/clarity/commit/c44cc02ffc52d9b42310b3fcdfa16eb3a0732113) | Open the editor even when reading browser storage throws. |
-| [14](fixes/14-earlier-stop.patch) | [Shortened gates](https://github.com/dasbeardo/clarity/commit/a058080c5d2abfe63a9f70e1529f50e68b5053fe) | Move source stop times with an earlier release and its undo. |
-| [15](fixes/15-stereo-return.patch) | [Stereo channel returns](https://github.com/dasbeardo/clarity/commit/efbaf9b30e706b931e2922bdd63912f27b874ea9) | Discard old right-channel samples when a stereo part leaves a mono mix. |
-| [16](fixes/16-touch-target.patch) | [Engine touch target](https://github.com/dasbeardo/clarity/commit/769547fd3d87726b09b21386d445f59a59e410a0) | Give the switch a 44 px touch target within the readout. |
+| Editing and saving | What to check |
+| --- | --- |
+| [drafts](v2/patches/drafts.patch) | Protect named and unnamed edits, Go Back, file imports, share links and Reset when storage is full or blocked. [Recovery checks](https://github.com/dasbeardo/clarity/blob/65f3cfa1dcafa559da134fff7c86f818822cc0c7/docs/draft-safety.md) |
+| [caret](v2/patches/caret.patch) | Select a few words, then switch scores. The new score should open with a valid cursor at its start. |
+| [tray](v2/patches/tray.patch) | Remove a stray merge separator that invalidates the layout rule for the component tray. |
+
+| Sound and playback | What to check |
+| --- | --- |
+| [defaults](v2/patches/defaults.patch) | Delete a filter frequency or delay feedback line while playing. The sound should return to its default as it does on a fresh load. |
+| [tails](v2/patches/tails.patch) | Let filter and drive audio decay through a gap. A retired stereo channel should stay quiet when it returns. |
+| [guards](v2/patches/guards.patch) | Keep an invalid sample or failed block from silencing the next notes. The Rust sources and matching WebAssembly travel together. |
+
+| Listen before adopting | What changes |
+| --- | --- |
+| [room](v2/patches/room.patch) | Preserve the reverb modulation range at 176.4 and 192 kHz. |
+| [drive](v2/patches/drive.patch) | Align the clean and distorted paths at partial mix to reduce cancellation. |
+| [tremolo](v2/patches/tremolo.patch) | Put the existing optional limiter after tremolo so the modulation cannot boost peaks past it. |
+
+The [repairs branch](https://github.com/dasbeardo/clarity/tree/cbx/clarity-repairs-v2) contains all nine as individual commits. All nine work with Clarity’s own instruments. No additional voices, dependencies or changes to the score language are required. Nick’s recent changes already keep the processors alive through rests and bound the tested expressions. We left those earlier patches out.
+
+## With Claude Code
+
+Copy this from the Clarity checkout and add your chosen IDs.
+
+> Review Corey Bricker’s Clarity kit at https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks. Read README.md, CLAUDE.md and v2/catalog.json on that branch. Compare my checkout with Nick’s 57c0094. Identify equivalent fixes already present, explain any overlap and show me what you recommend before editing. Keep the kit outside my app. Start with drafts and caret.
+
+## Make one patch
+
+Use Node 22 and recent Git. Work on a clean local experiment. From the Clarity checkout, put the kit beside it.
+
+```sh
+git clone --depth 1 --single-branch --branch cbx/clarity-picks https://github.com/dasbeardo/clarity.git ../clarity-picks
+node ../clarity-picks/pick.mjs --v2 --plan drafts caret
+node ../clarity-picks/pick.mjs --v2 drafts caret
+```
+
+The plan works on any revision. The preview uses a temporary index against committed `HEAD` and requires the tested base. On a newer version, review the relevant tests and port only the behavior still missing. For a matching base, these commands save and inspect one patch.
+
+```sh
+node ../clarity-picks/pick.mjs --v2 drafts caret --out ../score-safety.patch
+git apply --stat ../score-safety.patch
+git apply --check --whitespace=error ../score-safety.patch
+```
+
+After review, apply it with `git apply ../score-safety.patch`. With the lockfile dependencies installed, run `npm test` and `npm run build`. Use [the checks for each repair](v2/README.md), especially for changes to Rust.
 
 ## Features
 
-Everything in this table works with Clarity’s own sounds. See the [feature table](features/README.md) for dependencies, tests and listening checks. The [experimental voices](#experimental-voices) are listed separately.
+[Unified](https://github.com/dasbeardo/clarity/tree/cbx/clarity-unified) combines Nick’s December changes and the playable experiments. [Code map and rehearsal](https://github.com/dasbeardo/clarity/blob/119b4da196542f80ff96c760a1c30971f93899fc/docs/UNIFIED.md) · [Earlier playable checkpoint](https://github.com/dasbeardo/clarity/tree/39b6dac2be05f57140c3dcadd9b7da4e12671076)
 
-| Area | Pick from |
+| Try | What’s included |
 | --- | --- |
-| MIDI | [Smooth pickup](features/pickup.patch) for existing mappings or [Learn and parameter links](features/midi-learn.patch) with independent ranges and undo. Works with ordinary oscillators. |
-| Sequencer | [Track comparison API](features/track-audition.patch), [beat mutes](features/beat-mutes.patch) and [section repeat](features/section-repeat.patch). The finished sound picker is in [Live](LIVE.md). |
-| Touch | [Phone layout](features/compact-layout.patch) and [shared physical and touch keys](features/held-keys.patch). Each works on its own. |
-| Playing live | [Immediate silence and recovery](features/emergency-stop.patch), [recording](features/recording.patch) and [screen wake lock](features/wake-lock.patch). |
-| Help and verification | [Music guide for the original app](features/music-guide.patch) and [offline checks for both engines](features/engine-tests.patch). |
+| [Wire](https://github.com/dasbeardo/clarity/blob/cbx/clarity-unified/wire/README.md) | An original plucked-string instrument. Play First Light · Wire and adjust damp while a note rings. |
+| [Parts](https://github.com/dasbeardo/clarity/blob/cbx/clarity-unified/design/parts/SAVED-PART.md) | Turn the Tape dial to preview sounds, notes or both. Keep writes an edit. Save part keeps one reusable copy. Copy score takes it to another editor. |
+| [Fourths and Hear Selection](https://github.com/dasbeardo/clarity/blob/cbx/clarity-unified/docs/guide.md) | Play a grid or an expanded piano, then return to the score. Select complete events on one track to hear them once. |
+| [Live controls](https://github.com/dasbeardo/clarity/blob/cbx/clarity-unified/docs/voices/performance.md) | Learn a controller, pick up a value smoothly, compare tracks and record a take. |
 
 ## Experimental voices
 
 > [!WARNING]
-> **Only Kalimba and Aurora use third-party sound code** from [Jake Handy’s h1 firmware](H1.md). Nick’s engine, all 16 fixes and the features above work without h1.
+> **Only Kalimba and Aurora use Jake Handy’s [h1 firmware for the M-VAVE FM-1](H1.md).** These two ports are experimental. The nine repairs, Wire, Fourths and Parts work independently of h1. Preserve the [MIT notice](https://github.com/dasbeardo/clarity/blob/cbx/clarity-unified/public/h1-LICENSE.txt) with the ported code.
 
-**Daybreak** is an original Clarity starter. Its [score and **dawn** control](https://github.com/dasbeardo/clarity/blob/57997ddccd1105722f6fd9c1d3ed5bcfcdf57449/src/presets.js#L72-L157) link Kalimba’s attack and Aurora’s brightness to one slider.
+Daybreak is an original Clarity starter. Its score and the **dawn** control use those two voices. The [h1 notes](H1.md) explain where the sounds came from and what the FM-1 community builds.
 
-- [Daybreak](features/h1-daybreak.patch) includes both voices, the controls and the score.
-- [Voice renderer](features/h1-renderer.patch) adds the two voices without the starter or editor controls.
-- [Three audition designs](features/audition-study.patch) use Daybreak as their demo. The [track comparison API](features/track-audition.patch) works on its own.
+## Earlier selections
 
-## Make one patch
-
-Use Node 22 and recent Git. Keep this kit separate from the app. From a clean Clarity checkout, download it once and preview a selection.
-
-```sh
-git clone --depth 1 --single-branch --branch cbx/clarity-picks https://github.com/dasbeardo/clarity.git ../clarity-picks
-node ../clarity-picks/pick.mjs 01 03 05
-```
-
-The preview lists the files that would change. It reads committed `HEAD` using a temporary index. It leaves the editor, working files and staged changes alone. To save a patch, choose a new filename.
-
-```sh
-node ../clarity-picks/pick.mjs 01 03 05 --out ../my-clarity.patch
-git apply --stat ../my-clarity.patch
-git apply --check ../my-clarity.patch
-```
-
-After review, use `git apply ../my-clarity.patch` on a clean experiment branch. With the lockfile dependencies installed, run `npm test` and `npm run build`. For an older partial installation, see [previous selections](fixes/README.md#previous-selections).
-
-Try `node ../clarity-picks/pick.mjs --plan section-repeat` to see exactly why four other changes come with it. Some features extend the same files in different ways. If a combination overlaps, the picker stops before writing a patch. [Live](LIVE.md) shows how they work together.
-
-**Checks.** The starting app passed 650 tests, Repairs passed 692 and Live passed 882. Both sound engines completed the 500-bar First Light render in Chrome and WebKit. MIDI checks used simulated input. Physical controllers and phone latency still need a device check.
+The [original 16 fixes](fixes/README.md), [feature patches](features/README.md) and [Live](LIVE.md) target `fad9ae3`, before the Rust engine. The [earlier guide](EARLIER.md) preserves the original numbers, links and picker commands. Use one edition at a time.

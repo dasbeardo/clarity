@@ -1,0 +1,165 @@
+diff --git a/src/engine/component-factory.js b/src/engine/component-factory.js
+index e3b472d..12340eb 100644
+--- a/src/engine/component-factory.js
++++ b/src/engine/component-factory.js
+@@ -27,7 +27,7 @@ import { resolveAttr, resolveNumeric } from './resolve.js';
+ import { EnvelopeTracker, scheduleADS } from './envelopes.js';
+ import { getSharedNoiseBuffer, NOISE_BASE_RATE } from './noise.js';
+ import { smoothSet } from './param.js';
+-import { usesNewEngine } from './dsp/next.js';
++import { usesNewEngine, DRIVE_LATENCY } from './dsp/next.js';
+ 
+ const SWAP_FADE = 0.04; // crossfade when a reverb or distortion is regenerated
+ 
+@@ -511,8 +511,12 @@ function mixParam(wetGain, dryGain) {
+   };
+ }
+ 
+-/** Shell for wet/dry effects: input -> dry -> output, input -> (chain) -> wet -> output */
+-function wetDryShell(ctx, mixPercent) {
++/**
++ * Shell for wet/dry effects: input -> dry -> output, input -> (chain) -> wet -> output.
++ * `dryDelay` (seconds) holds the clean side back by as long as the chain
++ * takes, so a partial mix adds the two in step instead of combing them.
++ */
++function wetDryShell(ctx, mixPercent, dryDelay = 0) {
+   const input = ctx.createGain();
+   const output = ctx.createGain();
+   const dry = ctx.createGain();
+@@ -520,10 +524,19 @@ function wetDryShell(ctx, mixPercent) {
+   const mix = Math.max(0, Math.min(1, mixPercent / 100));
+   dry.gain.value = 1 - mix;
+   wet.gain.value = mix;
+-  input.connect(dry);
++  const nodes = [input, output, dry, wet];
++  if (dryDelay > 0) {
++    const align = ctx.createDelay(Math.max(0.01, dryDelay * 2));
++    align.delayTime.value = dryDelay;
++    input.connect(align);
++    align.connect(dry);
++    nodes.push(align);
++  } else {
++    input.connect(dry);
++  }
+   dry.connect(output);
+   wet.connect(output);
+-  return { input, output, dry, wet, nodes: [input, output, dry, wet] };
++  return { input, output, dry, wet, nodes };
+ }
+ 
+ /**
+@@ -745,7 +758,8 @@ function distortionCurve(amount) {
+ 
+ function buildDistortion(ctx, store, component, scopeKey, stereo) {
+   const num = reader(store, component, scopeKey);
+-  const shell = wetDryShell(ctx, num('mix'));
++  // The oversampled drive answers a few frames late; classic's does not
++  const shell = wetDryShell(ctx, num('mix'), usesNewEngine(ctx) ? DRIVE_LATENCY / ctx.sampleRate : 0);
+   let amount = num('amount');
+   // Unity unless `amount` is modulated: then it drives the curve harder
+   // or softer (the curve stays the one built for the written amount)
+diff --git a/src/engine/dsp/next.js b/src/engine/dsp/next.js
+index d22abe6..13ba966 100644
+--- a/src/engine/dsp/next.js
++++ b/src/engine/dsp/next.js
+@@ -12,6 +12,14 @@ const STORAGE_KEY = 'clarity.engine';
+ export const ENGINES = ['new', 'classic'];
+ export const DEFAULT_ENGINE = 'new';
+ 
++/**
++ * How late the new engine's distortion is, in frames: its two 48-tap
++ * filters at four times the rate delay the sound by exactly this much at
++ * any sample rate. The clean side of a wet/dry mix waits as long, so the
++ * two stay in step (test/dsp-kernel.test.js holds the kernel to it).
++ */
++export const DRIVE_LATENCY = 11;
++
+ const state = {
+   chosen: readChoice(),
+   loaded: new WeakSet(), // contexts whose worklet module is in
+diff --git a/test/drive-latency.test.js b/test/drive-latency.test.js
+new file mode 100644
+index 0000000..e4e4ac3
+--- /dev/null
++++ b/test/drive-latency.test.js
+@@ -0,0 +1,42 @@
++import { describe, it, expect } from 'vitest';
++import { Drive } from '../src/engine/dsp/kernel.js';
++import { DRIVE_LATENCY } from '../src/engine/dsp/next.js';
++
++const SR = 48000;
++
++describe('the drive and the clean signal beside it', () => {
++  it('the drive is late by a whole number of frames, the same before and after', () => {
++    // A tiny impulse stays on the straight part of the curve, so this is
++    // the two resampling filters alone
++    const drive = new Drive();
++    const ir = Array.from({ length: 64 }, (_, i) => drive.tick(i === 0 ? 1e-3 : 0, 0));
++    drive.free();
++    const peak = ir.reduce((best, v, i) => (Math.abs(v) > Math.abs(ir[best]) ? i : best), 0);
++    expect(peak).toBe(DRIVE_LATENCY);
++    for (let k = 1; k <= DRIVE_LATENCY; k++) {
++      expect(ir[DRIVE_LATENCY - k]).toBeCloseTo(ir[DRIVE_LATENCY + k], 12);
++    }
++  });
++
++  it('a clean signal held back that long adds to the driven one without a comb', () => {
++    // Half clean, half driven, levels matched, in the curve's straight
++    // part: the sum should be flat. Unaligned, 2 kHz all but cancels.
++    const gain = 1 / 3; // the curve's slope at rest with amount 0
++    const level = (hz, hold) => {
++      const drive = new Drive();
++      const n = 4800;
++      let peak = 0;
++      for (let i = 0; i < n; i++) {
++        const wet = drive.tick(1e-3 * Math.sin(2 * Math.PI * hz * i / SR), 0) / gain;
++        const dry = i < hold ? 0 : 1e-3 * Math.sin(2 * Math.PI * hz * (i - hold) / SR);
++        if (i > n / 2) peak = Math.max(peak, Math.abs(0.5 * wet + 0.5 * dry));
++      }
++      drive.free();
++      return 20 * Math.log10(peak / 1e-3);
++    };
++    expect(level(2182, 0)).toBeLessThan(-20);
++    for (const hz of [500, 1000, 2182, 4000, 6545, 9001]) {
++      expect(Math.abs(level(hz, DRIVE_LATENCY))).toBeLessThan(0.1);
++    }
++  });
++});
+diff --git a/test/new-engine.test.js b/test/new-engine.test.js
+index caa1b59..a22996c 100644
+--- a/test/new-engine.test.js
++++ b/test/new-engine.test.js
+@@ -6,7 +6,7 @@ import {
+ import { InstanceStore } from '../src/dsl/instance-store.js';
+ import { Parser } from '../src/dsl/parser.js';
+ import { AudioEngine } from '../src/engine/engine.js';
+-import { _markLoaded, _setChosen, usesNewEngine } from '../src/engine/dsp/next.js';
++import { _markLoaded, _setChosen, usesNewEngine, DRIVE_LATENCY } from '../src/engine/dsp/next.js';
+ import { fakeContext, manualTransport, installFakeWorklet } from './helpers/fake-audio.js';
+ 
+ initializeChordValues();
+@@ -169,6 +169,24 @@ describe('The new engine', () => {
+     expect(kinds(ctx)).not.toContain('waveshaper');
+   });
+ 
++  it('holds the clean side of a distortion mix back by the drive\'s latency', () => {
++    const doc = lines('master', '  effect crunch', 'distortion crunch', '  mix 50', 'oscillator tone');
++    const { ctx } = setup(doc);
++    const drive = ctx.created.find(n => n.kind === 'worklet:clarity-drive');
++    const [align] = ctx.nodesOf('delay');
++    expect(align.delayTime.value).toBeCloseTo(DRIVE_LATENCY / ctx.sampleRate, 12);
++    // input -> align -> dry, and never straight to dry
++    const input = ctx.created.find(n => n.connections.includes(align));
++    const dry = align.connections[0];
++    expect(input.connections).not.toContain(dry);
++    expect(dry.gain.value).toBeCloseTo(0.5);
++    expect(drive).toBeTruthy();
++
++    // Classic's waveshaper is not late, so its clean side is not held
++    const classic = setup(doc, { engine: 'classic' }).ctx;
++    expect(classic.nodesOf('delay')).toEqual([]);
++  });
++
+   it('delay repeats darken in the new engine', () => {
+     const doc = lines('master', '  effect echo', 'delay echo', '  time 250', 'oscillator tone');
+     const { ctx } = setup(doc);

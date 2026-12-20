@@ -8,7 +8,11 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
-const { entries, overlaps } = JSON.parse(readFileSync(join(here, 'catalog.json'), 'utf8'));
+const args = process.argv.slice(2);
+const current = args[0] === '--v2';
+if (current) args.shift();
+const manifest = current ? 'v2/catalog.json' : 'catalog.json';
+const { entries, overlaps, base } = JSON.parse(readFileSync(join(here, manifest), 'utf8'));
 const index = new Map(entries.map(entry => [entry.id, entry]));
 
 function select(args) {
@@ -29,7 +33,12 @@ function select(args) {
       throw new Error(a + ' and ' + b + ' overlap. Try them separately or use the integrated Live branch.');
     }
   }
-  return entries.filter(entry => wanted.has(entry.id));
+  // A variant includes only this repair. Its context (and sometimes
+  // the generated Wasm) accounts for a previously selected neighbor.
+  return entries.filter(entry => wanted.has(entry.id)).map(entry => {
+    const variant = Object.entries(entry.whenSelected ?? {}).find(([id]) => wanted.has(id));
+    return variant ? { ...entry, patch: variant[1] } : entry;
+  });
 }
 
 function assemble(files, out) {
@@ -41,6 +50,9 @@ function assemble(files, out) {
   }
   if (git('rev-parse', '--show-prefix').trim()) throw new Error('Run from the Clarity checkout root.');
   const head = git('rev-parse', '--verify', 'HEAD^{commit}').trim();
+  if (current && head !== base.commit) {
+    throw new Error('These repairs were tested on ' + base.commit + '. Use --v2 --plan to review changes on a different revision.');
+  }
   const objects = git('rev-parse', '--path-format=absolute', '--git-path', 'objects').trim();
   const dir = mkdtempSync(join(tmpdir(), 'clarity-pick-'));
   try {
@@ -72,13 +84,13 @@ function assemble(files, out) {
 }
 
 try {
-  const args = process.argv.slice(2);
   const flag = args.indexOf('--out');
   if (flag >= 0 && flag !== args.length - 2) throw new Error('End with --out and a new patch filename.');
   const out = flag < 0 ? null : args.splice(flag, 2)[1];
   if (!args.length || args.includes('--help')) {
-    console.log('node pick.mjs 01 05 pickup [--out selection.patch]');
-    console.log('repairs = all numbered fixes');
+    console.log('node pick.mjs --v2 defaults tails [--out selection.patch]');
+    if (!current) console.log('Legacy: node pick.mjs 01 05 pickup [--out selection.patch]');
+    console.log('repairs = all fixes in this edition');
     for (const entry of entries) console.log(entry.id + '  ' + entry.name);
   } else if (args[0] === '--plan') {
     if (out || args.length === 1) throw new Error('Use --plan followed by one or more selections.');

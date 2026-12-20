@@ -1,0 +1,159 @@
+{
+  "base": {
+    "repository": "npyati/clarity",
+    "commit": "57c009492eeea657caf396df516a4637cc67e72d"
+  },
+  "repository": "dasbeardo/clarity",
+  "branch": "cbx/clarity-repairs-v2",
+  "entries": [
+    {
+      "id": "drafts",
+      "name": "Keep edited scores recoverable when saving or switching fails",
+      "kind": "fix",
+      "commit": "65f3cfa1dcafa559da134fff7c86f818822cc0c7",
+      "requires": [],
+      "patch": "v2/patches/drafts.patch",
+      "tests": [
+        "test/instruments.test.js"
+      ],
+      "rebuildDSP": false,
+      "listeningReview": false,
+      "standaloneTestsPassed": 824
+    },
+    {
+      "id": "defaults",
+      "name": "Restore defaults when a filter or delay setting is deleted",
+      "kind": "fix",
+      "commit": "7a7b1929d0eecf5d3f9888457720b979619657b9",
+      "requires": [],
+      "patch": "v2/patches/defaults.patch",
+      "tests": [
+        "test/new-engine.test.js"
+      ],
+      "rebuildDSP": false,
+      "listeningReview": false,
+      "standaloneTestsPassed": 818
+    },
+    {
+      "id": "tails",
+      "name": "Clear stale filter and drive audio during gaps",
+      "kind": "fix",
+      "commit": "4001d85215079c4c4ef2e13af5c94038bb665743",
+      "requires": [],
+      "patch": "v2/patches/tails.patch",
+      "tests": [
+        "test/worklet-lifetime.test.js",
+        "test/new-engine.test.js"
+      ],
+      "rebuildDSP": false,
+      "listeningReview": false,
+      "standaloneTestsPassed": 821
+    },
+    {
+      "id": "guards",
+      "name": "Recover from invalid samples and failed audio blocks",
+      "kind": "fix",
+      "commit": "16db4a2b93552537a147eb32ae3166d5c84ba026",
+      "requires": [],
+      "patch": "v2/patches/guards.patch",
+      "tests": [
+        "test/dsp-guards.test.js",
+        "test/worklet-lifetime.test.js"
+      ],
+      "rebuildDSP": true,
+      "listeningReview": false,
+      "whenSelected": {
+        "tails": "v2/patches/guards-after-tails.patch"
+      },
+      "standaloneTestsPassed": 839
+    },
+    {
+      "id": "room",
+      "name": "Keep reverb modulation within the buffer at high sample rates",
+      "kind": "fix",
+      "commit": "6ee3a0bb3fcad99a6508c469ad7d8481cc8264c1",
+      "requires": [],
+      "patch": "v2/patches/room.patch",
+      "tests": [
+        "test/dsp-kernel.test.js"
+      ],
+      "rebuildDSP": true,
+      "listeningReview": true,
+      "whenSelected": {
+        "guards": "v2/patches/room-after-guards.patch"
+      },
+      "standaloneTestsPassed": 818
+    },
+    {
+      "id": "drive",
+      "name": "Align the dry and distorted signals at partial mix",
+      "kind": "fix",
+      "commit": "7741595e4c7c165c9c1d6c7020f83855c7e1851e",
+      "requires": [],
+      "patch": "v2/patches/drive.patch",
+      "tests": [
+        "test/drive-latency.test.js",
+        "test/new-engine.test.js"
+      ],
+      "rebuildDSP": false,
+      "listeningReview": true,
+      "whenSelected": {
+        "tails": "v2/patches/drive-after-tails.patch"
+      },
+      "standaloneTestsPassed": 819
+    },
+    {
+      "id": "tremolo",
+      "name": "Route tremolo through the existing limiter",
+      "kind": "fix",
+      "commit": "0b7d111c6da07fb17b2da7f96b8fdf394c7b2c06",
+      "requires": [],
+      "patch": "v2/patches/tremolo.patch",
+      "tests": [
+        "test/engine.test.js"
+      ],
+      "rebuildDSP": false,
+      "listeningReview": true,
+      "whenSelected": {
+        "tails": "v2/patches/tremolo-after-tails.patch"
+      },
+      "standaloneTestsPassed": 817
+    },
+    {
+      "id": "tray",
+      "name": "Restore the component tray layout",
+      "kind": "fix",
+      "commit": "94406dd9d49a1b66b59f7e4957238c7c9212deef",
+      "requires": [],
+      "patch": "v2/patches/tray.patch",
+      "tests": [
+        "test/component-tray.test.js"
+      ],
+      "rebuildDSP": false,
+      "listeningReview": false,
+      "standaloneTestsPassed": 816
+    },
+    {
+      "id": "caret",
+      "name": "Start an opened score with a valid caret after a text selection",
+      "kind": "fix",
+      "commit": "5192cc44d54ab08e8b3fa3d0cd3d97e3ce9796b1",
+      "requires": [],
+      "patch": "v2/patches/caret.patch",
+      "tests": [
+        "test/instruments.test.js"
+      ],
+      "rebuildDSP": false,
+      "listeningReview": false,
+      "standaloneTestsPassed": 816
+    }
+  ],
+  "overlaps": [],
+  "commit": "5192cc44d54ab08e8b3fa3d0cd3d97e3ce9796b1",
+  "unified": {
+    "branch": "cbx/clarity-unified",
+    "commit": "119b4da196542f80ff96c760a1c30971f93899fc",
+    "checkpoint": "39b6dac2be05f57140c3dcadd9b7da4e12671076"
+  },
+  "ordering": "Follow entries in order. Each repair is independent. If an ID in whenSelected is also selected, use that patch instead. The alternate patch contains just the named repair against the earlier selection."
+}

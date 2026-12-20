@@ -1,0 +1,221 @@
+diff --git a/src/engine/component-factory.js b/src/engine/component-factory.js
+index 4491939..b453dc4 100644
+--- a/src/engine/component-factory.js
++++ b/src/engine/component-factory.js
+@@ -425,12 +425,13 @@ function workletNode(ctx, name, options) {
+   return node;
+ }
+ 
+-function buildFilter(ctx, store, component, scopeKey) {
++function buildFilter(ctx, store, component, scopeKey, stereo) {
+   const num = reader(store, component, scopeKey);
+   if (usesNewEngine(ctx)) {
+     // The new engine's state-variable filter: same cutoff and resonance,
+     // smoother sweeps and a resonance that rounds off instead of whistling
+     const filter = workletNode(ctx, 'clarity-filter', {
++      ...(stereo && { outputChannelCount: [2] }),
+       processorOptions: { mode: component.type },
+       parameterData: { frequency: num('frequency'), resonance: num('resonance') },
+     });
+@@ -733,7 +734,7 @@ function distortionCurve(amount) {
+   return curve;
+ }
+ 
+-function buildDistortion(ctx, store, component, scopeKey) {
++function buildDistortion(ctx, store, component, scopeKey, stereo) {
+   const num = reader(store, component, scopeKey);
+   const shell = wetDryShell(ctx, num('mix'));
+   let amount = num('amount');
+@@ -745,7 +746,10 @@ function buildDistortion(ctx, store, component, scopeKey) {
+   if (usesNewEngine(ctx)) {
+     // The same curve, run at four times the sample rate: heavy settings
+     // stay free of the harsh aliasing a plain waveshaper adds
+-    const shaper = workletNode(ctx, 'clarity-drive', { parameterData: { amount } });
++    const shaper = workletNode(ctx, 'clarity-drive', {
++      ...(stereo && { outputChannelCount: [2] }),
++      parameterData: { amount },
++    });
+     driveGain.connect(shaper);
+     shaper.connect(shell.wet);
+     const amountParam = shaper.parameters.get('amount');
+@@ -845,13 +849,13 @@ export function processorSignature(component, store = null, ctx = null) {
+  * The result: { input, output, params, signature, refresh(), release(when),
+  * stop(at), tail(), dispose() }.
+  */
+-export function createProcessor(ctx, store, component, scopeKey, { when = ctx.currentTime, env = {} } = {}) {
++export function createProcessor(ctx, store, component, scopeKey, { when = ctx.currentTime, env = {}, stereo = false } = {}) {
+   const build = PROCESSOR_BUILDERS[component.type];
+   if (!build) {
+     console.warn(`No processor builder for component type "${component.type}"`);
+     return null;
+   }
+-  const built = build(ctx, store, component, scopeKey);
++  const built = build(ctx, store, component, scopeKey, stereo);
+   const modulators = [];
+ 
+   for (const { attr, ref, unit } of liveModulationsOf(store, component)) {
+diff --git a/src/engine/dsp/worklet.js b/src/engine/dsp/worklet.js
+index a61beef..c0c1c93 100644
+--- a/src/engine/dsp/worklet.js
++++ b/src/engine/dsp/worklet.js
+@@ -20,6 +20,9 @@ import { SVFilter, FDNReverb, Drive } from './kernel.js';
+ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 'function') {
+   /** Per-channel state, grown when the input gains channels */
+   const perChannel = (list, count, make) => {
++    // A variable-width node can lose a channel. Never restore its old
++    // history into a later, unrelated stereo note, or fold left into right.
++    if (count < list.length) freeAll(list);
+     while (list.length < count) list.push(make());
+     return list;
+   };
+@@ -41,6 +44,7 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor ===
+       super();
+       this.mode = options?.processorOptions?.mode || 'lowpass';
+       this.filters = [];
++      this.ringing = false;
+       this.stopped = false;
+       this.port.onmessage = (e) => {
+         if (e.data?.stop) this.stopped = true;
+@@ -60,11 +64,23 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor ===
+         freeAll(this.filters);
+         return false;
+       }
+-      if (!input || input.length === 0) return true;
++      const connected = !!input?.length;
++      if (!connected && !this.ringing) return true;
+       const filters = perChannel(this.filters, output.length, () => new SVFilter(sampleRate, this.mode));
++      this.ringing = connected;
+       for (let ch = 0; ch < output.length; ch++) {
+-        filters[ch].process(input[Math.min(ch, input.length - 1)], output[ch], params.frequency, params.resonance);
++        // The kernel copies input before writing output. Reuse the output
++        // as a zero block to advance time without allocating on the audio thread.
++        const out = output[ch];
++        const source = connected ? input[Math.min(ch, input.length - 1)] : out.fill(0);
++        filters[ch].process(source, out, params.frequency, params.resonance);
++        if (!this.ringing) {
++          for (let i = 0; i < out.length; i++) {
++            if (Math.abs(out[i]) > 1e-9) { this.ringing = true; break; }
++          }
++        }
+       }
++      if (!this.ringing) for (const filter of filters) filter.reset();
+       return true;
+     }
+   }
+@@ -104,6 +120,7 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor ===
+     constructor() {
+       super();
+       this.drives = [];
++      this.remaining = 0;
+       this.stopped = false;
+       this.port.onmessage = (e) => { if (e.data?.stop) this.stopped = true; };
+     }
+@@ -114,11 +131,16 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor ===
+         freeAll(this.drives);
+         return false;
+       }
+-      if (!input || input.length === 0) return true;
++      // Two 48-tap filters at 4x rate have at most 24 frames of history.
++      const connected = !!input?.length;
++      if (!connected && !this.remaining) return true;
+       const drives = perChannel(this.drives, output.length, () => new Drive());
+       for (let ch = 0; ch < output.length; ch++) {
+-        drives[ch].process(input[Math.min(ch, input.length - 1)], output[ch], params.amount[0]);
++        const out = output[ch];
++        const source = connected ? input[Math.min(ch, input.length - 1)] : out.fill(0);
++        drives[ch].process(source, out, params.amount[0]);
+       }
++      this.remaining = connected ? 24 : Math.max(0, this.remaining - (output[0]?.length ?? 0));
+       return true;
+     }
+   }
+diff --git a/src/engine/engine.js b/src/engine/engine.js
+index 663b912..319b814 100644
+--- a/src/engine/engine.js
++++ b/src/engine/engine.js
+@@ -291,11 +291,14 @@ export class AudioEngine {
+       tail = processor.output;
+       chain.processors.push({ name, processor });
+     };
++    // A master tail can outlast the last stereo voice. Keep its width
++    // unless a downstream panner needs the distinction between mono and stereo.
++    const stereo = !refs.effect || this.store.getComponent(refs.effect)?.type !== 'pan';
+     for (const name of [refs.compressor, refs.filter, refs.effect]) {
+       if (!name) continue;
+       const component = this.store.getComponent(name);
+       if (!component || roleOf(component.type) !== ComponentRole.PROCESSOR) continue;
+-      const processor = createProcessor(ctx, this.store, component, null, { when: t, env: this._masterEnv() });
++      const processor = createProcessor(ctx, this.store, component, null, { when: t, env: this._masterEnv(), stereo });
+       if (processor) append(name, processor);
+     }
+     if (this._masterSetting('limiter') === 'on') append(null, createLimiter(ctx));
+diff --git a/test/new-engine.test.js b/test/new-engine.test.js
+index c722878..caa1b59 100644
+--- a/test/new-engine.test.js
++++ b/test/new-engine.test.js
+@@ -121,6 +121,16 @@ describe('The new engine', () => {
+     expect(oldFilter.port.messages).toContainEqual({ stop: true });
+   });
+ 
++  it('retains stereo master tails without converting a mono source before a panner', () => {
++    const create = effect => setup(lines('master', '  filter warm', '  effect fx',
++      'lowpass warm', effect + ' fx', 'oscillator note1')).ctx.created;
++    const worklet = (nodes, name) => nodes.find(n => n.name === 'clarity-' + name);
++    const stereo = create('distortion');
++    expect(worklet(stereo, 'filter').options.outputChannelCount).toEqual([2]);
++    expect(worklet(stereo, 'drive').options.outputChannelCount).toEqual([2]);
++    expect(worklet(create('pan'), 'filter').options.outputChannelCount).toBeUndefined();
++  });
++
+   it('a note filter is the new filter too, and stops with the note', () => {
+     const doc = lines(
+       'oscillator tone',
+diff --git a/test/worklet-lifetime.test.js b/test/worklet-lifetime.test.js
+index 725545e..81746b1 100644
+--- a/test/worklet-lifetime.test.js
++++ b/test/worklet-lifetime.test.js
+@@ -43,3 +43,44 @@ describe('worklet processors stay alive until told to stop', () => {
+     });
+   }
+ });
++
++describe('disconnected sources leave no frozen history', () => {
++  for (const name of ['clarity-filter', 'clarity-drive']) {
++    const controls = name === 'clarity-filter'
++      ? { frequency: Float32Array.of(55), resonance: Float32Array.of(20) }
++      : params[name];
++    const run = (node, input, channels = 2) => {
++      const out = Array.from({ length: channels }, block);
++      node.process([input], [out], controls);
++      return out;
++    };
++    const hit = block();
++    hit[127] = 0.5;
++
++    it(`${name} drains in time, on the original side, even with no input channels`, () => {
++      const actual = make(name);
++      const control = make(name);
++      for (const node of [actual, control]) run(node, [block(), hit]);
++      const first = run(actual, []);
++      expect(first[0].every(v => v === 0)).toBe(true);
++      expect(first[1].some(v => v !== 0)).toBe(true);
++      expect(first).toEqual(run(control, [block()]));
++      let error = 0;
++      for (let i = 0; i < 750; i++) {
++        const absent = run(actual, [])[1];
++        const silent = run(control, [block()])[1];
++        for (let j = 0; j < 128; j++) error = Math.max(error, Math.abs(absent[j] - silent[j]));
++      }
++      expect(error).toBeLessThan(1e-7);
++      const resumed = run(actual, [block()]);
++      expect(resumed.every(ch => ch.every(v => v === 0))).toBe(true);
++    });
++
++    it(`${name} cannot replay a retired right channel when stereo returns`, () => {
++      const node = make(name);
++      run(node, [block(), hit]);
++      run(node, [block()], 1);
++      expect(run(node, [block(), block()])[1].every(v => v === 0)).toBe(true);
++    });
++  }
++});

@@ -1,43 +1,40 @@
 # Choosing changes for Clarity
 
-This branch contains patch files and documentation. Use the target Clarity checkout for the application. The source for this collection is Nick Pyati’s [`fad9ae3`](https://github.com/npyati/clarity/commit/fad9ae3e7887aad841329566845fd097b847a0ea). A newer checkout may already solve some of these problems.
+This branch is a patch kit. Work in Nick Pyati’s Clarity checkout and keep the kit in a sibling directory. Follow the target repository’s instructions. For a review, report findings and wait for the maintainer’s selection. For a requested implementation, limit the work to the specified changes.
 
-## Start with the musician’s request
+## Identify the right edition
 
-If the request is a review, return a short list of options and wait for a selection. For a specified selection, resolve just those IDs and their prerequisites. Follow the target repository’s instructions and the user’s scope. Work in a clean local experiment and preserve existing edits. No remote changes are needed.
+1. Inspect `git status --short --branch` and `git rev-parse HEAD` in Clarity. Preserve local edits. Review in a clean experimental checkout.
+2. Read the [current catalog](v2/catalog.json) and [verification notes](v2/README.md). Its base is `57c009492eeea657caf396df516a4637cc67e72d`. The [old catalog](catalog.json) and [earlier instructions](EARLIER-CLAUDE.md) cover `fad9ae3`, before the Rust engine. The same numeric ID does not carry over. Never stack the two editions.
+3. Inspect the current code and tests for an existing equivalent. Nick’s newer engine already stays alive through silence and limits the tested expressions. `tails` addresses stale audio returning after disconnection. `guards` addresses invalid samples and exceptions. Neither is the old worklet keepalive.
+4. If the revision differs, compare against the tested base when available. On a shallow clone inspect the target directly. Use `--v2 --plan`, inspect the patch and reproduce the issue before adapting it. Retain the current transport, parser, processor API, layout and storage format. Avoid wholesale file replacement.
 
-1. Read [catalog.json](catalog.json) and inspect the relevant diffs. The IDs `01`–`16` are individual repairs. A feature lists its direct requirements. `includes` identifies a feature already bundled. `alternative` describes an upgrade for an existing installation. `overlaps` identifies ports that touch the same implementation.
-2. Check `git status --short --branch` and `git rev-parse HEAD` in the target. If the base exists locally, review intervening history and changed files. On a shallow copy, inspect the current files and tests directly. A different commit hash alone tells you little about behavior.
-3. Review the small Node scripts before using them. They run locally. From the target repository root, with the downloaded catalog beside it, these commands inspect only committed files. The first only expands the manifest.
+## Assemble a selection
+
+From the Clarity root, with Node 22 and recent Git, these commands inspect the example IDs without editing the app. Read [pick.mjs](pick.mjs) first. The plan expands in manifest order. The second command rehearses against committed HEAD using private temporary Git objects and an index.
 
 ```sh
 kit=../clarity-picks
-node "$kit/pick.mjs" --plan section-repeat
-node "$kit/fixes/check-fixes.mjs" HEAD
-node "$kit/pick.mjs" 01 05
+node "$kit/pick.mjs" --v2 --plan drafts tails guards
+node "$kit/pick.mjs" --v2 drafts tails guards
 ```
 
-A failing status from the second command can mean a patch is already present. Inspect the printed paths. Confirm existing behavior with the relevant tests. If the user wants a feature that depends on an already integrated change, skip that prerequisite after verifying it. Check the remaining patch files directly in the order returned by `--plan`. The automatic assembler starts from all listed prerequisites.
+All nine IDs are independent on the tested base. `whenSelected` in the manifest names an alternative context for a previously selected repair. Use exactly one variant per ID. Prefer the picker over cherry-picking the linear branch since a later commit can assume earlier edits. `--v2 repairs` selects all nine, including three sound changes. Without `--v2` the script uses the earlier collection.
 
-## A small example
-
-For a request to fix silence after a rest, select **01**. Inspect `fixes/01-rests.patch`. It changes the master worklet lifetime and adds regression tests. It leaves oscillator tuning and the editor alone. On a clean target with matching context, a typical local verification is
+After review, prepare one fresh file for the selected IDs.
 
 ```sh
-patch=../clarity-picks/fixes/01-rests.patch
-git apply --stat "$patch"
-git apply --check --whitespace=error "$patch" && git apply "$patch"
-npm test -- test/worklet-lifetime.test.js
-npm test
-npm run build
+node "$kit/pick.mjs" --v2 drafts tails guards --out ../selected.patch
+git apply --stat ../selected.patch
+git apply --check --whitespace=error ../selected.patch
 ```
 
-Confirm the commands succeeded. On a changed base, port the smallest relevant behavior and its test into the current implementation. Preserve local APIs, theme and layout. Avoid forcing failed hunks or replacing the entire file. In Plain Lead, check two separate strikes with three seconds of silence between them.
+If the selected changes are wanted and the checks pass, apply with `git apply ../selected.patch`. Avoid forcing rejected hunks. Review `git diff` and new files. The script can also generate a patch on an exact-base checkout for inspection beside a newer target.
 
-## Boundaries worth preserving
+## Verification
 
-- The **catalog** branch has no application history. Download it separately. Keep its files outside the target repo.
-- The [repairs branch](https://github.com/dasbeardo/clarity/tree/cbx/clarity-repairs) is linear. A commit link in [fixes](fixes/README.md) shows an exact reviewable change. Use one route per change, patch or commit.
-- The [Live branch](https://github.com/dasbeardo/clarity/tree/cbx/clarity-live) demonstrates integrated behavior. When two standalone ports overlap, inspect the [Live source map](LIVE.md) for how the shared code works. A request for one feature does not imply a wholesale merge.
-- Treat [Corey’s h1 experiment](H1.md) as optional third-party sound code. Jake Handy wrote the M‑VAVE FM‑1 firmware behind Kalimba and Aurora. No repair or change to Nick’s engine requires it. Flag `h1-renderer`, `h1-daybreak` and the indirect dependency through `audition-study` before applying a selection. `track-audition` works independently. When including h1, preserve the vendor sources, WebAssembly and MIT notice together. Run the render tests and the asset check.
-- Keep feature changes separate from repairs. Afterward report applied and skipped IDs, touched files, tests actually run, and any listening or hardware checks remaining. Commit or publish only within the target user’s instructions.
+- Use the target lockfile. Run the focused tests listed in the manifest, then `npm test` and `npm run build`. The browser checks for `caret` and `tray` are important since those two repairs add no new unit tests.
+- `room` and `guards` include matching Rust source and generated WebAssembly. For an adapted or combined kernel, use `npm run build:dsp` with Rust’s `wasm32-unknown-unknown` target and review the generated file with the source. Apply delay compensation only once. The tremolo change uses the existing limiter. No lookahead limiter is included.
+- For `drafts`, simulate denied reads, refused writes, a failed import, a failed Reset, Go Back and immediate reload in an isolated browser profile. Confirm the text, library, title, download name and selected starter. Never test against someone’s real drafts.
+- [Unified](https://github.com/dasbeardo/clarity/tree/cbx/clarity-unified) is the combined instrument. Consult its [integration map](https://github.com/dasbeardo/clarity/blob/cbx/clarity-unified/docs/UNIFIED.md) for optional features. No repair requires the optional h1 ports. Preserve Jake Handy’s MIT notice if selecting Kalimba or Aurora. Daybreak is an original Clarity starter.
+- Report selected and skipped IDs, files changed, proof of the original problem, test results and remaining listening or hardware checks. Keep publication separate from the review.

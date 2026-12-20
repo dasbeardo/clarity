@@ -1,4 +1,5 @@
 {
+  "newerEdition": { "base": "57c009492eeea657caf396df516a4637cc67e72d", "manifest": "v2/catalog.json", "pickerFlag": "--v2" },
   "base": {
     "repository": "npyati/clarity",
     "commit": "fad9ae3e7887aad841329566845fd097b847a0ea"
