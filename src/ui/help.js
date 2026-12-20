@@ -30,7 +30,7 @@ export function content() {
     <h3>make a sound</h3>
     <p>Click the keyboard strip along the bottom, then play your computer keys. The letter rows are notes,
     from C3 on <kbd>Z</kbd> upwards. In the starting document, hold a number key from <kbd>1</kbd> to <kbd>8</kbd>
-    for a chord while you play a letter for its root. A MIDI keyboard works too, with velocity, aftertouch and its pitch wheel: choose <em>Connect MIDI</em> in the commands. <kbd>Esc</kbd> takes you back to the text.</p>
+    for a chord while you play a letter for its root. <kbd>-</kbd> and <kbd>=</kbd> move the keys down or up an octave. A MIDI keyboard works too, with velocity, aftertouch and its pitch wheel: choose <em>Connect MIDI</em> in the commands. <kbd>Esc</kbd> takes you back to the text.</p>
     <p>Choose <em>+ loop</em> to write a phrase one key press at a time, then add tracks and arrange them into a song.
     Open the Dusk or First Light starters to hear one. Tap the visualizer to switch between Terrain and Trace.</p>
 
