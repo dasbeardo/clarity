@@ -27,7 +27,7 @@ import { resolveAttr, resolveNumeric } from './resolve.js';
 import { EnvelopeTracker, scheduleADS } from './envelopes.js';
 import { getSharedNoiseBuffer, NOISE_BASE_RATE } from './noise.js';
 import { smoothSet } from './param.js';
-import { usesNewEngine } from './dsp/next.js';
+import { usesNewEngine, DRIVE_LATENCY } from './dsp/next.js';
 
 const SWAP_FADE = 0.04; // crossfade when a reverb or distortion is regenerated
 
@@ -511,8 +511,12 @@ function mixParam(wetGain, dryGain) {
   };
 }
 
-/** Shell for wet/dry effects: input -> dry -> output, input -> (chain) -> wet -> output */
-function wetDryShell(ctx, mixPercent) {
+/**
+ * Shell for wet/dry effects: input -> dry -> output, input -> (chain) -> wet -> output.
+ * `dryDelay` (seconds) holds the clean side back by as long as the chain
+ * takes, so a partial mix adds the two in step instead of combing them.
+ */
+function wetDryShell(ctx, mixPercent, dryDelay = 0) {
   const input = ctx.createGain();
   const output = ctx.createGain();
   const dry = ctx.createGain();
@@ -520,10 +524,19 @@ function wetDryShell(ctx, mixPercent) {
   const mix = Math.max(0, Math.min(1, mixPercent / 100));
   dry.gain.value = 1 - mix;
   wet.gain.value = mix;
-  input.connect(dry);
+  const nodes = [input, output, dry, wet];
+  if (dryDelay > 0) {
+    const align = ctx.createDelay(Math.max(0.01, dryDelay * 2));
+    align.delayTime.value = dryDelay;
+    input.connect(align);
+    align.connect(dry);
+    nodes.push(align);
+  } else {
+    input.connect(dry);
+  }
   dry.connect(output);
   wet.connect(output);
-  return { input, output, dry, wet, nodes: [input, output, dry, wet] };
+  return { input, output, dry, wet, nodes };
 }
 
 /**
@@ -745,7 +758,8 @@ function distortionCurve(amount) {
 
 function buildDistortion(ctx, store, component, scopeKey, stereo) {
   const num = reader(store, component, scopeKey);
-  const shell = wetDryShell(ctx, num('mix'));
+  // The oversampled drive answers a few frames late; classic's does not
+  const shell = wetDryShell(ctx, num('mix'), usesNewEngine(ctx) ? DRIVE_LATENCY / ctx.sampleRate : 0);
   let amount = num('amount');
   // Unity unless `amount` is modulated: then it drives the curve harder
   // or softer (the curve stays the one built for the written amount)

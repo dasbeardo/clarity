@@ -6,7 +6,7 @@ import {
 import { InstanceStore } from '../src/dsl/instance-store.js';
 import { Parser } from '../src/dsl/parser.js';
 import { AudioEngine } from '../src/engine/engine.js';
-import { _markLoaded, _setChosen, usesNewEngine } from '../src/engine/dsp/next.js';
+import { _markLoaded, _setChosen, usesNewEngine, DRIVE_LATENCY } from '../src/engine/dsp/next.js';
 import { fakeContext, manualTransport, installFakeWorklet } from './helpers/fake-audio.js';
 
 initializeChordValues();
@@ -167,6 +167,24 @@ describe('The new engine', () => {
     engine.applySnapshot();
     expect(drive.parameters.get('amount').lastTarget).toBe(90);
     expect(kinds(ctx)).not.toContain('waveshaper');
+  });
+
+  it('holds the clean side of a distortion mix back by the drive\'s latency', () => {
+    const doc = lines('master', '  effect crunch', 'distortion crunch', '  mix 50', 'oscillator tone');
+    const { ctx } = setup(doc);
+    const drive = ctx.created.find(n => n.kind === 'worklet:clarity-drive');
+    const [align] = ctx.nodesOf('delay');
+    expect(align.delayTime.value).toBeCloseTo(DRIVE_LATENCY / ctx.sampleRate, 12);
+    // input -> align -> dry, and never straight to dry
+    const input = ctx.created.find(n => n.connections.includes(align));
+    const dry = align.connections[0];
+    expect(input.connections).not.toContain(dry);
+    expect(dry.gain.value).toBeCloseTo(0.5);
+    expect(drive).toBeTruthy();
+
+    // Classic's waveshaper is not late, so its clean side is not held
+    const classic = setup(doc, { engine: 'classic' }).ctx;
+    expect(classic.nodesOf('delay')).toEqual([]);
   });
 
   it('delay repeats darken in the new engine', () => {

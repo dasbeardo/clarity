@@ -12,6 +12,14 @@ const STORAGE_KEY = 'clarity.engine';
 export const ENGINES = ['new', 'classic'];
 export const DEFAULT_ENGINE = 'new';
 
+/**
+ * How late the new engine's distortion is, in frames: its two 48-tap
+ * filters at four times the rate delay the sound by exactly this much at
+ * any sample rate. The clean side of a wet/dry mix waits as long, so the
+ * two stay in step (test/dsp-kernel.test.js holds the kernel to it).
+ */
+export const DRIVE_LATENCY = 11;
+
 const state = {
   chosen: readChoice(),
   loaded: new WeakSet(), // contexts whose worklet module is in
