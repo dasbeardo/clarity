@@ -19,6 +19,8 @@ import { Transport } from './engine/transport.js';
 import { loadNewEngine, chosenEngine, chooseEngine, onEngineChange } from './engine/dsp/next.js';
 import workletUrl from './engine/dsp/worklet.js?worker&url';
 import { PRESETS } from './presets.js';
+import { initLayout } from './ui/layout.js';
+import { stepOctave, shiftedNote, octaveLabel, OCTAVE_KEYS } from './ui/octave.js';
 import { createLibrary } from './instruments.js';
 import { encodeShare, decodeShare, sharePayload } from './share.js';
 import { showNotice, hideNotice } from './ui/notice.js';
@@ -44,6 +46,7 @@ import { sectionColorHighlight, refreshSectionColors } from './editor/section-co
 import { initFilter, applyFilter } from './ui/filter.js';
 import { variableLinks, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
 import { createSequencer } from './ui/sequencer.js';
+import { setupController, toggleController, refreshController, controllerMIDI, controllerDevices } from './ui/controller-view.js';
 
 // ============================================================================
 // BOOTSTRAP
@@ -219,6 +222,7 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
   if (rebuildUI) {
     updateFocusedPanel();
   }
+  refreshController();
 }
 
 // Sync just the store and audio engine from text (no panel rebuild)
@@ -556,6 +560,7 @@ function isChordScope(scope) {
 }
 
 function handleMIDIMessage(message) {
+  controllerMIDI(message.data); // the controller drawing lights what moved
   const [status, data1 = 0, data2 = 0] = message.data;
   const kind = status & 0xf0;
   const channel = status & 0x0f;
@@ -647,6 +652,7 @@ function bindMIDIInputs(midiAccess) {
   midiDeviceLabel = names.length ? names.join(', ') : '';
   if (!names.length) midiActivity = '';
   renderMIDIStatus();
+  controllerDevices(names);
 }
 
 // MIDI asks the browser's permission only when someone chooses "Connect
@@ -737,7 +743,7 @@ function markDefinedKeys() {
     const tag = chord ? (CHORD_ABBR[chord] || chord) : (mode || '');
     if (tag) el.dataset.chord = tag;
     else delete el.dataset.chord;
-    const midi = keyToNote[el.dataset.key];
+    const midi = noteForKey(el.dataset.key);
     if (midi !== undefined) el.dataset.note = midiName(midi);
     el.title = chord ? `chord ${chord}` : (mode ? `mode ${mode}` : '');
   }
@@ -775,6 +781,35 @@ const keyToNote = {
   '1': 78,  '2': 79,  '3': 80,  '4': 81,  '5': 82,  '6': 83,  '7': 84,  '8': 85,  '9': 86,  '0': 87
 };
 
+// Octave shift for the computer keyboard (and the phone's one octave):
+// - and = (or the ‹ › on the strip) move every key by an octave. Notes
+// already held keep their pitch; their key-up still releases them.
+let octaveShift = 0;
+function noteForKey(key) {
+  return shiftedNote(keyToNote[key], octaveShift);
+}
+function shiftOctave(delta) {
+  const next = stepOctave(octaveShift, delta);
+  if (next === octaveShift) return false;
+  octaveShift = next;
+  showOctave();
+  markDefinedKeys();
+  return true;
+}
+function showOctave() {
+  const value = document.getElementById('octave-value');
+  if (value) value.textContent = octaveLabel(octaveShift);
+  const down = document.getElementById('octave-down');
+  const up = document.getElementById('octave-up');
+  if (down) down.disabled = stepOctave(octaveShift, -1) === octaveShift;
+  if (up) up.disabled = stepOctave(octaveShift, 1) === octaveShift;
+}
+document.addEventListener('click', (e) => {
+  const button = e.target.closest?.('#octave-down, #octave-up');
+  if (button) shiftOctave(button.id === 'octave-up' ? 1 : -1);
+});
+window.clarityOctave = { shift: shiftOctave, get: () => octaveShift }; // e2e handle
+
 document.addEventListener('click', (e) => {
   if (e.target.id === 'virtual-keyboard' || e.target.closest('#virtual-keyboard')) {
     const keyboard = document.getElementById('virtual-keyboard');
@@ -785,7 +820,7 @@ document.addEventListener('click', (e) => {
 // Shared by physical keys and pointer taps on the on-screen keys
 function pressKey(key) {
   if (!audioEngine || activeKeys.has(key)) return false;
-  const midiNote = keyToNote[key];
+  const midiNote = noteForKey(key);
   if (midiNote === undefined) return false;
 
   activeKeys.add(key);
@@ -824,7 +859,7 @@ function releaseKey(key) {
 
 // Keys are tracked by physical key (e.code): with Shift held, or Shift
 // released before the letter, the key-up still matches its key-down
-const CODE_KEYS = { Comma: ',', Period: '.', Slash: '/', Semicolon: ';' };
+const CODE_KEYS = { Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Minus: '-', Equal: '=' };
 function keyOfEvent(e) {
   const code = e.code || '';
   if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
@@ -846,6 +881,13 @@ document.addEventListener('keydown', (e) => {
   // Browser shortcuts (Cmd+R, Ctrl+S...) are not notes: a Mac sends no
   // key-up while Cmd is held, so the note would stick
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const octave = OCTAVE_KEYS[keyOfEvent(e)];
+  if (octave) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) shiftOctave(octave);
+    return;
+  }
   if (pressKey(keyOfEvent(e))) {
     e.preventDefault();
     e.stopPropagation();
@@ -871,19 +913,40 @@ document.addEventListener('pointerdown', (e) => {
   if (keyboard) keyboard.focus();
   const key = keyElement.dataset.key;
   pointerKeys.set(e.pointerId, key);
+  // A phone's first touch: browsers let audio start only when the finger
+  // lifts, so remember that this note began in silence
+  if (audioContext && audioContext.state !== 'running') lockedPointers.add(e.pointerId);
   pressKey(key);
 });
+
+// Pointers whose key went down before audio was allowed to start
+const lockedPointers = new Set();
 
 document.addEventListener('pointerup', (e) => {
   const key = pointerKeys.get(e.pointerId);
   if (key !== undefined) {
     pointerKeys.delete(e.pointerId);
+    if (lockedPointers.delete(e.pointerId)) {
+      // The lift starts the audio: let the note sound before releasing
+      // it, so one tap on a phone is heard
+      audioContext.resume().catch(() => {});
+      setTimeout(() => { if (!pointerKeys.has(e.pointerId)) releaseKey(key); }, 350);
+      return;
+    }
     releaseKey(key);
   }
 });
 
+// Any tap or click lets the audio start (a phone allows it on touch end)
+for (const type of ['pointerup', 'touchend', 'keydown']) {
+  document.addEventListener(type, () => {
+    if (audioContext && audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+  }, { capture: true, passive: true });
+}
+
 document.addEventListener('pointercancel', (e) => {
   const key = pointerKeys.get(e.pointerId);
+  lockedPointers.delete(e.pointerId);
   if (key !== undefined) {
     pointerKeys.delete(e.pointerId);
     releaseKey(key);
@@ -1445,6 +1508,11 @@ function createAppEditor(initialDoc) {
       run: () => copyShareLink(),
     },
     {
+      name: 'Controller',
+      description: 'Draw your MIDI controller; click a knob, pad or key to map it',
+      run: () => toggleController(),
+    },
+    {
       name: 'Syntax Cheatsheet',
       description: 'Show the language reference (generated from the schemas)',
       run: () => toggleCheatsheet(),
@@ -1557,6 +1625,14 @@ document.addEventListener('DOMContentLoaded', () => {
       engine: audioEngine, view: editorView, flush: flushSync, updateDisplay: updateNoteDisplay,
     });
     window.clarityEditor = editorView; // debug/e2e handle
+    // e2e handle: feed MIDI bytes and devices as a controller would
+    window.clarityMIDI = { message: (data) => handleMIDIMessage({ data }), bind: bindMIDIInputs };
+    setupController({
+      getView: () => editorView,
+      getStore: () => instanceStore,
+      getSourceMap: () => lastParseResult?.sourceMap || null,
+      getColors: () => currentSectionColors,
+    });
 
     // First parse + panel + audio configuration
     syncUIFromText();
@@ -1567,6 +1643,14 @@ document.addEventListener('DOMContentLoaded', () => {
     wireTopBar();
     wireFileDrop();
     connectMIDIIfAllowed();
+    initLayout({
+      starters: PRESETS.map(preset => ({
+        name: preset.name,
+        description: preset.description,
+        run: () => switchTo(editorView, null, preset.doc, { opened: `the ${preset.name} starter` }),
+      })),
+    });
+    showOctave();
 
     initClaudePanel({ getDoc: getDocumentText, setDoc: setDocumentText });
 

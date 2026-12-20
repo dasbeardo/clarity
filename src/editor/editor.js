@@ -165,6 +165,8 @@ export function createEditor({ parent, doc, extraKeymap = [], extensions = [], o
       indentOnInput(),
       loopLineExtension,
       clarityTheme,
+      // Long lines (mostly comments) wrap instead of running off the pane
+      EditorView.lineWrapping,
       darkCompartment.of(darkFlag(dark)),
       appearanceExtension,
       keymap.of([

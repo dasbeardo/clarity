@@ -38,6 +38,10 @@ changes with it: the text is always the instrument.
   `master` `bend`), the sustain pedal, pads on channel 10 (`pad 1` to
   `pad 16`, held like chord keys) and knobs (`cc 74` with `controls cutoff`
   drives a variable across its range).
+- The **Controller** command draws your controller (an Arturia MiniLab
+  mkII for now): click a knob, pad, key or strip to choose what it drives,
+  and the binding is written into the document. Drawings are data files
+  anyone can add: see [src/controllers/README.md](src/controllers/README.md).
 - The display under the right pane switches between Terrain and Trace when
   you tap it. A `display` section colours Terrain: `front pink` fills the
   front slice, and `slices colors` gives each slice the next palette colour,
