@@ -774,4 +774,4 @@
 :root[data-theme="ruled"] .slider-container.envelope-shape { grid-template-areas: "label label" "value value"; grid-template-rows: auto 1fr; }
 :root[data-theme="ruled"] .envelope-shape svg { grid-area: value; height: 72px; margin-top: 12px; }
 :root[data-theme="ruled"] .envelope-shape .envelope-line { stroke: var(--ink); }
-:root[data-theme="ruled"] .envelope-shape .envelope-fill { fill: var(--sec, var(--ink)); opacity: 0.35; }
+:root[data-theme="ruled"] .envelope-shape .envelope-fill { fill: var(--sec, var(--ink)); opacity: 1; }
