@@ -466,6 +466,7 @@
 }
 :root[data-theme="ruled"] .value-unit {
   margin-left: 4px;
+  font-family: var(--font-ui);
   font-size: 14px;
   font-weight: 400;
   letter-spacing: 0;
