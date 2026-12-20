@@ -1747,7 +1747,11 @@ body {
   display: flex;
   gap: var(--space-1);
 }
-.topbar-links button {
+.topbar-links button,
+.topbar-links a {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
   white-space: nowrap;
   background: none;
   border: 0;
@@ -1759,7 +1763,8 @@ body {
   font-weight: 500;
   color: var(--text);
 }
-.topbar-links button:hover { text-decoration: underline; text-decoration-color: var(--spot, var(--accent)); text-decoration-thickness: 3px; text-underline-offset: 4px; }
+.topbar-links button:hover,
+.topbar-links a:hover { text-decoration: underline; text-decoration-color: var(--spot, var(--accent)); text-decoration-thickness: 3px; text-underline-offset: 4px; }
 
 :root[data-topbar="off"] .topbar { display: none; }
 :root:not([data-topbar="off"]) .pane-header { display: none; }
@@ -2279,7 +2284,8 @@ body {
 :root[data-layout="player"] #parameters { font-size: var(--text-md); }
 :root[data-layout="player"] .topbar { padding-inline: var(--space-3); gap: var(--space-2); }
 :root[data-layout="player"] .topbar-links { gap: 0; }
-:root[data-layout="player"] .topbar-links button { padding-inline: 6px; font-size: var(--text-md); }
+:root[data-layout="player"] .topbar-links button,
+:root[data-layout="player"] .topbar-links a { padding-inline: 6px; font-size: var(--text-md); }
 :root[data-layout="player"] #wordmark[data-wordmark] svg { height: 40px; }
 
 /* The starters, one tap each, in a row that scrolls sideways */
