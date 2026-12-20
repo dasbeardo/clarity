@@ -27,6 +27,7 @@ import { resolveAttr, resolveNumeric } from './resolve.js';
 import { EnvelopeTracker, scheduleADS } from './envelopes.js';
 import { getSharedNoiseBuffer, NOISE_BASE_RATE } from './noise.js';
 import { smoothSet } from './param.js';
+import { BAND_TYPES, bandOf } from './band.js';
 import { usesNewEngine } from './dsp/next.js';
 
 const SWAP_FADE = 0.04; // crossfade when a reverb or distortion is regenerated
@@ -427,6 +428,7 @@ function workletNode(ctx, name, options) {
 
 function buildFilter(ctx, store, component, scopeKey) {
   const num = reader(store, component, scopeKey);
+  if (BAND_TYPES.has(component.type)) return buildBand(ctx, store, component, num);
   if (usesNewEngine(ctx)) {
     // The new engine's state-variable filter: same cutoff and resonance,
     // smoother sweeps and a resonance that rounds off instead of whistling
@@ -451,6 +453,52 @@ function buildFilter(ctx, store, component, scopeKey) {
     output: filter,
     nodes: [filter],
     params: { frequency: filter.frequency, resonance: filter.Q },
+  };
+}
+
+/**
+ * A bandpass or notch: written as low and high, or frequency and width (or
+ * resonance), it comes down to a centre and a Q (./band.js). Those follow
+ * the document through update(); a modulation on frequency moves the
+ * whole band.
+ */
+function buildBand(ctx, store, component, num) {
+  const has = (attr) => currentComponent(store, component).attributes[attr] !== undefined;
+  const band = () => bandOf(component.type, has, num);
+  const start = band();
+  let node, frequency, q, dispose;
+  if (usesNewEngine(ctx)) {
+    // (a band's resonance, in the new engine's filter, is its Q)
+    node = workletNode(ctx, 'clarity-filter', {
+      processorOptions: { mode: component.type },
+      parameterData: { frequency: start.frequency, resonance: start.q },
+    });
+    frequency = node.parameters.get('frequency');
+    q = node.parameters.get('resonance');
+    dispose = () => node.stopProcessing();
+  } else {
+    node = ctx.createBiquadFilter();
+    node.type = component.type;
+    node.frequency.value = start.frequency;
+    node.Q.value = start.q;
+    frequency = node.frequency;
+    q = node.Q;
+  }
+  return {
+    input: node,
+    output: node,
+    nodes: [node],
+    params: {},
+    modTargets: {
+      frequency: { param: frequency, base: () => band().frequency },
+      resonance: { param: q, base: () => band().q },
+    },
+    update() {
+      const now = band();
+      if (Math.abs(now.frequency - frequency.value) > 1e-6) smoothSet(ctx, frequency, now.frequency);
+      if (Math.abs(now.q - q.value) > 1e-6) smoothSet(ctx, q, now.q);
+    },
+    ...(dispose ? { dispose } : {}),
   };
 }
 

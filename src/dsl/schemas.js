@@ -581,10 +581,45 @@ const COMPONENT_SCHEMAS = {
         step: 1,
         default: 2000,
         unit: 'Hz',
-        description: 'Filter center frequency',
+        description: 'Centre of the band',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'frequency'
+      },
+      width: {
+        type: AttributeType.NUMBER,
+        min: 0.1,
+        max: 8,
+        step: 0.1,
+        default: undefined,
+        unit: 'octaves',
+        description: 'How wide the band is, in octaves around its frequency',
+        ui: { control: 'slider' },
+        canReference: [AttributeType.VARIABLE_REF]
+      },
+      low: {
+        type: AttributeType.FREQUENCY,
+        min: 20,
+        max: 20000,
+        step: 1,
+        default: undefined,
+        unit: 'Hz',
+        pairedWith: 'high',
+        description: 'Where the band starts (with high, in place of frequency and width)',
+        ui: { control: 'slider' },
+        canReference: [AttributeType.VARIABLE_REF]
+      },
+      high: {
+        type: AttributeType.FREQUENCY,
+        min: 20,
+        max: 20000,
+        step: 1,
+        default: undefined,
+        unit: 'Hz',
+        pairedWith: 'low',
+        description: 'Where the band ends (with low, in place of frequency and width)',
+        ui: { control: 'slider' },
+        canReference: [AttributeType.VARIABLE_REF]
       },
       resonance: {
         type: AttributeType.NUMBER,
@@ -592,7 +627,7 @@ const COMPONENT_SCHEMAS = {
         max: 20,
         step: 0.1,
         default: 1,
-        description: 'Filter resonance (Q factor)',
+        description: 'How sharp the band is, as Q (width says it in octaves)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'percentage'
@@ -611,10 +646,45 @@ const COMPONENT_SCHEMAS = {
         step: 1,
         default: 2000,
         unit: 'Hz',
-        description: 'Filter notch frequency',
+        description: 'Centre of the notch',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'frequency'
+      },
+      width: {
+        type: AttributeType.NUMBER,
+        min: 0.1,
+        max: 8,
+        step: 0.1,
+        default: undefined,
+        unit: 'octaves',
+        description: 'How wide the notch is, in octaves around its frequency',
+        ui: { control: 'slider' },
+        canReference: [AttributeType.VARIABLE_REF]
+      },
+      low: {
+        type: AttributeType.FREQUENCY,
+        min: 20,
+        max: 20000,
+        step: 1,
+        default: undefined,
+        unit: 'Hz',
+        pairedWith: 'high',
+        description: 'Where the notch starts (with high, in place of frequency and width)',
+        ui: { control: 'slider' },
+        canReference: [AttributeType.VARIABLE_REF]
+      },
+      high: {
+        type: AttributeType.FREQUENCY,
+        min: 20,
+        max: 20000,
+        step: 1,
+        default: undefined,
+        unit: 'Hz',
+        pairedWith: 'low',
+        description: 'Where the notch ends (with low, in place of frequency and width)',
+        ui: { control: 'slider' },
+        canReference: [AttributeType.VARIABLE_REF]
       },
       resonance: {
         type: AttributeType.NUMBER,
@@ -622,7 +692,7 @@ const COMPONENT_SCHEMAS = {
         max: 20,
         step: 0.1,
         default: 1,
-        description: 'Filter resonance (Q factor)',
+        description: 'How sharp the notch is, as Q (width says it in octaves)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'percentage'

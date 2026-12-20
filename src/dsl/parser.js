@@ -282,6 +282,7 @@ class Parser {
     this._checkModulations();
     this._checkPlayReferences();
     this._checkUnusedComponents();
+    this._checkPairedAttributes();
     this._checkInstruments(loop);
     if (song) attachSong(song, loop, this.context.errors);
 
@@ -1315,6 +1316,31 @@ class Parser {
       if (track.instrument && !names.has(track.instrument)) {
         error(track.instrumentLine, `Unknown instrument "${track.instrument}". Define "instrument ${track.instrument}" at the left margin or remove this line to use the main sound.`);
       }
+    }
+  }
+
+  /**
+   * Settings that only mean something together (a band's low and high):
+   * one without the other is ignored, and the editor says so
+   */
+  _checkPairedAttributes() {
+    const { SchemaUtils: utils } = this.schemas;
+    const check = (instances) => {
+      for (const component of Object.values(instances || {})) {
+        const attrs = utils.getComponentSchema(component?.type)?.attributes || {};
+        for (const [attr, schema] of Object.entries(attrs)) {
+          if (!schema.pairedWith || component.attributes[attr] === undefined) continue;
+          if (component.attributes[schema.pairedWith] !== undefined) continue;
+          this.context.addWarning(
+            `"${attr}" needs "${schema.pairedWith}" too: write both, or use frequency and width`,
+            this.context.attributeLines.get(`c:${component.name}|${attr}`) ?? null
+          );
+        }
+      }
+    };
+    for (const instances of Object.values(this.store.components.global)) check(instances);
+    for (const scope of Object.values(this.store.components.triggers)) {
+      for (const instances of Object.values(scope || {})) check(instances);
     }
   }
 

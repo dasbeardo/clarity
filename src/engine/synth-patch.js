@@ -15,6 +15,7 @@
  *  - no oscillator sounds for this note
  */
 import { resolveAttr, resolveNumeric } from './resolve.js';
+import { bandOf } from './band.js';
 import { COMPONENT_SCHEMAS, ComponentRole } from '../dsl/schemas.js';
 import { modulationRefs, amountOf, controlValue, isBuiltInSource } from './modulation.js';
 import {
@@ -170,7 +171,12 @@ export function buildPatch(note) {
       if (!FILTER_TYPES.has(processor.type)) {
         unsupported = true;
       } else {
-        filter = { mode: processor.type, cutoff: num(processor, 'frequency'), resonance: num(processor, 'resonance') };
+        // (a bandpass or notch may be written as low and high, or with a
+        // width: its centre and Q; the kernel reads a band's resonance as Q)
+        const band = bandOf(processor.type,
+          (attr) => currentComponent(store, processor).attributes[attr] !== undefined,
+          (attr) => num(processor, attr));
+        filter = { mode: processor.type, cutoff: band.frequency, resonance: band.q };
         for (const { attr, ref, unit } of liveModulationsOf(store, processor)) {
           const param = attr === 'frequency' ? 'cutoff' : attr === 'resonance' ? 'resonance' : null;
           if (!param) continue;

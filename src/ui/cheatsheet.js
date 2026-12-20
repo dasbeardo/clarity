@@ -22,6 +22,7 @@ const GENERAL = [
   ['    modulation pressure', 'aftertouch: how hard a held key is pressed down (0 to 1)'],
   ['variable cutoff = 800\n  modulation sweep', 'a modulated variable moves everything that uses it'],
   ['oscillator lead\n  filter tone', 'its own filter (a lowpass, highpass, bandpass or notch by name), one per note'],
+  ['bandpass voice\n  low 300\n  high 3000', 'a bandpass or notch by its edges; or frequency (its centre) and width in octaves, which a modulation on frequency sweeps whole'],
   ['oscillator lead\n  release 2000', "attack, decay, sustain and release are master's unless set here"],
   ['oscillator lead\n  unison 5\n  spread 30', 'five copies, 30 cents from lowest to highest, across the stereo field (width 0 keeps them centred)'],
   ['master\n  voices mono\n  glide 120', 'one note at a time; a new key slides there over 120 ms, and played legato the note carries on'],

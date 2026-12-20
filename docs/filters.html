@@ -25,8 +25,46 @@
     <li><code>notch</code> cuts a band around the frequency.</li>
   </ul>
 
+  <h2 id="bands">Bands</h2>
+  <p>A bandpass or notch can be written by where its band starts and ends, with <code>low</code> and <code>high</code>:</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  volume 40
+
+bandpass voice
+  low 300
+  high 3000
+
+master
+  filter voice
+</pre>
+
+  <p>Or by its centre and how wide it is, with <code>frequency</code> and <code>width</code> in octaves. Write it this way to move the band: a modulation on <code>frequency</code> sweeps the whole band and keeps its width.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  volume 40
+
+bandpass voice
+  frequency 800
+    modulation drift
+  width 2
+
+lfo drift
+  rate 0.3
+  depth 40
+
+master
+  filter voice
+</pre>
+
+  <p>With neither, a band is about an octave and a half wide. <code>resonance</code> still works on a band as well: there it is the band's sharpness, Q.</p>
+
   <h2 id="master-filter">On the whole instrument</h2>
-  <p>A filter does nothing until something names it. Name it under <code>master</code> with <code>filter</code> and everything you play goes through it.</p>
+  <p>A filter does nothing until something names it. Name it under <code>master</code> with <code>filter</code> and everything you play goes through it. Master can take several, heard in the order you write them: <code>filter warm thin</code>, or one <code>filter</code> line each.</p>
 
   <pre class="clarity">
 oscillator lead

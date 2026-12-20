@@ -13,6 +13,7 @@ import { AudioEngine } from '../src/engine/engine.js';
 import { Voice } from '../src/engine/voice.js';
 import { SynthVoice } from '../src/engine/synth-voice.js';
 import { buildPatch } from '../src/engine/synth-patch.js';
+import { octavesToQ } from '../src/engine/band.js';
 import { encodePatch } from '../src/engine/dsp/patch-format.js';
 import { _markLoaded, _setChosen, usesSynth, usesNewEngine } from '../src/engine/dsp/next.js';
 import { fakeContext, manualTransport, installFakeWorklet } from './helpers/fake-audio.js';
@@ -330,5 +331,15 @@ describe('The synth engine', () => {
     expect(patch.routes).toContainEqual(expect.objectContaining({ target: { oscillator: 0, param: 'resonance' } }));
     expect(patch.routes).toContainEqual(expect.objectContaining({ target: { oscillator: 0, param: 'detune' }, unit: 'cents' }));
     expect(() => encodePatch(patch)).not.toThrow();
+  });
+
+  it('a band written as low and high reaches the synth as its centre and Q', () => {
+    const { engine, store } = setup(lines('oscillator tone', '  wave sawtooth', '  filter voice',
+      'bandpass voice', '  low 250', '  high 1000'));
+    const components = engine._componentsForNote('note_c4', null).components;
+    const { patch } = buildPatch({ store, components, scopeKey: 'note_c4', env: { velocity: 127, midi: 60 } });
+    expect(patch.oscillators[0].filter.mode).toBe('bandpass');
+    expect(patch.oscillators[0].filter.cutoff).toBeCloseTo(500, 6);
+    expect(patch.oscillators[0].filter.resonance).toBeCloseTo(octavesToQ(2), 6);
   });
 });
