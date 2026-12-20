@@ -80,6 +80,12 @@ export function flashStatus(message, ms = FLASH_MS) {
 
 /** A message that stays until clearHeldStatus, e.g. "recording 0:12", with an optional { label, run } */
 export function holdStatus(text, action = null) {
+  // A message from before the take (e.g. "opened Wire") must not hide
+  // its first seconds or Stop. Later actions can still flash over the clock.
+  if (!state.held && state.flash) {
+    clearTimeout(flashTimer);
+    state.flash = null;
+  }
   const sameAction = state.held && state.held.action?.label === action?.label;
   state.held = { text, action };
   // A ticking clock only changes the text: keep the button (and its focus)

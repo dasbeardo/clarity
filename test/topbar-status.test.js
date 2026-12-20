@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { statusView, formatElapsed } from '../src/ui/status.js';
+import { describe, it, expect, vi } from 'vitest';
+import { statusView, formatElapsed, flashStatus, holdStatus, clearHeldStatus } from '../src/ui/status.js';
 import { recordingExtension, encodeWav, joinBlocks, recordingStem } from '../src/recording.js';
 import { fileNameFor, nameFromFileName, readInstrumentFile, CLARITY_FILE_EXTENSION } from '../src/instrument-file.js';
 
@@ -12,6 +12,25 @@ describe('top bar status', () => {
     expect(statusView({ name: 'bells', dirty: true, flash: 'link copied' })).toMatchObject({ text: 'link copied', dirty: false });
     expect(statusView({ name: 'bells', held: { text: 'recording 0:12' } })).toMatchObject({ text: 'recording 0:12', kind: 'held' });
     expect(statusView({ held: { text: 'recording 0:12' }, flash: 'saved' }).text).toBe('saved');
+  });
+  it('starts the clock immediately even if a starter just opened', () => {
+    vi.useFakeTimers();
+    const bar = { dataset: {}, replaceChildren() {}, append() {}, querySelector() {} };
+    vi.stubGlobal('document', { getElementById: () => bar, createElement: () => ({}) });
+    try {
+      flashStatus('opened Wire', 3000);
+      holdStatus('recording 0:00');
+      expect(bar.dataset.kind).toBe('held');
+      flashStatus('saved', 1000);
+      holdStatus('recording 0:01');
+      expect(bar.dataset.kind).toBe('flash');
+      vi.advanceTimersByTime(1000);
+      expect(bar.dataset.kind).toBe('held');
+    } finally {
+      clearHeldStatus();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
   it('formats recording time as m:ss', () => {
     expect(formatElapsed(0)).toBe('0:00');
