@@ -2064,3 +2064,68 @@ body {
 .panel-filter-list li:hover,
 .panel-filter-list li.is-active { background: color-mix(in srgb, var(--spray-yellow) 40%, transparent); }
 .module-card[hidden] { display: none !important; }
+
+/* Component tray (src/ui/tray.js): one plain labelled piece per kind of
+   component, in section-colour ink, under the panel filter. Drag one into
+   the document (a rule shows where it lands) or click it to add one. */
+.component-tray {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 6px;
+  margin: 0 var(--space-5) var(--space-3);
+}
+.tray-piece {
+  font-family: 'Archivo Variable', var(--font-ui);
+  font-size: var(--text-md);
+  line-height: 18px;
+  padding: 1px 7px;
+  background: transparent;
+  color: color-mix(in srgb, var(--piece-ink) 65%, var(--ink, var(--text)));
+  border: 2px solid var(--piece-ink);
+  border-radius: 0;
+  cursor: grab;
+  touch-action: manipulation;
+  user-select: none;
+}
+.tray-piece:hover { background: color-mix(in srgb, var(--piece-ink) 18%, transparent); }
+.tray-piece:focus-visible { outline: none; box-shadow: 3px 3px 0 var(--spray-yellow); }
+.tray-dragging, .tray-dragging * { cursor: grabbing !important; user-select: none; }
+.tray-ghost {
+  position: fixed;
+  z-index: 1000;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  font-family: 'Archivo Variable', var(--font-ui);
+  font-size: var(--text-md);
+  line-height: 18px;
+  padding: 1px 7px;
+  color: var(--ink, var(--text));
+  background: var(--paper, var(--bg-deep));
+  border: 2px solid var(--piece-ink);
+}
+.tray-drop {
+  position: fixed;
+  z-index: 999;
+  height: 3px;
+  pointer-events: none;
+  background: var(--piece-ink);
+}
+.tray-drop[hidden] { display: none; }
+.tray-drop.is-master {
+  background: color-mix(in srgb, var(--piece-ink) 12%, transparent);
+  border: 2px solid var(--piece-ink);
+  box-sizing: border-box;
+}
+.tray-drop.is-master::after {
+  content: attr(data-label);
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  font-family: 'Archivo Variable', var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--ink, var(--text));
+  background: var(--paper, var(--bg-deep));
+  padding: 0 4px;
+}

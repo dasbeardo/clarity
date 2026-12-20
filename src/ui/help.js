@@ -36,7 +36,9 @@ export function content() {
 
     <h3>commands</h3>
     <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere, for every command:
-    new sections, starters, saving, share links, recording. The top bar has the common ones.</p>
+    new sections, starters, saving, share links, recording. The top bar has the common ones.
+    To add a component, drag one from the row at the top of the panel into the text (onto master to attach
+    a filter or effect), or click it to add it at the end.</p>
 
     <p class="help-more"><button class="help-link" data-action="syntax">Syntax reference and shortcuts</button>
     · <a href="${REPO_URL}#readme" target="_blank" rel="noopener">How it works, and running it on your computer</a></p>

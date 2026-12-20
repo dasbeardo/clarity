@@ -134,6 +134,20 @@ function insertLines(view, lines, { single = false } = {}) {
   view.focus();
 }
 
+/**
+ * The kinds of component that can be added, in schema order: the palette's
+ * "New ..." entries and the panel's tray (src/ui/tray.js) both read this,
+ * so a new kind of component appears in both.
+ */
+export function componentKinds() {
+  return Object.keys(COMPONENT_SCHEMAS);
+}
+
+/** A new component's lines: header with a fresh name, colour, defaults */
+export function componentLines(type) {
+  return templateLines(`${type} ${pickUnusedName()}`, COMPONENT_SCHEMAS[type].attributes);
+}
+
 function titleCase(word) {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
@@ -145,11 +159,12 @@ function titleCase(word) {
 export function buildCommands(appCommands = []) {
   const commands = [];
 
-  for (const [type, schema] of Object.entries(COMPONENT_SCHEMAS)) {
+  for (const type of componentKinds()) {
+    const schema = COMPONENT_SCHEMAS[type];
     commands.push({
       name: `New ${titleCase(type)}`,
       description: schema.description || `Create a new ${type}`,
-      run: (view) => insertLines(view, templateLines(`${type} ${pickUnusedName()}`, schema.attributes)),
+      run: (view) => insertLines(view, componentLines(type)),
     });
   }
 
