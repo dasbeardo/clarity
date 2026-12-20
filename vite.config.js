@@ -17,6 +17,11 @@ export default defineConfig({
   // and when opened from any subpath
   base: './',
   plugins: [claudeLivePlugin()],
+  // Other sessions' worktrees live under .claude/: their copies of the
+  // tests are not this checkout's
+  test: {
+    exclude: ['**/node_modules/**', '**/dist/**', '.claude/**'],
+  },
   build: {
     rollupOptions: {
       input: { main: resolve(here, 'index.html'), ...docsPages },

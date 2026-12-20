@@ -168,7 +168,9 @@ pub struct Synth {
 }
 
 impl Synth {
-    pub fn new(sample_rate: f64) -> Synth {
+    /// `seed` starts each voice's random draws (drift, noise): the host passes
+    /// a fresh one per page, so the same notes don't drift the same way each time
+    pub fn new(sample_rate: f64, seed: u64) -> Synth {
         Synth {
             sample_rate,
             frame: 0,
@@ -180,7 +182,7 @@ impl Synth {
                     amounts: [Smooth::default(); MAX_ROUTES],
                 })
                 .collect(),
-            voices: (0..MAX_VOICES).map(|i| Voice::new(sample_rate, 0x9E37_79B9_7F4A_7C15 ^ (i as u64 + 1))).collect(),
+            voices: (0..MAX_VOICES).map(|i| Voice::new(sample_rate, (seed ^ 0x9E37_79B9_7F4A_7C15).wrapping_mul(i as u64 + 1) | 1)).collect(),
             events: Vec::with_capacity(MAX_EVENTS),
             ended: Vec::with_capacity(MAX_VOICES * 4),
             bend: 0.0,

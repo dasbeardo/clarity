@@ -56,7 +56,7 @@ fn pitch(x: &[f32]) -> f64 {
 
 #[test]
 fn envelope_ramps_as_scheduled_and_release_ends_the_note() {
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     let mut p = osc(Wave::Square);
     p.envelope = Adsr { attack: 0.1, decay: 0.1, sustain: 0.5, release: 0.1 };
     s.set_patch(0, patch(vec![p]));
@@ -83,7 +83,7 @@ fn envelope_ramps_as_scheduled_and_release_ends_the_note() {
 
 #[test]
 fn stages_are_at_least_3_ms() {
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     let mut p = osc(Wave::Square);
     p.envelope = Adsr { attack: 0.0, decay: 0.0, sustain: 1.0, release: 0.0 };
     s.set_patch(0, patch(vec![p]));
@@ -95,7 +95,7 @@ fn stages_are_at_least_3_ms() {
 
 #[test]
 fn notes_start_on_their_sample_and_stop_fades_in_8_ms() {
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     let mut p = osc(Wave::Square);
     p.envelope = Adsr { attack: 0.0, decay: 0.0, sustain: 1.0, release: 1.0 };
     s.set_patch(0, patch(vec![p]));
@@ -114,7 +114,7 @@ fn notes_start_on_their_sample_and_stop_fades_in_8_ms() {
 fn an_lfo_on_detune_is_cents_and_on_volume_a_percentage() {
     // vibrato: lfo depth 100 (cents), square, so the pitch sits a semitone
     // up for the first half cycle
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     let mut p = patch(vec![osc(Wave::Sine)]);
     p.oscs[0].envelope.sustain = 1.0;
     p.mods.push(ModPatch { kind: ModKind::Lfo, wave: 1, rate: 1.0, depth: 100.0, envelope: Adsr::default() });
@@ -126,7 +126,7 @@ fn an_lfo_on_detune_is_cents_and_on_volume_a_percentage() {
     assert!((f - 440.0 * 2f64.powf(100.0 / 1200.0)).abs() < 1.0, "{}", f);
 
     // tremolo: depth 50 on volume (percentage of 1): gain 1.5 then 0.5
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     let mut p = patch(vec![osc(Wave::Sine)]);
     p.oscs[0].envelope.sustain = 1.0;
     p.mods.push(ModPatch { kind: ModKind::Lfo, wave: 1, rate: 1.0, depth: 50.0, envelope: Adsr::default() });
@@ -142,7 +142,7 @@ fn an_lfo_on_detune_is_cents_and_on_volume_a_percentage() {
 fn frequency_unit_scales_with_the_cutoff_and_velocity_counts_as_depth_100() {
     // velocity 127 (v = 100) moving the cutoff by `frequency`, amount 1:
     // cutoff + 100% of cutoff = twice the cutoff
-    let mut a = Synth::new(SR);
+    let mut a = Synth::new(SR, 1);
     let mut p = patch(vec![osc(Wave::Sawtooth)]);
     p.oscs[0].filter = Some(Mode::Lowpass);
     p.oscs[0].cutoff = 500.0;
@@ -153,7 +153,7 @@ fn frequency_unit_scales_with_the_cutoff_and_velocity_counts_as_depth_100() {
     a.note_on(1, 0, 110.0, 1.0, 127.0, 60.0, 0, Overrides::none());
     let (la, _) = render(&mut a, 9600);
 
-    let mut b = Synth::new(SR);
+    let mut b = Synth::new(SR, 1);
     let mut q = patch(vec![p.oscs[0]]);
     q.oscs[0].cutoff = 1000.0;
     b.set_patch(0, q);
@@ -170,7 +170,7 @@ fn an_envelope_modulator_and_steps_and_key() {
     assert_eq!(delta_for(Unit::Percentage, 50.0, -4.0), 2.0);
     assert_eq!(delta_for(Unit::Frequency, 100.0, 0.0), 440.0);
     // key: an octave above middle C is v = 100; at amount 12, +1200 cents
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     let mut p = patch(vec![osc(Wave::Sine)]);
     p.oscs[0].envelope.sustain = 1.0;
     p.mods.push(ModPatch { kind: ModKind::Key, wave: 0, rate: 0.0, depth: 100.0, envelope: Adsr::default() });
@@ -183,7 +183,7 @@ fn an_envelope_modulator_and_steps_and_key() {
 
 #[test]
 fn unison_spreads_pitch_and_places_copies_across_the_field() {
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     let mut p = osc(Wave::Sine);
     p.unison = 2;
     p.spread = 1200.0; // an octave from lowest to highest: -600 and +600 cents
@@ -201,7 +201,7 @@ fn unison_spreads_pitch_and_places_copies_across_the_field() {
 
 #[test]
 fn typed_edits_glide_while_notes_sound() {
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     let mut p = osc(Wave::Square);
     p.envelope.sustain = 1.0;
     p.volume = 50.0;
@@ -218,7 +218,7 @@ fn typed_edits_glide_while_notes_sound() {
 
 #[test]
 fn glide_moves_the_pitch() {
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     let mut p = osc(Wave::Sine);
     p.envelope.sustain = 1.0;
     s.set_patch(0, patch(vec![p]));
@@ -231,7 +231,7 @@ fn glide_moves_the_pitch() {
 
 #[test]
 fn a_full_pool_steals_the_oldest() {
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     s.set_patch(0, patch(vec![osc(Wave::Sine)]));
     for id in 0..(super::MAX_VOICES as u32 + 1) {
         s.note_on(id, 0, 220.0, 0.1, 100.0, 60.0, id as u64, Overrides::none());
@@ -253,7 +253,7 @@ fn malformed_patches_are_refused() {
 
 #[test]
 fn notes_play_the_patch_of_their_slot() {
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     s.set_patch(0, patch(vec![osc(Wave::Sine)]));
     let mut quiet = osc(Wave::Sine);
     quiet.volume = 0.0;
@@ -268,7 +268,7 @@ fn notes_play_the_patch_of_their_slot() {
 
 #[test]
 fn a_note_brings_its_own_octave_and_envelope() {
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     s.set_patch(0, patch(vec![osc(Wave::Sine)]));
     let mut own = Overrides::none();
     own.0[0][0] = 1.0; // an octave up
@@ -286,7 +286,7 @@ fn a_note_brings_its_own_octave_and_envelope() {
 
 #[test]
 fn the_clock_can_follow_the_host() {
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     s.set_patch(0, patch(vec![osc(Wave::Square)]));
     s.set_frame(48_000);
     s.note_on(1, 0, 220.0, 1.0, 100.0, 60.0, 48_064, Overrides::none());
@@ -298,7 +298,7 @@ fn the_clock_can_follow_the_host() {
 
 #[test]
 fn a_release_can_be_shortened_and_a_queued_start_taken_back() {
-    let mut s = Synth::new(SR);
+    let mut s = Synth::new(SR, 1);
     let mut p = osc(Wave::Sine);
     p.envelope = Adsr { attack: 0.001, decay: 0.001, sustain: 1.0, release: 1.0 };
     s.set_patch(0, patch(vec![p]));
@@ -311,4 +311,20 @@ fn a_release_can_be_shortened_and_a_queued_start_taken_back() {
     s.unschedule(2, 1);
     let (l, _) = render(&mut s, 4800);
     assert_eq!(peak(&l), 0.0);
+}
+
+#[test]
+fn drift_differs_from_one_seed_to_the_next() {
+    let play = |seed: u64| {
+        let mut s = Synth::new(SR, seed);
+        let mut p = patch(vec![osc(Wave::Sawtooth)]);
+        p.drift = 3.0;
+        s.set_patch(0, p);
+        s.note_on(1, 0, 220.0, 1.0, 127.0, 57.0, 0, Overrides::none());
+        render(&mut s, 48000).0
+    };
+    let (a, b, a2) = (play(11), play(12345), play(11));
+    assert_eq!(a, a2, "the same seed plays the same");
+    let differs = a.iter().zip(&b).any(|(x, y)| (x - y).abs() > 1e-3);
+    assert!(differs, "a different seed drifts differently");
 }

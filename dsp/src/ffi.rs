@@ -267,8 +267,8 @@ pub unsafe extern "C" fn tone_process(
 // and plain numbers in JavaScript). A frame already past acts at once.
 
 #[no_mangle]
-pub extern "C" fn synth_new(sample_rate: f32) -> *mut Synth {
-    Box::into_raw(Box::new(Synth::new(sample_rate as f64)))
+pub extern "C" fn synth_new(sample_rate: f32, seed: f64) -> *mut Synth {
+    Box::into_raw(Box::new(Synth::new(sample_rate as f64, seed as u64)))
 }
 
 #[no_mangle]

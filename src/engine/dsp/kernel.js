@@ -294,9 +294,10 @@ export class Tone extends Native {
 const NOTHING_ENDED = Object.freeze([]);
 
 export class Synth extends Native {
-  constructor(sampleRate) {
+  /** `seed` starts the random drift and noise; a fresh one by default */
+  constructor(sampleRate, seed = Math.floor(Math.random() * 2 ** 52)) {
     const k = kernel();
-    super(k.synth_new(sampleRate), k.synth_free,
+    super(k.synth_new(sampleRate, seed), k.synth_free,
       [new Buffer(BLOCK), new Buffer(BLOCK), new Buffer(64), new Buffer(SYNTH_MAX_OSCS * OVERRIDE_FIELDS)]);
     this.sampleRate = sampleRate;
   }
