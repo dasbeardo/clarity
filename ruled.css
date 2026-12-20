@@ -92,8 +92,18 @@
   --accent-soft: rgba(236, 0, 140, 0.16);
   --accent-warm-soft: rgba(236, 0, 140, 0.12);
 }
-:root[data-theme="ruled"] #parameters .cm-line.has-section-color::before,
-:root[data-theme="ruled"] .compact-keys .compact-row.has-section-color label::before { display: none; }
+/* Each section keeps its colour dot (in the document and beside its name
+   in the panel). By default the six section colours are the logo's: its
+   cyan, magenta and yellow, and the red, green and blue where they
+   overlap. A section's own `color` line still wins. */
+:root[data-theme="ruled"] {
+  --spray-yellow: #FFFF00;
+  --spray-blue: #0000FF;
+  --spray-green: #00FF00;
+  --spray-red: #FF0000;
+  --spray-pink: #FF00FF;
+  --spray-orange: #00FFFF;
+}
 
 /* --------------------------------------------------------------------------
    Header: the logo cell, then the instrument's name over its tempo and
@@ -383,6 +393,13 @@
   color: var(--ink);
 }
 :root[data-theme="ruled"] .controls-section h2::before { display: none; }
+:root[data-theme="ruled"] .controls-section.has-section-color h2::before {
+  display: block;
+  align-self: center;
+  width: 10px;
+  height: 10px;
+  background: var(--sec);
+}
 :root[data-theme="ruled"] .controls-section h2 .module-name {
   font-family: var(--font-ui);
   font-size: 15px;
