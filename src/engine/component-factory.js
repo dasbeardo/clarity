@@ -880,7 +880,11 @@ export function createProcessor(ctx, store, component, scopeKey, { when = ctx.cu
       const now = currentComponent(store, component);
       for (const [attrName, param] of Object.entries(built.params || {})) {
         const scale = built.paramScale?.[attrName] ?? 1;
-        const raw = resolveNumeric(store, now.attributes[attrName], scopeKey, param.value / scale);
+        // An omitted line means the same as a fresh load. Keep the last
+        // value only while a written reference cannot yet be resolved.
+        const written = now.attributes[attrName];
+        const raw = written == null ? schemaDefault(component.type, attrName)
+          : resolveNumeric(store, written, scopeKey, param.value / scale);
         const target = raw * scale;
         if (Math.abs(target - param.value) > 1e-6) smoothSet(ctx, param, target);
       }

@@ -53,6 +53,23 @@ const MASTER_FX = lines(
   '  wave sawtooth',
 );
 
+it.each(['new', 'classic'])('restores omitted processor values in place on %s', engineName => {
+  const bare = lines('oscillator tone', 'master', '  filter tonefilter', '  effect echo', 'lowpass tonefilter', 'delay echo');
+  const initial = bare.replace('delay echo', lines('  frequency 150', '  resonance 10',
+    'delay echo', '  time 120', '  feedback 75', '  mix 24'));
+  const { parser, engine } = setup(initial, { engine: engineName });
+  const [{ processor: filter }, { processor: delay }] = engine.busProcessors;
+  expect(filter.params.frequency.value).toBe(150);
+  expect(delay.params.feedback.value).toBeCloseTo(0.75);
+  expect(parser.parse(bare).errors).toEqual([]);
+  expect(engine.applySnapshot()).toBe(false);
+  expect(filter.params.frequency.lastTarget).toBe(20000);
+  expect(filter.params.resonance.lastTarget).toBe(1);
+  expect(delay.params.time.lastTarget).toBeCloseTo(0.30);
+  expect(delay.params.feedback.lastTarget).toBeCloseTo(0.35);
+  expect(delay.params.mix.fanout[0][0].lastTarget).toBeCloseTo(0.40);
+});
+
 describe('The new engine', () => {
   it('builds its own filter and reverb on the master chain', () => {
     const { ctx } = setup(MASTER_FX);
