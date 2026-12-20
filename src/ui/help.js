@@ -6,6 +6,10 @@
  */
 import { toggleCheatsheet, closeCheatsheet } from './cheatsheet.js';
 import { holdFocus } from './dialog.js';
+import { PRESETS } from '../presets.js';
+import { encodeShare } from '../share.js';
+
+const escapeHTML = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const REPO_URL = 'https://github.com/npyati/clarity';
 
@@ -30,9 +34,13 @@ export function content() {
     <h3>make a sound</h3>
     <p>Click the keyboard strip along the bottom, then play your computer keys. The letter rows are notes,
     from C3 on <kbd>Z</kbd> upwards. In the starting document, hold a number key from <kbd>1</kbd> to <kbd>8</kbd>
-    for a chord while you play a letter for its root. <kbd>-</kbd> and <kbd>=</kbd> move the keys down or up an octave. A MIDI keyboard works too, with velocity, aftertouch and its pitch wheel: choose <em>Connect MIDI</em> in the commands. The <em>Controller</em> command draws it, and a click on a knob, pad or key chooses what it drives. <kbd>Esc</kbd> takes you back to the text.</p>
+    for a chord while you play a letter for its root; hold two for one chord (<kbd>2</kbd>, minor, with <kbd>3</kbd>, dominant7, plays minor7).
+    <kbd>-</kbd> and <kbd>=</kbd> move the keys down or up an octave. A MIDI keyboard works too, with velocity, aftertouch and its pitch wheel:
+    choose <em>Connect MIDI</em> in the commands; a <code>key c1</code> section makes its low keys chord keys. The <em>Controller</em> command draws it, and a click on a knob, pad or key chooses what it drives. <kbd>Esc</kbd> takes you back to the text.</p>
     <p>Choose <em>+ loop</em> to write a phrase one key press at a time, then add tracks and arrange them into a song.
-    Open the Dusk or First Light starters to hear one. Tap the visualizer to switch between Terrain and Trace.</p>
+    Tap the visualizer to switch between Terrain and Trace.</p>
+    <p class="help-starters">Starters to hear, each a link you can copy and send:
+    ${PRESETS.map((preset, i) => `<a href="#" data-starter="${i}" title="${escapeHTML(preset.description)}">${escapeHTML(preset.name)}</a>`).join(', ')}.</p>
 
     <h3>commands</h3>
     <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere, for every command:
@@ -91,6 +99,20 @@ export function toggleHelp() {
     closeHelp();
     toggleCheatsheet();
   });
+
+  // Each starter is a share link: its address opens it here or anywhere
+  const base = `${location.origin}${location.pathname}`;
+  for (const link of dialog.querySelectorAll('[data-starter]')) {
+    const preset = PRESETS[Number(link.dataset.starter)];
+    const payload = encodeShare(preset.doc);
+    payload.then((encoded) => { link.href = `${base}#doc=${encoded}`; }).catch(() => {});
+    link.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const encoded = await payload;
+      closeHelp({ restore: false });
+      location.hash = `doc=${encoded}`;
+    });
+  }
 
   document.body.appendChild(dialog);
   document.addEventListener('keydown', onKey);

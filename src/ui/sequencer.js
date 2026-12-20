@@ -460,12 +460,12 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
     edit(appendSteps(doc(), loop, lines, loop.phraseName));
   }
 
-  function record(midi, keyScope) {
+  function record(midi, keyScope, chordScopes = null) {
     if (!writing) return;
     flush();
     if (!writing || !valid) return;
     const pitch = midiToNoteName(midi);
-    const chord = engine._chordSpec(pitch, keyScope);
+    const chord = engine._chordSpec(pitch, keyScope, chordScopes);
     const intervals = Object.hasOwn(engine.chordTable, chord) && engine.chordTable[chord];
     if (intervals && intervals.some(n => midi + n > 127)) {
       el('status').textContent = 'choose a lower root';

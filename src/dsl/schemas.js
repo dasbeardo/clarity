@@ -66,6 +66,7 @@ const identifierRule = (name) => (IDENTIFIER.test(name)
 const PLAYING_KEYS = 'zxcvbnm,./asdfghjkl;qwertyuiop1234567890'.split('');
 // Note sections are matched against played notes, named with sharps
 const NOTE_NAME = /^(c|c#|d|d#|e|f|f#|g|g#|a|a#|b)(-1|[0-9])?$/;
+const MIDI_KEY_NAME = /^(c|c#|d|d#|e|f|f#|g|g#|a|a#|b)(-1|[0-9])$/;
 const integerIn = (min, max) => (text) => {
   const n = /^\d+$/.test(text) ? parseInt(text, 10) : NaN;
   return n >= min && n <= max ? null : `a number from ${min} to ${max}`;
@@ -951,6 +952,14 @@ const TRIGGER_SCHEMAS = {
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationTiming: 'note'
+      },
+      sync: {
+        type: AttributeType.ENUM,
+        values: ['on', 'off'],
+        default: undefined, // unset: on
+        unset: 'on',
+        description: 'on: arpeggio steps fall on the beat of master tempo, shared with the bass and loops, starting on the next step; off: it starts when the key goes down',
+        ui: { control: 'select' }
       }
     }
   },
@@ -966,9 +975,9 @@ const TRIGGER_SCHEMAS = {
     attributes: {
       mode: {
         type: AttributeType.ENUM,
-        values: ['off', 'root', 'fifth'],
+        values: ['off', 'root', 'fifth', 'walk'],
         default: 'off',
-        description: 'root: the chord root; fifth: alternates root and fifth (held: both together)',
+        description: 'root: the chord root; fifth: alternates root and fifth (held: both together); walk: a walking line through the chord, each fourth step a semitone into the root',
         ui: { control: 'select' }
       },
       octave: {
@@ -988,11 +997,19 @@ const TRIGGER_SCHEMAS = {
         max: 1,
         step: 0.03125,
         default: 0,
-        description: '0 holds the bass note; otherwise a fraction of a bar (1/4, 1/8...)',
+        description: '0 holds the bass note (a walk then steps in quarters); otherwise a fraction of a bar (1/4, 1/8...)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'percentage',
         modulationTiming: 'note'
+      },
+      sync: {
+        type: AttributeType.ENUM,
+        values: ['on', 'off'],
+        default: undefined, // unset: on
+        unset: 'on',
+        description: 'on: bass steps fall on the beat of master tempo, shared with arpeggios and loops; off: the line starts when the key goes down',
+        ui: { control: 'select' }
       }
     }
   },
@@ -1057,15 +1074,18 @@ const TRIGGER_SCHEMAS = {
         description: "Variable this CC controls (uses the variable's [min, max] range)",
         canReference: [AttributeType.VARIABLE_REF]
       }
+      // chord and mode: a controller button as a chord key (below)
     }
   },
 
   key: {
     description: 'A computer key: held, it changes the notes you play (a chord, a play mode, pitch or volume)',
     requiresName: true,
-    validateName: (name) => (PLAYING_KEYS.includes(name)
+    // A computer key, or a MIDI keyboard's key by its note (key c1), so a
+    // low octave of the controller can hold the chords
+    validateName: (name) => (PLAYING_KEYS.includes(name) || MIDI_KEY_NAME.test(name)
       ? null
-      : 'a key of the playing keyboard: z-/, a-;, q-p or 1-0 (lower case)'),
+      : 'a key of the playing keyboard: z-/, a-;, q-p or 1-0 (lower case), or a MIDI key by its note, like c1'),
     canHaveAttributes: true,
     canContainComponents: true,
     canOverrideVariables: true,
@@ -1142,6 +1162,15 @@ TRIGGER_SCHEMAS.pad = {
     .map(([name, attr]) => [name, { ...attr }])),
 };
 TRIGGER_SCHEMAS.pad.attributes.chord.description = 'Chord played while this pad is held';
+
+// A controller button that sends a CC (127 pressed, 0 let go) can be a
+// chord key too: `cc 20` with `chord minor`
+for (const name of ['chord', 'mode']) {
+  TRIGGER_SCHEMAS.cc.attributes[name] = { ...TRIGGER_SCHEMAS.key.attributes[name] };
+}
+TRIGGER_SCHEMAS.cc.attributes.chord.description = 'Chord played while this button is held (it sends the CC at 64 or more)';
+TRIGGER_SCHEMAS.cc.attributes.mode.description = 'Play mode while this button is held';
+TRIGGER_SCHEMAS.cc.description = 'MIDI CC: a knob drives a variable (controls), or a button holds a chord (chord, mode)';
 
 // Every section can set its colour (src/ui/section-colors.js): it marks the
 // section's heading, panel card and keys. Unset, one is picked for it.
@@ -1336,6 +1365,7 @@ function initializeChordValues() {
   TRIGGER_SCHEMAS.note.attributes.chord.values = chordNames;
   TRIGGER_SCHEMAS.key.attributes.chord.values = chordNames;
   TRIGGER_SCHEMAS.pad.attributes.chord.values = chordNames;
+  TRIGGER_SCHEMAS.cc.attributes.chord.values = chordNames;
 
 }
 

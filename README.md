@@ -30,14 +30,21 @@ changes with it: the text is always the instrument.
   The letter rows are notes, chromatic from C3 on Z. Esc goes back to the
   text.
 - A `key` section turns a key into a chord key: hold it and play roots with
-  the other hand. The starting document puts chords on 1 to 8.
+  the other hand. The starting document puts chords on 1 to 8. Hold two
+  chord keys for one chord (minor and dominant7 make minor7). A chord stays
+  for as long as its note sounds, even after you lift the chord key;
+  pressing another chord key changes it, keeping the shared tones and bass.
 - A `play` section strums or arpeggiates held chords and `bass` adds a bass
-  line under them; both keep time with `master` `tempo`.
+  line under them (`mode walk` walks through the chord). Both step on one
+  beat of `master` `tempo`, shared with the loop, and start on the next
+  step; `sync off` starts them the moment the key goes down instead.
 - MIDI works once you choose *Connect MIDI* in the commands: notes with velocity (its curve set by
   `master` `velocity`), aftertouch (`modulation pressure`), pitch bend (range set by
   `master` `bend`), the sustain pedal, pads on channel 10 (`pad 1` to
   `pad 16`, held like chord keys) and knobs (`cc 74` with `controls cutoff`
-  drives a variable across its range).
+  drives a variable across its range). A MIDI key can be a chord key by its
+  note (`key c1` with `chord minor`), and so can a button that sends a CC
+  (`cc 20` with `chord minor7`), so a controller alone can play chords.
 - The **Controller** command draws your controller (an Arturia MiniLab
   mkII for now): click a knob, pad, key or strip to choose what it drives,
   and the binding is written into the document. Drawings are data files
@@ -69,7 +76,7 @@ spaces, and a `modulation` line under an attribute is indented four.
   range. Attributes can use it by name or in math (`cutoff * 2`), and a
   modulation under a variable moves everything that uses it.
 - **Chords:** `chord major7`, or semitones such as `chord 0 4 7`, under
-  `master`, a `key` or a `pad`. `master` also sets `voicing`, `leading` and
+  `master`, a `key`, a `pad` or a `cc` button. `master` also sets `voicing`, `leading` and
   `register`.
 - **Inheritance:** an oscillator without its own `attack`, `decay`,
   `sustain` or `release` uses master's.
