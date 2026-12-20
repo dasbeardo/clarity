@@ -1,8 +1,10 @@
-# Nine independent repairs
+# Nine independent repairs for `57c0094`
 
-[Selection guide](../README.md) · [Catalog](catalog.json) · [Claude Code](../CLAUDE.md) · [Repairs source](https://github.com/dasbeardo/clarity/tree/cbx/clarity-repairs-v2)
+This edition stays available for Clarity at `57c0094`. On `3b18066`, use [v3](../v3/README.md) for a matching Rust kernel. The [interactive comparison](https://labs.bdsg.nl/clarity/compare/) still uses the earlier snapshots.
 
-The [tested base](https://github.com/npyati/clarity/commit/57c009492eeea657caf396df516a4637cc67e72d) passed 816 tests before changes. Each patch below was tried alone on that revision. Counts include the original suite. Every standalone production build completed. The complete repair set passed **862 tests across 52 files** and the production build. The separate [combined instrument](https://github.com/dasbeardo/clarity/tree/cbx/clarity-unified) passed **1,199 tests across 92 files**.
+[Selection guide](../README.md) · [Catalog](catalog.json) · [Claude Code](../CLAUDE.md) · [Repairs source](https://github.com/dasbeardo/clarity/tree/5192cc44d54ab08e8b3fa3d0cd3d97e3ce9796b1)
+
+The [tested base](https://github.com/npyati/clarity/commit/57c009492eeea657caf396df516a4637cc67e72d) passed 816 tests before changes. Each patch below was tried alone on that revision. Counts include the original suite. Every standalone production build completed. The complete repair set passed **862 tests across 52 files** and the production build. The separate [combined instrument](https://github.com/dasbeardo/clarity/tree/119b4da196542f80ff96c760a1c30971f93899fc) passed **1,199 tests across 92 files**.
 
 ## Choose by symptom
 

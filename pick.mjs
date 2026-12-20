@@ -9,10 +9,15 @@ import { fileURLToPath } from 'node:url';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const args = process.argv.slice(2);
-const current = args[0] === '--v2';
-if (current) args.shift();
-const manifest = current ? 'v2/catalog.json' : 'catalog.json';
-const { entries, overlaps, base } = JSON.parse(readFileSync(join(here, manifest), 'utf8'));
+const editions = ['--v3', '--v2'];
+const edition = editions.includes(args[0]) ? args.shift() : '';
+function catalog(flag) {
+  return JSON.parse(readFileSync(join(here, flag.slice(2), 'catalog.json'), 'utf8'));
+}
+function editionGuide() {
+  return editions.map(flag => flag + ' for ' + catalog(flag).base.commit).join('\n');
+}
+const { entries, overlaps, base } = catalog(edition);
 const index = new Map(entries.map(entry => [entry.id, entry]));
 
 function select(args) {
@@ -50,8 +55,9 @@ function assemble(files, out) {
   }
   if (git('rev-parse', '--show-prefix').trim()) throw new Error('Run from the Clarity checkout root.');
   const head = git('rev-parse', '--verify', 'HEAD^{commit}').trim();
-  if (current && head !== base.commit) {
-    throw new Error('These repairs were tested on ' + base.commit + '. Use --v2 --plan to review changes on a different revision.');
+  if (edition && head !== base.commit) {
+    throw new Error('HEAD is ' + head + '. ' + edition + ' requires ' + base.commit +
+      '. Use ' + edition + ' --plan to review changes on another revision.\n' + editionGuide());
   }
   const objects = git('rev-parse', '--path-format=absolute', '--git-path', 'objects').trim();
   const dir = mkdtempSync(join(tmpdir(), 'clarity-pick-'));
@@ -87,9 +93,12 @@ try {
   const flag = args.indexOf('--out');
   if (flag >= 0 && flag !== args.length - 2) throw new Error('End with --out and a new patch filename.');
   const out = flag < 0 ? null : args.splice(flag, 2)[1];
+  const misplaced = args.find(arg => arg.startsWith('--v'));
+  if (misplaced) throw new Error('Unsupported or misplaced ' + misplaced + '. Put one edition first.\n' + editionGuide());
   if (!args.length || args.includes('--help')) {
-    console.log('node pick.mjs --v2 defaults tails [--out selection.patch]');
-    if (!current) console.log('Legacy: node pick.mjs 01 05 pickup [--out selection.patch]');
+    console.log(editionGuide());
+    console.log('node pick.mjs ' + (edition || editions[0]) + ' defaults tails [--out selection.patch]');
+    if (!edition) console.log('Legacy edition for ' + base.commit + '\nnode pick.mjs 01 05 pickup [--out selection.patch]');
     console.log('repairs = all fixes in this edition');
     for (const entry of entries) console.log(entry.id + '  ' + entry.name);
   } else if (args[0] === '--plan') {

@@ -1,64 +1,77 @@
 # Clarity · choose a change
 
-Clarity by **Nick Pyati** · Contributions by **Corey Bricker** · Tested on [Nick’s `57c0094`](https://github.com/npyati/clarity/commit/57c009492eeea657caf396df516a4637cc67e72d)
+Clarity by **Nick Pyati** · Contributions by **Corey Bricker**
 
-**Start with [drafts](v2/patches/drafts.patch).** If the browser runs out of storage while you open a starter, your edits should stay on screen. If the open fails, your filename and the selected starter should stay put too. This repair stands alone.
+**[Try the comparison on Labs](https://labs.bdsg.nl/clarity/compare/)** · [Choose a repair](#fixes) · [Give Claude a starting point](#with-claude-code) · [Explore the instruments](#features)
 
-[Download the kit](https://github.com/dasbeardo/clarity/archive/refs/heads/cbx/clarity-picks.zip) · [Tests and merge notes](v2/README.md) · [Claude Code instructions](CLAUDE.md) · [Machine-readable catalog](v2/catalog.json)
+## Compare first
+
+Try [changing a track’s sound](https://labs.bdsg.nl/clarity/compare/#swap) in First Light. On **horizon**, choose **tines** from the **haze** menu. Should that edit the score immediately, or should you hear it first and decide whether to keep it?
+
+[Phone keys](https://labs.bdsg.nl/clarity/compare/#keys) · [MIDI mapping](https://labs.bdsg.nl/clarity/compare/#mapping) · [Recording](https://labs.bdsg.nl/clarity/compare/#record) · [Help](https://labs.bdsg.nl/clarity/compare/#help) · [Draft safety](https://labs.bdsg.nl/clarity/compare/#drafts) · [Drive listening test](https://labs.bdsg.nl/clarity/compare/#drive)
+
+The trials use temporary scores. Switching versions discards trial edits. Make your picks independently, then use **Review → copy review link** to compare answers side by side. **Copy link** shares just the topic. Notes stay in your browser unless you use **copy summary with notes**.
+
+The [comparison source](https://github.com/dasbeardo/clarity/tree/cbx/clarity-compare/design/compare) pins Nick’s Clarity at `57c0094`, Corey’s fork at `39b6dac` and Together at `119b4da`. The patches below target [Nick’s newer `3b18066`](https://github.com/npyati/clarity/commit/3b18066a94cb0b57297b1099484b14fbc4277e56). Use this guide for patches on that revision. The links inside the trials correspond to the older snapshots.
 
 ## Fixes
 
-Pick any row. The first link opens a patch against the tested base. Some choices touch the same source or compiled audio file. The [picker](#make-one-patch) handles that overlap.
+**I’d start with [drafts](v3/patches/drafts.patch).** Try the [full-storage example](https://labs.bdsg.nl/clarity/compare/#drafts). Bells was saved at volume 12, then edited to 38. If the browser can’t keep the edit when you open Dusk, the score should stay open at 38 with a way to save it to a file.
+
+[Download the kit](https://github.com/dasbeardo/clarity/archive/refs/heads/cbx/clarity-picks.zip) · [Tests and merge notes](v3/README.md) · [Claude Code instructions](CLAUDE.md) · [Machine-readable catalog](v3/catalog.json)
+
+Each row opens a standalone patch. To combine choices, [make one patch](#make-one-patch) so the shared files fit together.
 
 | Editing and saving | What to check |
 | --- | --- |
-| [drafts](v2/patches/drafts.patch) | Protect named and unnamed edits, Go Back, file imports, share links and Reset when storage is full or blocked. [Recovery checks](https://github.com/dasbeardo/clarity/blob/65f3cfa1dcafa559da134fff7c86f818822cc0c7/docs/draft-safety.md) |
-| [caret](v2/patches/caret.patch) | Select a few words, then switch scores. The new score should open with a valid cursor at its start. |
-| [tray](v2/patches/tray.patch) | Remove a stray merge separator that invalidates the layout rule for the component tray. |
+| [drafts](v3/patches/drafts.patch) | Preserve named and unnamed edits through failed switches, Go Back, imports, share links and Reset. [Recovery checks](https://github.com/dasbeardo/clarity/blob/cbx/clarity-repairs-v2/docs/draft-safety.md) |
+| [caret](v3/patches/caret.patch) | Select a few words, then switch scores. The new score should open with a valid cursor at its start. |
+| [tray](v3/patches/tray.patch) | Remove a stray merge separator that invalidates the layout rule for the component tray. |
 
 | Sound and playback | What to check |
 | --- | --- |
-| [defaults](v2/patches/defaults.patch) | Delete a filter frequency or delay feedback line while playing. The sound should return to its default as it does on a fresh load. |
-| [tails](v2/patches/tails.patch) | Let filter and drive audio decay through a gap. A retired stereo channel should stay quiet when it returns. |
-| [guards](v2/patches/guards.patch) | Keep an invalid sample or failed block from silencing the next notes. The Rust sources and matching WebAssembly travel together. |
+| [defaults](v3/patches/defaults.patch) | Delete a filter frequency or delay feedback line while playing. The sound should return to its default as it does on a fresh load. |
+| [tails](v3/patches/tails.patch) | Let filter and drive audio decay through a gap. A retired stereo channel should stay quiet when it returns. |
+| [guards](v3/patches/guards.patch) | Keep an invalid sample or failed block from silencing the next notes. The Rust sources and matching WebAssembly travel together. |
 
 | Listen before adopting | What changes |
 | --- | --- |
-| [room](v2/patches/room.patch) | Preserve the reverb modulation range at 176.4 and 192 kHz. |
-| [drive](v2/patches/drive.patch) | Align the clean and distorted paths at partial mix to reduce cancellation. |
-| [tremolo](v2/patches/tremolo.patch) | Put the existing optional limiter after tremolo so the modulation cannot boost peaks past it. |
+| [room](v3/patches/room.patch) | Preserve the reverb modulation range at 176.4 and 192 kHz. |
+| [drive](v3/patches/drive.patch) | Align the clean and distorted paths at partial mix to reduce cancellation. [Hear the attack of the first high A](https://labs.bdsg.nl/clarity/compare/#drive). |
+| [tremolo](v3/patches/tremolo.patch) | Put the existing optional limiter after tremolo so the modulation cannot boost peaks past it. |
 
-The [repairs branch](https://github.com/dasbeardo/clarity/tree/cbx/clarity-repairs-v2) contains all nine as individual commits. All nine work with Clarity’s own instruments. No additional voices, dependencies or changes to the score language are required. Nick’s recent changes already keep the processors alive through rests and bound the tested expressions. We left those earlier patches out.
+The [repairs branch](https://github.com/dasbeardo/clarity/tree/cbx/clarity-repairs-v2) combines all nine with Nick’s latest Rust changes. Its branch name stayed the same across the update. **Use the v3 picker for individual repairs on `3b18066`**, especially `guards` and `room`, which include the rebuilt kernel. All nine work with Clarity’s own instruments and existing score language.
 
 ## With Claude Code
 
-Copy this from the Clarity checkout and add your chosen IDs.
+Paste this into Claude Code in your Clarity checkout. Replace the last two IDs with your picks.
 
-> Review Corey Bricker’s Clarity kit at https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks. Read README.md, CLAUDE.md and v2/catalog.json on that branch. Compare my checkout with Nick’s 57c0094. Identify equivalent fixes already present, explain any overlap and show me what you recommend before editing. Keep the kit outside my app. Start with drafts and caret.
+> Review Corey Bricker’s Clarity kit at https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks. Read README.md and CLAUDE.md on that branch. Check my HEAD and select the matching catalog. The comparison at https://labs.bdsg.nl/clarity/compare/ shows the earlier snapshots. Check my current code for equivalent fixes and explain any overlap before editing. Keep the kit outside the app. Start with drafts and caret.
 
 ## Make one patch
 
-Use Node 22 and recent Git. Work on a clean local experiment. From the Clarity checkout, put the kit beside it.
+Use Node 22 and recent Git. From a clean experimental checkout of Clarity, put the kit beside it and check the revision.
 
 ```sh
+git rev-parse HEAD
 git clone --depth 1 --single-branch --branch cbx/clarity-picks https://github.com/dasbeardo/clarity.git ../clarity-picks
-node ../clarity-picks/pick.mjs --v2 --plan drafts caret
-node ../clarity-picks/pick.mjs --v2 drafts caret
+node ../clarity-picks/pick.mjs --v3 --plan drafts caret
 ```
 
-The plan works on any revision. The preview uses a temporary index against committed `HEAD` and requires the tested base. On a newer version, review the relevant tests and port only the behavior still missing. For a matching base, these commands save and inspect one patch.
+The plan works on any revision. On `3b18066`, preview the edits against committed `HEAD` using a temporary Git index. Then write and check one patch.
 
 ```sh
-node ../clarity-picks/pick.mjs --v2 drafts caret --out ../score-safety.patch
+node ../clarity-picks/pick.mjs --v3 drafts caret
+node ../clarity-picks/pick.mjs --v3 drafts caret --out ../score-safety.patch
 git apply --stat ../score-safety.patch
 git apply --check --whitespace=error ../score-safety.patch
 ```
 
-After review, apply it with `git apply ../score-safety.patch`. With the lockfile dependencies installed, run `npm test` and `npm run build`. Use [the checks for each repair](v2/README.md), especially for changes to Rust.
+After review, apply it with `git apply ../score-safety.patch`. With the lockfile dependencies installed, run `npm test` and `npm run build`. Use [the checks for each repair](v3/README.md). On a different revision, check [earlier editions](#earlier-editions) or use the plan to port only the behavior still missing.
 
 ## Features
 
-[Unified](https://github.com/dasbeardo/clarity/tree/cbx/clarity-unified) combines Nick’s December changes and the playable experiments. [Code map and rehearsal](https://github.com/dasbeardo/clarity/blob/119b4da196542f80ff96c760a1c30971f93899fc/docs/UNIFIED.md) · [Earlier playable checkpoint](https://github.com/dasbeardo/clarity/tree/39b6dac2be05f57140c3dcadd9b7da4e12671076)
+[Unified](https://github.com/dasbeardo/clarity/tree/cbx/clarity-unified) combines Nick’s editor and engine with the playable experiments. Nick’s `3b18066` update optimizes the filter and adds band-limited oscillators and a complete oscillator voice to the Rust crate for native use. The web app still uses the browser’s oscillators for those sounds. [Code map and rehearsal](https://github.com/dasbeardo/clarity/blob/cbx/clarity-unified/docs/UNIFIED.md)
 
 | Try | What’s included |
 | --- | --- |
@@ -74,6 +87,9 @@ After review, apply it with `git apply ../score-safety.patch`. With the lockfile
 
 Daybreak is an original Clarity starter. Its score and the **dawn** control use those two voices. The [h1 notes](H1.md) explain where the sounds came from and what the FM-1 community builds.
 
-## Earlier selections
+## Earlier editions
 
-The [original 16 fixes](fixes/README.md), [feature patches](features/README.md) and [Live](LIVE.md) target `fad9ae3`, before the Rust engine. The [earlier guide](EARLIER.md) preserves the original numbers, links and picker commands. Use one edition at a time.
+- On `57c0094`, use [v2](v2/README.md) with `--v2`. The nine IDs are the same. The compiled audio files differ.
+- On `fad9ae3`, use the [original guide](EARLIER.md) for the [16 fixes](fixes/README.md), [feature patches](features/README.md) and [Live](LIVE.md) from before the Rust engine.
+
+Choose one edition for the target revision.

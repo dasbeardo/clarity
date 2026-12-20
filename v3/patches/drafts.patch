@@ -1,0 +1,564 @@
+diff --git a/docs/draft-safety.md b/docs/draft-safety.md
+new file mode 100644
+index 0000000..84207aa
+--- /dev/null
++++ b/docs/draft-safety.md
+@@ -0,0 +1,21 @@
++# Keep an edited score through a switch
++
++This repair was tested on Clarity at `57c0094` and `3b18066`. It covers the instrument library, starters, imported files, share links, Reset to Seed Document and Go Back. It needs no engine changes or new dependencies.
++
++## What to preserve when merging
++
++- In `src/instruments.js`, `loadDraft()` restores the text and the saved instrument name together. Old drafts use the separate `clarity.currentInstrument` key. An empty document counts as a draft. `autosave(text)` writes both values to `clarity.doc` in one operation and then updates the old name key for compatibility.
++- The selected name belongs to the current tab. Two tabs can still edit the same named instrument. The library has no conflict resolution or version history.
++- In `src/app.js`, call `keepCurrent(text, skip)` before changing the editor or its name. A result with `failed` set means the current text must stay open. A null result means the text is blank or easily reopened. On Go Back, retain the temporary copy until the restored draft is safely written.
++- `switchTo` returns false on failure. File names and the phone's selected starter must follow a successful switch. In `src/ui/layout.js`, check that result before moving the highlight.
++- When storage is blocked the editor can still play and edit. Use **Save to File** to keep a copy before closing the tab. A download cannot free browser storage or confirm that the browser saved a file.
++
++## Verification
++
++Run `npm test -- test/instruments.test.js`, then `npm test` and `npm run build`. Try these checks on a disposable browser profile with disposable scores.
++
++1. Save an instrument, change its text and simulate a quota error on storage writes. Open a starter. The edits, name and selection stay put. The library still holds the original saved version.
++2. Try Reset and drop a different file. Both should leave the current score and download name intact. Retry with storage available.
++3. Open a starter over an unnamed draft. Edit the starter, refuse writes and choose **go back**. Both documents survive. Restore writes and choose **try again**. The original reopens and the edited starter is in the library.
++4. Open a share link over a named draft, return and reload. Check the name and text together. Also reload immediately after typing to check the last edit.
++5. Block access to the storage getter entirely. The editor still opens. An unsaved custom score stays in place if a starter cannot be opened safely.
+diff --git a/src/app.js b/src/app.js
+index 5e8ec47..fb7b8ad 100755
+--- a/src/app.js
++++ b/src/app.js
+@@ -87,32 +87,17 @@ function initializeNewArchitecture() {
+ // DOCUMENT PERSISTENCE
+ // ============================================================================
+ 
+-const DOC_STORAGE_KEY = 'clarity.doc';
++const library = createLibrary();
++let warnedAboutAutosave = false;
+ 
+-// Autosave is best-effort; the text itself is the source of truth, so a
+-// restored document with errors is shown with inline markers, never discarded
+ function autosaveDocument(text) {
+-  try {
+-    localStorage.setItem(DOC_STORAGE_KEY, JSON.stringify({
+-      version: 1,
+-      text,
+-      savedAt: Date.now(),
+-    }));
+-  } catch (e) {
+-    // Storage full or denied — keep playing without persistence
+-  }
+-}
+-
+-function loadSavedDocument() {
+-  try {
+-    const raw = localStorage.getItem(DOC_STORAGE_KEY);
+-    if (!raw) return null;
+-    const saved = JSON.parse(raw);
+-    return typeof saved.text === 'string' ? saved.text : null;
+-  } catch (e) {
+-    console.warn('Saved document unreadable, starting from seed:', e);
+-    return null;
++  const saved = library.autosave(text);
++  if (saved) warnedAboutAutosave = false;
++  else if (!warnedAboutAutosave && text.trim() && !replaceableTexts().includes(text)) {
++    flashStatus('autosave unavailable · use Save to File', 6000);
++    warnedAboutAutosave = true;
+   }
++  return saved;
+ }
+ 
+ // Shared instruments travel in the URL fragment (#doc=..., src/share.js)
+@@ -1135,7 +1120,6 @@ function stopRecording(format = 'compressed') {
+ // Instrument: <name>" switches. Switching away saves the current named
+ // instrument first, so flipping between instruments never loses edits.
+ 
+-const library = createLibrary();
+ let paletteCommands = null; // the palette's live list; instrument entries are refreshed in place
+ 
+ // A file opened from disk shows its name until it is saved under one
+@@ -1210,6 +1194,7 @@ function storeInstrument(view, name) {
+     return;
+   }
+   library.setCurrent(name);
++  autosaveDocument(view.state.doc.toString());
+   fileName = null;
+   showInstrumentName();
+   refreshInstrumentCommands();
+@@ -1226,27 +1211,31 @@ const replaceableTexts = () => [SEED_DOCUMENT, ...PRESETS.map(p => p.doc)];
+  * `name` is the instrument being opened (null for a share link, starter or
+  * the seed). `opened` describes it for the notice.
+  */
+-function switchTo(view, name, text, { opened = null } = {}) {
++function switchTo(view, name, text, { opened = null, file = null } = {}) {
++  if (text === null) {
++    showNotice("That instrument isn't available. Your work is still here.");
++    return false;
++  }
+   const prevName = library.current();
+   const prevText = view.state.doc.toString();
+-  if (prevText === text && prevName === name) return true;
++  if (prevName === name && (name !== null || prevText === text)) {
++    // A file may have the same contents as the editor under a new name.
++    fileName = file;
++    showInstrumentName();
++    return true;
++  }
+ 
+-  let kept = null;
+-  if (prevName && library.has(prevName)) {
+-    library.save(prevName, prevText);
+-    kept = { name: prevName, named: true, created: false };
+-  } else {
+-    const result = library.keepUnnamed(prevText, { skip: replaceableTexts() });
+-    if (result?.failed) {
+-      showNotice('Your work couldn\'t be kept (the browser\'s storage is full), so it was not replaced. Save or copy it first.');
+-      return true;
+-    }
+-    if (result) kept = { ...result, named: false };
++  const kept = library.keepCurrent(prevText, replaceableTexts());
++  if (kept?.failed) {
++    showNotice("Couldn't keep your edits in the browser. Your work is still here. Use Save to File or copy the text.");
++    return false;
+   }
+ 
++  const previousFile = fileName;
+   library.setCurrent(name);
+-  fileName = null;
++  fileName = file;
+   replaceDocument(view, text);
++  autosaveDocument(text);
+   showInstrumentName();
+   refreshInstrumentCommands();
+ 
+@@ -1254,7 +1243,8 @@ function switchTo(view, name, text, { opened = null } = {}) {
+   if (opened) parts.push(`Opened ${opened}.`);
+   if (kept && !kept.named) parts.push(`Yours is kept as "${kept.name}".`);
+   if (parts.length && kept) {
+-    showNotice(parts.join(' '), { actions: [{ label: 'go back', run: () => goBack(view, kept, text) }] });
++    const back = () => goBack(view, kept, text, previousFile);
++    showNotice(parts.join(' '), { actions: [{ label: 'go back', run: back }] });
+   } else if (parts.length) {
+     hideNotice();
+     flashStatus(`opened ${opened}`, 3000);
+@@ -1264,24 +1254,24 @@ function switchTo(view, name, text, { opened = null } = {}) {
+   return true;
+ }
+ 
+-// One click back to the work a switch replaced. The document it replaced
+-// is kept in turn only if it was changed since it was opened.
+-function goBack(view, kept, openedText) {
++// One click back to the work a switch replaced. Keep the current document
++// in turn if it changed. Leave the original backup in place on failure.
++function goBack(view, kept, openedText, previousFile) {
+   const text = library.get(kept.name);
+-  if (text === null) return;
++  if (text === null || library.current() === kept.name) return;
+   const nowText = view.state.doc.toString();
+-  const nowName = library.current();
+-  if (nowName && library.has(nowName)) library.save(nowName, nowText);
+-  else if (nowText !== openedText) library.keepUnnamed(nowText, { skip: replaceableTexts() });
+-
+-  if (kept.named) {
+-    library.setCurrent(kept.name);
+-  } else {
+-    library.setCurrent(null);
+-    if (kept.created) library.remove(kept.name); // back to exactly where it was
++  const needsSave = library.current() !== null || nowText !== openedText;
++  if (needsSave && library.keepCurrent(nowText, replaceableTexts())?.failed) {
++    showNotice("Couldn't keep your edits. Your work is still here. Use Save to File or try again.", {
++      actions: [{ label: 'try again', run: () => goBack(view, kept, openedText, previousFile) }],
++    });
++    return;
+   }
+-  fileName = null;
++
++  library.setCurrent(kept.named ? kept.name : null);
++  fileName = previousFile;
+   replaceDocument(view, text);
++  if (autosaveDocument(text) && kept.created) library.remove(kept.name);
+   showInstrumentName();
+   refreshInstrumentCommands();
+ }
+@@ -1316,7 +1306,7 @@ function refreshInstrumentCommands() {
+       instrument: true,
+       name: `Open Instrument: ${name}`,
+       description: 'Switch to this saved instrument (the current one is saved first)',
+-      run: (view) => switchTo(view, name, library.get(name) ?? ''),
++      run: (view) => switchTo(view, name, library.get(name)),
+     });
+     paletteCommands.push({
+       instrument: true,
+@@ -1327,7 +1317,11 @@ function refreshInstrumentCommands() {
+           name: `Delete "${name}"`,
+           description: 'Remove it from your library (this can\'t be undone)',
+           run: () => {
+-            library.remove(name);
++            if (!library.remove(name)) {
++              showNotice("Couldn't delete this instrument from the browser.");
++              return;
++            }
++            autosaveDocument(getDocumentText());
+             showInstrumentName();
+             refreshInstrumentCommands();
+             flashStatus('deleted');
+@@ -1358,9 +1352,7 @@ async function openFile(file) {
+     flashStatus(result.error, 4000);
+     return;
+   }
+-  switchTo(editorView, null, result.text, { opened: `"${file.name}"` });
+-  fileName = nameFromFileName(file.name);
+-  showInstrumentName();
++  switchTo(editorView, null, result.text, { opened: `"${file.name}"`, file: nameFromFileName(file.name) });
+ }
+ 
+ function chooseFile() {
+@@ -1523,15 +1515,8 @@ function createAppEditor(initialDoc) {
+     },
+     {
+       name: 'Reset to Seed Document',
+-      description: 'Discard the saved document and restore the built-in example',
+-      run: (view) => {
+-        try {
+-          localStorage.removeItem(DOC_STORAGE_KEY);
+-        } catch (e) {
+-          // Storage denied — still rebuild from seed
+-        }
+-        switchTo(view, null, SEED_DOCUMENT, { opened: 'the seed document' });
+-      },
++      description: 'Keep your work and restore the built-in example',
++      run: (view) => switchTo(view, null, SEED_DOCUMENT, { opened: 'the seed document' }),
+     },
+     {
+       name: 'Format Document',
+@@ -1655,7 +1640,7 @@ document.addEventListener('DOMContentLoaded', () => {
+ 
+     // The saved document, else the seed. A share link then opens over it
+     // as its own instrument, keeping the saved work in the library
+-    const saved = loadSavedDocument();
++    const saved = library.loadDraft();
+     createAppEditor(saved !== null ? saved : SEED_DOCUMENT);
+     sequencer = createSequencer({
+       engine: audioEngine, view: editorView, flush: flushSync, updateDisplay: updateNoteDisplay,
+@@ -1670,14 +1655,19 @@ document.addEventListener('DOMContentLoaded', () => {
+       getColors: () => currentSectionColors,
+     });
+ 
+-    // First parse + panel + audio configuration
+-    syncUIFromText();
++    // First parse + panel + audio configuration. An unreadable draft
++    // must not be overwritten with the seed just by opening the page.
++    applyParseResult(parser.parse(getDocumentText()));
+     refreshStatus();
+ 
+     // Claude panel (dev server only — hides itself in production builds)
+     document.getElementById('help-trigger')?.addEventListener('click', toggleHelp);
+     wireTopBar();
+     wireFileDrop();
++    // A reload can beat the typing debounce.
++    window.addEventListener('pagehide', () => {
++      if (syncTimer !== null) autosaveDocument(getDocumentText());
++    });
+     connectMIDIIfAllowed();
+     initLayout({
+       starters: PRESETS.map(preset => ({
+diff --git a/src/instruments.js b/src/instruments.js
+index 0d330a2..8c78e54 100644
+--- a/src/instruments.js
++++ b/src/instruments.js
+@@ -9,6 +9,12 @@
+  */
+ const LIBRARY_KEY = 'clarity.instruments';
+ const CURRENT_KEY = 'clarity.currentInstrument';
++const DOC_KEY = 'clarity.doc';
++
++// The getter itself can throw when the browser blocks site storage.
++function browserStorage() {
++  try { return globalThis.localStorage; } catch { return null; }
++}
+ 
+ // A null-prototype map, so a name like "__proto__" or "constructor" is
+ // just a name
+@@ -16,16 +22,17 @@ function read(storage) {
+   const library = Object.create(null);
+   try {
+     const raw = storage.getItem(LIBRARY_KEY);
+-    const parsed = raw ? JSON.parse(raw) : null;
+-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+-      for (const name of Object.keys(parsed)) {
+-        if (typeof parsed[name] === 'string') library[name] = parsed[name];
+-      }
++    if (raw === null) return library;
++    const parsed = JSON.parse(raw);
++    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
++    for (const name of Object.keys(parsed)) {
++      if (typeof parsed[name] === 'string') library[name] = parsed[name];
+     }
+-  } catch (e) {
+-    // Corrupt storage reads as an empty library
++    return library;
++  } catch {
++    // Don't overwrite an unreadable library with a new, empty one.
++    return null;
+   }
+-  return library;
+ }
+ 
+ function write(storage, library) {
+@@ -48,33 +55,70 @@ export function untitledName(date, names) {
+   }
+ }
+ 
+-export function createLibrary(storage = globalThis.localStorage) {
++export function createLibrary(storage = browserStorage()) {
++  // The name belongs to this tab's text. A switch in another tab must
++  // never redirect a later save to a different instrument.
++  let currentName = null;
+   return {
++    loadDraft() {
++      try {
++        const draft = JSON.parse(storage.getItem(DOC_KEY));
++        if (typeof draft?.text !== 'string') return null;
++        // Earlier drafts kept the name in a separate key.
++        let name = draft.name;
++        if (!Object.hasOwn(draft, 'name')) {
++          try { name = storage.getItem(CURRENT_KEY); } catch { /* still restore the text */ }
++        }
++        currentName = typeof name === 'string' && this.has(name) ? name : null;
++        return draft.text;
++      } catch {
++        return null;
++      }
++    },
++    autosave(text) {
++      try {
++        // One write keeps a failed autosave from pairing the previous
++        // text with the new name on reload.
++        storage.setItem(DOC_KEY, JSON.stringify({ version: 1, text, name: currentName, savedAt: Date.now() }));
++      } catch {
++        return false;
++      }
++      // Older builds on this origin still read the separate name. Only
++      // update that hint after the draft itself was safely stored.
++      try {
++        if (currentName) storage.setItem(CURRENT_KEY, currentName);
++        else storage.removeItem(CURRENT_KEY);
++      } catch { /* the new record is self-contained */ }
++      return true;
++    },
+     names() {
+-      return Object.keys(read(storage)).sort((a, b) => a.localeCompare(b));
++      return Object.keys(read(storage) ?? {}).sort((a, b) => a.localeCompare(b));
+     },
+     get(name) {
+       const library = read(storage);
+-      return Object.hasOwn(library, name) ? library[name] : null;
++      return library?.[name] ?? null;
+     },
+     has(name) {
+-      return Object.hasOwn(read(storage), name);
++      return this.get(name) !== null;
+     },
+     save(name, doc) {
+       const library = read(storage);
++      if (!library) return false;
+       library[name] = doc;
+       return write(storage, library);
+     },
+     remove(name) {
+       const library = read(storage);
++      if (!library) return false;
+       delete library[name];
+-      if (this.current() === name) this.setCurrent(null);
+-      return write(storage, library);
++      if (!write(storage, library)) return false;
++      if (currentName === name) currentName = null;
++      return true;
+     },
+     /** The name a document is saved under, if any (first by name) */
+     findByText(doc) {
+       const library = read(storage);
+-      return this.names().find(name => library[name] === doc) ?? null;
++      return this.names().find(name => library?.[name] === doc) ?? null;
+     },
+     /**
+      * Keep unnamed work before something replaces it. Returns
+@@ -90,20 +134,17 @@ export function createLibrary(storage = globalThis.localStorage) {
+       const name = untitledName(date, this.names());
+       return this.save(name, doc) ? { name, created: true } : { name: null, failed: true };
+     },
+-    current() {
+-      try {
+-        return storage.getItem(CURRENT_KEY) || null;
+-      } catch (e) {
+-        return null;
+-      }
+-    },
+-    setCurrent(name) {
+-      try {
+-        if (name) storage.setItem(CURRENT_KEY, name);
+-        else storage.removeItem(CURRENT_KEY);
+-      } catch (e) {
+-        // Storage denied: switching still works for this session
++    /** Keep edits before replacing the text, in either direction. */
++    keepCurrent(doc, skip = []) {
++      const saved = currentName ? this.get(currentName) : null;
++      if (saved !== null) {
++        if (saved !== doc && !this.save(currentName, doc)) return { failed: true };
++        return { name: currentName, named: true, created: false };
+       }
++      const kept = this.keepUnnamed(doc, { skip });
++      return kept ? { ...kept, named: false } : null;
+     },
++    current() { return currentName; },
++    setCurrent(name) { currentName = name; },
+   };
+ }
+diff --git a/src/ui/layout.js b/src/ui/layout.js
+index d95752a..57eb08c 100644
+--- a/src/ui/layout.js
++++ b/src/ui/layout.js
+@@ -28,7 +28,7 @@ export function layoutFor(width) {
+ const PANES = ['text', 'panel', 'scope'];
+ 
+ /**
+- * @param {{ starters?: { name: string, description?: string, run: () => void }[] }} opts
++ * @param {{ starters?: { name: string, description?: string, run: () => boolean }[] }} opts
+  */
+ export function initLayout({ starters = [] } = {}) {
+   const root = document.documentElement;
+@@ -68,9 +68,9 @@ export function initLayout({ starters = [] } = {}) {
+       button.textContent = name;
+       if (description) button.title = description;
+       button.addEventListener('click', () => {
++        if (run() === false) return;
+         for (const b of starterRow.children) b.removeAttribute('aria-current');
+         button.setAttribute('aria-current', 'true');
+-        run();
+       });
+       return button;
+     }));
+diff --git a/test/instruments.test.js b/test/instruments.test.js
+index 6084ca3..1424016 100644
+--- a/test/instruments.test.js
++++ b/test/instruments.test.js
+@@ -111,3 +111,118 @@ describe('Share links', () => {
+     expect(sharePayload('')).toBe(null);
+   });
+ });
++
++describe('Drafts and document switches', () => {
++  const full = () => { throw new Error('quota'); };
++
++  it('survives the localStorage getter itself throwing', () => {
++    const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
++    try {
++      Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: full });
++      const lib = createLibrary();
++      expect(lib.loadDraft()).toBe(null);
++      expect(lib.names()).toEqual([]);
++      expect(lib.autosave('edited')).toBe(false);
++      expect(lib.keepCurrent('edited')).toMatchObject({ failed: true });
++      expect(lib.keepCurrent('seed', ['seed'])).toBe(null);
++    } finally {
++      if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
++      else delete globalThis.localStorage;
++    }
++  });
++
++  it('does not replace an unreadable library or report a successful delete', () => {
++    const storage = memoryStorage();
++    const lib = createLibrary(storage);
++    storage.setItem('clarity.instruments', '{broken');
++    expect(lib.save('bells', 'new')).toBe(false);
++    expect(lib.remove('bells')).toBe(false);
++    expect(storage.getItem('clarity.instruments')).toBe('{broken');
++  });
++
++  it('restores an earlier draft, including an empty edit, then keeps the name with the text', () => {
++    const storage = memoryStorage();
++    const lib = createLibrary(storage);
++    lib.save('bells', 'old');
++    storage.setItem('clarity.doc', JSON.stringify({ version: 1, text: '' }));
++    storage.setItem('clarity.currentInstrument', 'bells');
++    expect(lib.loadDraft()).toBe('');
++    expect(lib.current()).toBe('bells');
++    lib.setCurrent(null);
++    expect(lib.autosave('unnamed')).toBe(true);
++    expect(storage.getItem('clarity.currentInstrument')).toBe(null);
++    const reopened = createLibrary(storage);
++    expect(reopened.loadDraft()).toBe('unnamed');
++    expect(reopened.current()).toBe(null);
++  });
++
++  it('keeps the previous name and text together if the next autosave fails', () => {
++    const storage = memoryStorage();
++    const lib = createLibrary(storage);
++    lib.save('bells', 'old');
++    lib.setCurrent('bells');
++    lib.autosave('edited');
++    storage.setItem = full;
++    lib.setCurrent(null);
++    expect(lib.autosave('starter')).toBe(false);
++    expect(storage.getItem('clarity.currentInstrument')).toBe('bells');
++    expect(lib.current()).toBe(null);
++    const reopened = createLibrary(storage);
++    expect(reopened.loadDraft()).toBe('edited');
++    expect(reopened.current()).toBe('bells');
++  });
++
++  it('recovers the text even if an old draft’s separate name cannot be read', () => {
++    const storage = memoryStorage();
++    storage.setItem('clarity.doc', JSON.stringify({ version: 1, text: 'unfinished' }));
++    const read = storage.getItem;
++    storage.getItem = key => key === 'clarity.currentInstrument' ? full() : read(key);
++    const lib = createLibrary(storage);
++    expect(lib.loadDraft()).toBe('unfinished');
++    expect(lib.current()).toBe(null);
++  });
++
++  it('does not move a save to a name chosen in another tab', () => {
++    const storage = memoryStorage();
++    const a = createLibrary(storage);
++    const b = createLibrary(storage);
++    a.save('bass', 'one');
++    b.save('lead', 'two');
++    a.setCurrent('bass');
++    b.setCurrent('lead');
++    b.autosave('two');
++    expect(a.keepCurrent('three')).toMatchObject({ name: 'bass', named: true });
++    expect(b.get('lead')).toBe('two');
++    expect(a.get('bass')).toBe('three');
++  });
++
++  it('blocks a switch on a failed named save and leaves an unchanged score switchable', () => {
++    const storage = memoryStorage();
++    const lib = createLibrary(storage);
++    lib.save('bells', 'original');
++    lib.setCurrent('bells');
++    storage.setItem = full;
++    expect(lib.keepCurrent('edit')).toMatchObject({ failed: true });
++    expect(lib.remove('bells')).toBe(false);
++    expect(lib.get('bells')).toBe('original');
++    expect(lib.current()).toBe('bells');
++    expect(lib.keepCurrent('original')).toMatchObject({ name: 'bells', named: true });
++  });
++
++  it('a failed Go Back leaves both the temporary copy and the latest draft recoverable', () => {
++    const storage = memoryStorage();
++    const lib = createLibrary(storage);
++    const kept = lib.keepCurrent('my draft');
++    expect(kept).toMatchObject({ named: false, created: true });
++    lib.autosave('edited starter');
++    const write = storage.setItem;
++    storage.setItem = full;
++    expect(lib.keepCurrent('edited starter', ['starter'])).toMatchObject({ failed: true });
++    expect(lib.get(kept.name)).toBe('my draft');
++    expect(createLibrary(storage).loadDraft()).toBe('edited starter');
++    storage.setItem = write;
++    const retry = lib.keepCurrent('edited starter', ['starter']);
++    expect(lib.get(retry.name)).toBe('edited starter');
++    expect(lib.get(kept.name)).toBe('my draft');
++  });
++});

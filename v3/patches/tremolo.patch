@@ -1,0 +1,89 @@
+diff --git a/src/engine/engine.js b/src/engine/engine.js
+index c97784d..b1a1920 100644
+--- a/src/engine/engine.js
++++ b/src/engine/engine.js
+@@ -11,8 +11,8 @@
+  * note can no longer strand voices.
+  *
+  * Node topology:
+- *   voices -> busIn -> [compressor?] -> [filter?] -> [effect?] -> [limiter?]
+- *          -> [tremolo?] -> chainOut -> masterGain -> destination
++ *   voices -> busIn -> [compressor?] -> [filter?] -> [effect?] -> [tremolo?]
++ *          -> [limiter?] -> chainOut -> masterGain -> destination
+  * busIn and masterGain are permanent (voices connect to busIn; the
+  * visualizer taps masterGain). When the chain's structure changes (a
+  * processor added, removed, retyped or rewired), a new chain is built
+@@ -180,9 +180,10 @@ export class AudioEngine {
+     const refs = this._masterRefs();
+     const chain = { processors: [], modulators: [], signature: this._chainSignature() };
+ 
+-    // busIn -> [compressor] -> [filter] -> [effect] -> [limiter] -> [tremolo] -> out
++    // busIn -> [compressor] -> [filter] -> [effect] -> [tremolo] -> [limiter] -> out
+     let tail = this.busIn;
+     const append = (name, processor) => {
++      chain.first ??= processor.input;
+       tail.connect(processor.input);
+       tail = processor.output;
+       chain.processors.push({ name, processor });
+@@ -194,7 +195,6 @@ export class AudioEngine {
+       const processor = createProcessor(ctx, this.store, component, null, { when: t, env: this._masterEnv() });
+       if (processor) append(name, processor);
+     }
+-    if (this._masterSetting('limiter') === 'on') append(null, createLimiter(ctx));
+ 
+     const mods = this._masterVolumeModulations();
+     if (mods.length) {
+@@ -206,11 +206,14 @@ export class AudioEngine {
+         modulator.connect(tremolo.gain, 'percentage', 1, t, () => amountOf(this.store, mod, null));
+         chain.modulators.push(modulator);
+       }
++      chain.first ??= tremolo;
+       tail.connect(tremolo);
+       tail = tremolo;
+       chain.tremolo = tremolo;
+     }
+ 
++    if (this._masterSetting('limiter') === 'on') append(null, createLimiter(ctx));
++
+     // Crossfade: the new chain fades in as the old one fades out
+     chain.out = ctx.createGain();
+     tail.connect(chain.out);
+@@ -234,7 +237,7 @@ export class AudioEngine {
+   }
+ 
+   _disposeChain(chain) {
+-    const first = chain.processors[0]?.processor.input || chain.tremolo || chain.out;
++    const first = chain.first || chain.out;
+     try { this.busIn.disconnect(first); } catch (e) { /* fine */ }
+     for (const { processor } of chain.processors) processor.dispose();
+     for (const modulator of chain.modulators) modulator.dispose();
+diff --git a/test/engine.test.js b/test/engine.test.js
+index b163641..60bba9c 100644
+--- a/test/engine.test.js
++++ b/test/engine.test.js
+@@ -511,6 +511,25 @@ describe('Filter sweeps', () => {
+     expect(TRIGGER_SCHEMAS.master.attributes.volume.modulationTiming).toBe('live');
+   });
+ 
++  it('limits master tremolo peaks and removes the right input on a swap', () => {
++    vi.useFakeTimers();
++    try {
++      const doc = lines('oscillator a', 'lfo wob', '  rate 2', '  depth 100',
++        'master', '  volume 80', '    modulation wob', '  limiter on');
++      const { engine, reparse } = setup(doc);
++      const { tremolo } = engine._chain;
++      const limiter = engine.busProcessors[0].processor;
++      expect(engine.busIn.connections).toContain(tremolo);
++      expect(tremolo.connections).toContain(limiter.input);
++      expect(limiter.output.connections).toContain(engine._chain.out);
++      reparse('oscillator a');
++      vi.advanceTimersByTime(500);
++      expect(engine.busIn.connections).toEqual([engine._chain.out]);
++    } finally {
++      vi.useRealTimers();
++    }
++  });
++
+   it('modulation on master volume is a tremolo on the output', () => {
+     const doc = lines('oscillator a', '  wave sine', 'lfo wob', '  rate 4', '  depth 30',
+       'master', '  volume 80', '    modulation wob');
