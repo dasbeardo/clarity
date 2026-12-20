@@ -1,10 +1,12 @@
 # Focused editor study
 
-This local experiment starts at Unified `3f43a23`, which already includes Nick Pyati’s [Clarity at `3b18066`](https://github.com/npyati/clarity/commit/3b18066a94cb0b57297b1099484b14fbc4277e56). The [Labs comparison](https://labs.bdsg.nl/clarity/compare/) is still a set of three earlier snapshots. Use [the integration notes](UNIFIED.md) for the engine, draft recovery and the original fork features.
+The `cbx/clarity-focused` branch starts at Unified `3f43a23`, which already includes Nick Pyati’s [Clarity at `3b18066`](https://github.com/npyati/clarity/commit/3b18066a94cb0b57297b1099484b14fbc4277e56). The [Labs comparison](https://labs.bdsg.nl/clarity/compare/) is still a set of three earlier snapshots. Use [the integration notes](UNIFIED.md) for the engine, draft recovery and the original fork features.
 
-## Play it
+This checkpoint preserves the editor and audio from `5edb560`. Nick’s later [Rust synth and palette updates through `ce25657`](https://github.com/npyati/clarity/compare/3b18066a94cb0b57297b1099484b14fbc4277e56...ce256572f9976a2b2e0762773132c16c4533c8b8) are separate. Test those changes on a fresh integration branch before drawing conclusions about the newer engine.
 
-Run these commands in this checkout. Each build replaces `dist/`. Build the focused version last.
+## Play it locally
+
+For a separate checkout, run `git clone --branch cbx/clarity-focused https://github.com/dasbeardo/clarity.git clarity-focused` and `cd clarity-focused`. Run the following commands from the checkout root. Each build replaces `dist/`. Build the focused version last.
 
 ```sh
 npm ci
@@ -24,7 +26,7 @@ npm run preview -- --config vite.unified.config.js --mode focused --host 127.0.0
 
 ## What to take
 
-The commits below are local. Each row describes a single change. The clock fix is the only one tested as a standalone patch on Nick’s original app. The other rows target Unified and rely on systems that fork already has.
+Each row describes one commit on this branch. The clock fix is the only one tested as a standalone patch on Nick’s original app. The other rows target Unified and rely on systems that fork already has.
 
 | Commit | Change | What to check |
 | --- | --- | --- |
@@ -35,7 +37,7 @@ The commits below are local. Each row describes a single change. The clock fix i
 | `23983eb` | Fold phone starters above the editor. Keep Claude available in Commands when it leaves the top bar. | Show and close the list, rotate through tablet width and try a failed draft switch. Never mark a refused starter current. |
 | `3a7644f` | Keep Docs, syntax and the Music guide near the top of Help. | Open Help on Fourths, Parts, selected events and Wire. Only the most relevant shortcut appears. The full guide is always available. |
 
-For the whole experience, use this branch in order. For a single change, work on a clean local experiment based on the matching revision. Review the selected diff first. Some neighboring controls share lines of surrounding code, so the normal three lines of patch context can require the preceding commit. The isolated checks on `3f43a23` used one line of context. This example takes just Parts from this local history.
+For the whole experience, use this branch in order. For a single change, work on a clean local experiment based on the matching revision. Review the selected diff first. Some neighboring controls share lines of surrounding code, so the normal three lines of patch context can require the preceding commit. The isolated checks on `3f43a23` used one line of context. This example takes just Parts from this branch’s history.
 
 ```sh
 git diff -U1 f8975b5^ f8975b5
