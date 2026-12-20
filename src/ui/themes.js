@@ -280,7 +280,7 @@ export function applyTheme(id, { persist = true } = {}) {
 // The one-bit look: an easter egg
 // ---------------------------------------------------------------------------
 
-// "clarity classic" on its own line at the margin of the document puts the
+// "hot mix classic" (or the older "clarity classic") on its own line at the margin of the document puts the
 // app in black and white with a pixel font, for as long as the line is
 // there. It is not listed anywhere on purpose. style.css styles
 // :root[data-egg="classic"]: each pane becomes a window on a dithered

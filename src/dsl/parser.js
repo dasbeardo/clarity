@@ -254,9 +254,10 @@ class Parser {
         i = block.endLine - 1;
         continue;
       }
-      // An easter egg: "clarity classic" at the margin puts the app in its
-      // one-bit look for as long as the line is there (src/ui/themes.js)
-      if (/^clarity\s+classic\s*$/i.test(line)) {
+      // An easter egg: "hot mix classic" at the margin puts the app in its
+      // one-bit look for as long as the line is there (src/ui/themes.js).
+      // "clarity classic", the first spelling, still works.
+      if (/^(?:hot\s+mix|clarity)\s+classic\s*$/i.test(line)) {
         this._closeBlocks();
         look = 'classic';
         continue;

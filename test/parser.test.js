@@ -288,6 +288,12 @@ describe('The one-bit easter egg', () => {
     expect(store.getComponent('lead')).toBeTruthy();
   });
 
+  it('"hot mix classic" asks for it too', () => {
+    const result = parse(['hot mix classic', '', 'oscillator lead', '  wave sine']);
+    expect(result.errors).toEqual([]);
+    expect(result.look).toBe('classic');
+  });
+
   it('is off without the line, and other words are not the egg', () => {
     expect(parse(['oscillator lead']).look).toBe(null);
     const other = parse(['clarity modern']);
