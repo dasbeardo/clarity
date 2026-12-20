@@ -1020,7 +1020,11 @@ class UIGenerator {
     };
     refresh();
     this._refreshers.push({ element: shape.element, refresh });
-    section.appendChild(shape.element);
+    // Beside the four numbers: right after the last stage's cell
+    const cells = [...section.querySelectorAll(':scope > .slider-container')].filter(c => stages.includes(c.dataset.attr));
+    const last = cells.at(-1);
+    if (last) last.after(shape.element);
+    else section.appendChild(shape.element);
   }
 
   _inheritFor(attrSchema, attrName) {
