@@ -769,3 +769,9 @@
 :root[data-theme="ruled"][data-layout="wide"] .middle-pane { border-left: 0; }
 /* the header's divider continues the document's right-hand rule */
 :root[data-theme="ruled"][data-layout="wide"] .topbar-title { border-left: var(--doc-rule); margin-left: -2px; }
+
+/* An envelope's shape: drawn in ink across its cell */
+:root[data-theme="ruled"] .slider-container.envelope-shape { grid-template-areas: "label label" "value value"; grid-template-rows: auto 1fr; }
+:root[data-theme="ruled"] .envelope-shape svg { grid-area: value; height: 72px; margin-top: 12px; }
+:root[data-theme="ruled"] .envelope-shape .envelope-line { stroke: var(--ink); }
+:root[data-theme="ruled"] .envelope-shape .envelope-fill { fill: var(--sec, var(--ink)); opacity: 0.35; }

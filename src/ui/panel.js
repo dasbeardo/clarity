@@ -3,6 +3,7 @@ import { instanceStore } from '../dsl/instance-store.js';
 import { ExpressionEvaluator } from '../dsl/expression.js';
 import { resolveNumeric } from '../engine/resolve.js';
 import { variableSliderRange } from './write-back.js';
+import { envelopeShape } from './envelope-shape.js';
 import { sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables, isInherited, inheritedValue, shownAttributes, foldLabel } from './panel-layout.js';
 /**
  * ============================================================================
@@ -316,6 +317,7 @@ class UIGenerator {
         section.appendChild(control);
       }
     }
+    this._addEnvelopeShape(section, schema.attributes, (stage) => this.store.components.triggers[type]?.attributes?.[stage]);
 
     container.appendChild(section);
   }
@@ -592,6 +594,7 @@ class UIGenerator {
       }
     }
 
+    this._addEnvelopeShape(section, schema.attributes, (stage) => this.store.getComponent(component.name)?.attributes?.[stage]);
     this._foldInheritedRows(section, `component:${component.name}`);
     return section;
   }
@@ -680,6 +683,7 @@ class UIGenerator {
         section.appendChild(control);
       }
     }
+    this._addEnvelopeShape(section, triggerSchema?.attributes, (stage) => this.store.components.triggers[scopeKey]?.attributes?.[stage]);
     this._foldInheritedRows(section, `trigger:${scopeKey}`);
 
     // Show components in this trigger
@@ -993,6 +997,32 @@ class UIGenerator {
    * For an inherited attribute (schema `inherits` or `unset`), a function
    * giving the value in effect when it's left unset; else null
    */
+  /**
+   * A card whose section has all four envelope stages (an oscillator,
+   * an envelope, master, an instrument) draws the shape they make, with
+   * the values in effect: its own, else the inherited ones. `read(stage)`
+   * gives the stage's written value; it follows every change in place.
+   */
+  _addEnvelopeShape(section, attributes, read) {
+    const stages = ['attack', 'decay', 'sustain', 'release'];
+    if (!attributes || !stages.every(st => attributes[st])) return;
+    const shape = envelopeShape();
+    const refresh = () => {
+      const values = {};
+      for (const st of stages) {
+        const raw = read(st);
+        const unset = raw === null || raw === undefined || this._unwrap(raw) === null || this._unwrap(raw) === undefined;
+        const inherited = unset ? this._inheritFor(attributes[st], st)?.()?.value : undefined;
+        const v = Number(inherited ?? this._resolveDisplayValue(raw, attributes[st]));
+        values[st] = Number.isFinite(v) ? v : undefined;
+      }
+      shape.update(values);
+    };
+    refresh();
+    this._refreshers.push({ element: shape.element, refresh });
+    section.appendChild(shape.element);
+  }
+
   _inheritFor(attrSchema, attrName) {
     if (!isInherited(attrSchema)) return null;
     return () => inheritedValue(attrSchema, attrName, {

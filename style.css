@@ -2843,3 +2843,10 @@ body {
 :root[data-egg="classic"] .key-label.has-definition:not(.active) > * { background: #fff; }
 :root[data-egg="classic"],
 :root[data-egg="classic"] * { scrollbar-color: #000 #fff; }
+
+/* An envelope's shape (src/ui/envelope-shape.js) */
+.envelope-shape svg { display: block; width: 100%; height: 56px; margin-top: 6px; overflow: visible; }
+.envelope-shape .envelope-line { fill: none; stroke: var(--sec, currentColor); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.envelope-shape .envelope-fill { fill: var(--sec, currentColor); opacity: 0.15; stroke: none; }
+.envelope-shape .envelope-base { stroke: var(--text-muted, currentColor); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: 0.5; }
+.envelope-shape .envelope-keyup { stroke: var(--text-muted, currentColor); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
