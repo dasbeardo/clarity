@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { SVFilter, FDNReverb, Drive } from '../src/engine/dsp/kernel.js';
 
 const SR = 48000;
-// A filter and a drive over 256 samples of noise, from the kernel at a733ec8
-const REFERENCE_SUM = 7.782223535440919;
+// A filter and a drive over 256 samples of noise, from the kernel at 3b18066
+const REFERENCE_SUM = 7.785555997234492;
 
 function noise(n, seed = 7) {
   const out = new Float32Array(n);

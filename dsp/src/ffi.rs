@@ -8,7 +8,9 @@
 
 use crate::drive::{drive_curve, Drive};
 use crate::filter::{resonance_to_q, soft_clip, Mode, SvFilter};
+use crate::oscillator::{Oscillator, Wave};
 use crate::reverb::FdnReverb;
+use crate::tone::{Tone, CONTROLS};
 use std::slice;
 
 unsafe fn input<'a>(ptr: *const f32, n: u32) -> Option<&'a [f32]> {
@@ -196,4 +198,62 @@ pub unsafe extern "C" fn drive_process(d: *mut Drive, inp: *const f32, out: *mut
         Some(x) => (*d).process(x, out, amount),
         None => out.fill(0.0),
     }
+}
+
+// --- Oscillator (for tests and offline use) ---------------------------------
+
+#[no_mangle]
+pub extern "C" fn oscillator_new(sample_rate: f32, wave: u32) -> *mut Oscillator {
+    Box::into_raw(Box::new(Oscillator::new(sample_rate as f64, Wave::from_u32(wave))))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn oscillator_free(o: *mut Oscillator) {
+    if !o.is_null() {
+        drop(Box::from_raw(o));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn oscillator_tick(o: *mut Oscillator, frequency: f64) -> f64 {
+    (*o).tick(frequency)
+}
+
+// --- Tone: one oscillator of a note, whole ----------------------------------
+
+/// `filter` is a filter mode (0-3), or anything else for none
+#[no_mangle]
+pub extern "C" fn tone_new(sample_rate: f32, wave: u32, filter: u32) -> *mut Tone {
+    let mode = if filter <= 3 { Some(Mode::from_u32(filter)) } else { None };
+    Box::into_raw(Box::new(Tone::new(sample_rate as f64, Wave::from_u32(wave), mode)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tone_free(t: *mut Tone) {
+    if !t.is_null() {
+        drop(Box::from_raw(t));
+    }
+}
+
+/// `n` samples. `controls` holds the controls one after another, each
+/// `stride` floats apart; `lengths` how many values each has (1 or `n`).
+/// Silent before sample `start` and from sample `stop`.
+#[no_mangle]
+pub unsafe extern "C" fn tone_process(
+    t: *mut Tone,
+    controls: *const f32,
+    lengths: *const u32,
+    stride: u32,
+    out: *mut f32,
+    n: u32,
+    start: u32,
+    stop: u32,
+) {
+    let Some(out) = output(out, n) else { return };
+    let lengths = slice::from_raw_parts(lengths, CONTROLS);
+    let mut views: [&[f32]; CONTROLS] = [&[]; CONTROLS];
+    for (c, view) in views.iter_mut().enumerate() {
+        *view = slice::from_raw_parts(controls.add(c * stride as usize), lengths[c] as usize);
+    }
+    (*t).process(views, out, start as usize, stop as usize);
 }
