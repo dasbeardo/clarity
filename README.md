@@ -87,7 +87,7 @@ with Plain Lead, Daybreak and First Light.
 
 ## Playing live
 
-Try **First Light**. Press **play**, select **horizon** and choose **+ aurora** under **sound**. The new sound joins the sustained G in progress. Press **hold for haze** to hear the original. Release to return to Aurora.
+Try **First Light**. Press **play**, select **horizon** and choose **+ glass** under **sound**. The new sound joins the sustained G in progress. Press **hold for haze** to hear the original. Release to return to glass.
 
 - **Keep** writes the assignment and any new definition in one undoable edit. **Cancel** leaves the score alone. A sound change affects only the selected part and new keys you play. Notes already under your fingers keep their original sound.
 - **Mute** a track with its speaker. Turn on **mute on beat** in **arrange** (**steps** on a phone) to line up changes with the next beat. A coloured line under the speaker means a change is queued. Tap it again before the beat to cancel. Mutes leave the text untouched.
@@ -319,7 +319,7 @@ oscillator air
 
 ### One knob, several settings
 
-Open **Daybreak**. Tap the dotted **ripple** label and choose **dawn** under **follows**. Try 9 and 43 for the endpoints. Link **room → mix** the same way, this time from 25 to 8. Moving Dawn now brightens both voices and brings them closer as the reverb fades. The [complete score](docs/voices/daybreak-cc74.txt) starts with the original sound.
+Search **commands** for **Daybreak**. Tap the dotted **ripple** label and choose **dawn** under **follows**. Try 9 and 43 for the endpoints. Link **room → mix** the same way, this time from 25 to 8. Moving Dawn now brightens both voices and brings them closer as the reverb fades. The [complete score](docs/voices/daybreak-cc74.txt) starts with the original sound.
 
 Tap **learn** beside Dawn. Turn an absolute MIDI knob, drag the numbered scale or type the CC number. Confirm with **link**. If a different control already uses that CC, confirm the move separately. A hollow tick shows the physical knob. Turn toward the solid handle until they meet. The next movement takes control.
 
@@ -346,11 +346,11 @@ To start from scratch, tap a numeric setting’s dotted label and choose **new c
 
 ### Kalimba and Aurora in this fork
 
-Open **starters → Daybreak** and press **play**. The first two beats are Kalimba alone. Aurora holds the harmony underneath. Move **dawn** to change the hardness of the strike and the brightness of the pad at once. **Unlink** keeps the current value on that line and lets the other voice keep following the variable.
+Search **commands** for **Daybreak**, open the experimental starter and press **play**. The first two beats are Kalimba alone. Aurora holds the harmony underneath. Move **dawn** to change the hardness of the strike and the brightness of the pad at once. **Unlink** keeps the current value on that line and lets the other voice keep following the variable.
 
-In **First Light**, try **+ kalimba** on **keys** and **+ aurora** on **horizon**. Choose **keep** to write a new, editable instrument into the document. Pick a track to play its sound on the keyboard or MIDI. Without a loop, choose an instrument in the **keys** menu above the keyboard. Moving the cursor leaves that choice in place.
+While the score uses either voice, both **+ kalimba** and **+ aurora** appear under **sound**. To bring one to another score, open **sound → parts… → saved**, save the track and try it in the receiving score. Choose **sound** to keep the receiving notes. Choose **keep** to write the instrument into the document. Pick a track to play its sound on the keyboard or MIDI. Without a loop, choose an instrument in the **keys** menu above the keyboard. Moving the cursor leaves that choice in place.
 
-A named instrument can contain one `voice kalimba` or `voice aurora` in place of oscillators. Type either name after `voice` or insert the instrument with **/**. Indent controls two more spaces. Each accepts a number from 0 to 100, a variable such as `mallet dawn`, or an expression. Omitted controls use the defaults below.
+A named instrument can contain one `voice kalimba` or `voice aurora` in place of oscillators. Type either name after `voice` or, in a score already using one of these voices, insert another with **/**. Indent controls two more spaces. Each accepts a number from 0 to 100, a variable such as `mallet dawn`, or an expression. Omitted controls use the defaults below.
 
 | Voice | Controls and defaults |
 | --- | --- |

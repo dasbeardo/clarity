@@ -1,10 +1,10 @@
 # Playing a set in Clarity
 
-Start with **First Light** for a long held note, **First Light · Full Song** for sections or **Daybreak** for linked controls. The editor text defines the saved instrument and arrangement. A take is a recording of what the player heard, including temporary choices.
+Start with **First Light** for a long held note, **First Light · Full Song** for sections or search **commands** for **Daybreak** for linked controls. The editor text defines the saved instrument and arrangement. A take is a recording of what the player heard, including temporary choices.
 
 ## Soundcheck
 
-1. Turn the monitor down, press Play and bring the level up. In First Light, select Horizon. Its first G lasts 16 bars at 100 BPM. Try Aurora, hold the comparison button, slide your finger outside the button and release. Expect the original while held and Aurora on release. Press Cancel. The score and original note should survive.
+1. Turn the monitor down, press Play and bring the level up. In First Light, select Horizon. Its first G lasts 16 bars at 100 BPM. Try **+ glass**, hold the comparison button, slide your finger outside the button and release. Expect the original while held and glass on release. Press Cancel. The score and original note should survive.
 2. Try the change again and press Keep. Check the keys still play and the beat does not restart. A single editor undo restores both the assignment and the previous set of definitions. Ordinary score edits take effect at the track’s repeat.
 3. In Full Song, tap **intro** during playback. The first two rows should repeat as one passage. The clock continues forward. Tap the name again and listen through the next handoff into the verse.
 4. Turn on **mute on beat** under **arrange** or **steps**. Tap a speaker twice within the beat to withdraw the change. Mute for a beat, then bring the part back. A sustained chord should play for the remainder of its gate. No text changes.

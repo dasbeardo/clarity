@@ -88,13 +88,14 @@ export function commandsHTML() {
   const fromSchemas = buildCommands([]);
   const groups = APP_COMMANDS.map(([title, rows]) =>
     `<h3>${title}</h3>${table(rows.map(([n, d]) => [`<strong>${esc(n)}</strong>`, d]), ['command', 'what it does'])}`).join('');
-  const starters = table(PRESETS.map((p) => [`<strong>Open Starter: ${esc(p.name)}</strong>`, p.description || '']), ['command', 'what it opens']);
+  const starters = table(PRESETS.map((p) => [`<strong>${p.experimental ? 'Experimental' : 'Open'} Starter: ${esc(p.name)}</strong>`, p.description || '']), ['command', 'what it opens']);
   const inserts = table(fromSchemas.map((c) => [`<strong>${esc(c.name)}</strong>`, c.description || '']), ['command', 'what it adds']);
   return `
     <h2 id="palette">The command palette</h2>
     <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere. Type a few letters to narrow the list, then press <kbd>Enter</kbd>.</p>
     ${groups}
     <h3 id="starters">starters</h3>
+    <p>Search for <strong>Daybreak</strong> in commands to try the experimental voices. The standard starters stay available from the top bar.</p>
     ${starters}
     <h3 id="library">your library</h3>
     ${table([
@@ -102,7 +103,7 @@ export function commandsHTML() {
       ['<strong>Delete Instrument: <em>name</em></strong>', 'Remove a saved instrument from the library. The open document stays.'],
     ], ['command', 'what it does'])}
     <h3 id="new">new sections</h3>
-    <p>One for every component and section. Each writes the section with its defaults where the cursor is.</p>
+    <p>One for every component and section. Each writes the section with its defaults where the cursor is. New Kalimba and New Aurora appear when a score already uses either voice.</p>
     ${inserts}
     <h2 id="shortcuts">Keyboard shortcuts</h2>
     ${shortcutsHTML()}`;

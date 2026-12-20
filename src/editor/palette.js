@@ -13,7 +13,7 @@ import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, VOICE_SCHEMAS } from '../dsl/schema
 import { nextColor } from '../ui/section-colors.js';
 import { instanceStore } from '../dsl/instance-store.js';
 import { variable_names } from '../dsl/name-pool.js';
-import { newInstrument } from '../track-instruments.js';
+import { newInstrument, templatesForScore } from '../track-instruments.js';
 
 const TRIGGER_DEFAULT_NAMES = { note: 'c4', key: 'f', pad: '1', cc: '74' };
 
@@ -191,6 +191,7 @@ export function buildCommands(appCommands = []) {
       for (const [model, voice] of Object.entries(VOICE_SCHEMAS)) {
         commands.push({
           name: `New ${voice.label}`,
+          voiceModel: model,
           description: voice.description,
           run: (view) => insertInstrument(view, model),
         });
@@ -215,6 +216,18 @@ export function buildCommands(appCommands = []) {
   });
 
   return [...commands, ...appCommands];
+}
+
+// The command registry lives across document switches. Choose the visible
+// inserts at search time, leaving saved instruments and app commands alone.
+export function matchingCommands(source, term, store) {
+  const t = term.toLowerCase();
+  const templates = templatesForScore(store);
+  const matches = source.filter(c => (!c.voiceModel || templates.includes(c.voiceModel)) &&
+    (c.name.toLowerCase().includes(t) || c.description.toLowerCase().includes(t)));
+  // A name match comes before a mention in the description.
+  if (t) matches.sort((a, b) => Number(!a.name.toLowerCase().startsWith(t)) - Number(!b.name.toLowerCase().startsWith(t)));
+  return matches;
 }
 
 /**
@@ -360,12 +373,7 @@ export function setupPalette(getView, commands) {
   }
 
   function filter(term) {
-    const t = term.toLowerCase();
-    filtered = source.filter(c =>
-      c.name.toLowerCase().includes(t) || c.description.toLowerCase().includes(t)
-    );
-    // A command named by what was typed comes before one that only mentions it
-    if (t) filtered.sort((a, b) => Number(!a.name.toLowerCase().startsWith(t)) - Number(!b.name.toLowerCase().startsWith(t)));
+    filtered = matchingCommands(source, term, instanceStore);
     selectedIndex = 0;
     render();
   }

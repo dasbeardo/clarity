@@ -14,10 +14,26 @@ export const WIRE_INSTRUMENTS = {
   bridge: voiceTemplate('wire', 'bridge', { point: 13, hardness: 78, damp: 48, pair: 14 }),
 };
 
-export const TRACK_INSTRUMENTS = {
-  ...WIRE_INSTRUMENTS,
+const H1_INSTRUMENTS = {
   kalimba: voiceTemplate('kalimba'),
   aurora: voiceTemplate('aurora'),
+};
+
+// Only new-instrument menus depend on the current score. Keep the full
+// registry available for pasted scores, saved Parts and audition previews.
+export function usesH1(store) {
+  return store.getTriggersByType('instrument').some(key =>
+    Object.hasOwn(H1_INSTRUMENTS, store.getInstrumentVoice(key)?.model));
+}
+
+export function templatesForScore(store) {
+  const h1 = usesH1(store);
+  return Object.keys(TRACK_INSTRUMENTS).filter(name => h1 || !Object.hasOwn(H1_INSTRUMENTS, name));
+}
+
+export const TRACK_INSTRUMENTS = {
+  ...WIRE_INSTRUMENTS,
+  ...H1_INSTRUMENTS,
 
   tines: `instrument tines
   attack 4

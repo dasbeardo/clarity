@@ -208,6 +208,7 @@ export const PRESETS = [
   },
   {
     name: 'Daybreak',
+    experimental: true,
     description: 'Plucked Kalimba and a slow Aurora swell. Move dawn to brighten both voices.',
     doc: `# Press play, then move dawn.
 variable dawn = 49 [25, 76]

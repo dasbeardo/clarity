@@ -3,18 +3,20 @@ import { InstanceStore } from '../dsl/instance-store.js';
 import { Parser } from '../dsl/parser.js';
 import * as schemas from '../dsl/schemas.js';
 import { PRESETS } from '../presets.js';
+import { usesH1 } from '../track-instruments.js';
 import { prepareInstrumentChoice } from './instrument-choice.js';
 import { changeTrackInstrument, loopSounds } from './loop-edits.js';
 
 const parse = text => new Parser(schemas, new InstanceStore()).parse(text);
 const starter = name => parse(PRESETS.find(p => p.name === name).doc).loop.tracks;
 
-// Six familiar stops, even after a Keep. Daybreak's two linked instruments
-// only make sense in scores that still have those definitions.
+// Daybreak's extra stops use local instruments. An ordinary patch named
+// lantern or mist doesn't opt a score into the experimental voices.
 export function tapeSources(engine) {
   const [keys, horizon, bass, melody] = starter('First Light');
   const { names } = loopSounds(engine.store);
-  const local = starter('Daybreak').filter(t => names.includes(t.instrument));
+  const local = usesH1(engine.store)
+    ? starter('Daybreak').filter(t => names.includes(t.instrument)) : [];
   return [keys, bass, melody, horizon, ...local].map(t => ({
     ...t, value: names.includes(t.instrument) ? t.instrument : 'new:' + t.instrument,
   }));

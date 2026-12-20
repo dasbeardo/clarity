@@ -1528,7 +1528,7 @@ function libraryCommands() {
       run: () => chooseFile(),
     },
     ...PRESETS.map(preset => ({
-      name: `Open Starter: ${preset.name}`,
+      name: preset.experimental ? `Experimental Starter: ${preset.name}` : `Open Starter: ${preset.name}`,
       description: preset.description,
       run: (view) => openStarter(view, preset),
     })),
@@ -1832,7 +1832,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     connectMIDIIfAllowed();
     initLayout({
-      starters: PRESETS.map(preset => ({
+      starters: PRESETS.filter(preset => !preset.experimental).map(preset => ({
         name: preset.name,
         description: preset.description,
         run: () => openStarter(editorView, preset),

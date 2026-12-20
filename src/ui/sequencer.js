@@ -13,7 +13,7 @@ import { createSongMap } from './song-map.js';
 import { midiToNoteName } from '../engine/engine.js';
 import { DUSK_PHRASE } from '../presets.js';
 import { createInstrumentAudition } from './instrument-audition.js';
-import { TRACK_INSTRUMENTS, WIRE_INSTRUMENTS } from '../track-instruments.js';
+import { templatesForScore, WIRE_INSTRUMENTS } from '../track-instruments.js';
 import './sequencer.css';
 
 const el = id => document.getElementById('loop-' + id);
@@ -189,7 +189,7 @@ export function createSequencer({ engine, view, flush, updateDisplay, getInstrum
     strings.label = 'Wire';
     const templates = make('optgroup', '');
     templates.label = 'new instrument';
-    for (const name of Object.keys(TRACK_INSTRUMENTS)) {
+    for (const name of templatesForScore(engine.store)) {
       const group = Object.hasOwn(WIRE_INSTRUMENTS, name) ? strings : templates;
       group.append(new Option('+ ' + name, 'new:' + name));
     }

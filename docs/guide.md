@@ -231,7 +231,7 @@ Select the receiving track and open **parts → saved**. Check any new names for
 
 To borrow notes, use a loop track with at least one event and no song, named phrases or nested chord changes. For a more complex arrangement, try **sound** or copy the lines by hand. See **Save and share** for moving a phrase.
 
-> Save a few notes from Wire. In Daybreak, try them on melody with **notes**. Listen to Kalimba play the riff, then choose **both** to hear Wire play it in the same mix.
+> Save a few notes from Wire. Use **commands** to open **Daybreak** and try them on melody with **notes**. Listen to Kalimba play the riff, then choose **both** to hear Wire play it in the same mix.
 
 ## Songs
 
@@ -390,6 +390,8 @@ All four controls take values from 0 to 100. They also accept a variable or a ca
 > Set pair to 0 and damp to 8. Play the loop. Raise pair during the first C, then raise damp during the next. Listen for the difference between a wider sound and a shorter note.
 
 ## Kalimba and Aurora
+
+Search **commands** for **Daybreak**. This original Clarity starter uses two experimental voices based on Jake Handy’s h1 firmware for the M-VAVE FM-1. A score that uses either voice offers both in the sound menu. Opening a standard score brings back the usual choices.
 
 In **Daybreak**, press **play** and move **dawn** to change the plucked melody and swelling chord together. Here is a smaller duet. Listen for three short attacks and one sustained note underneath them.
 

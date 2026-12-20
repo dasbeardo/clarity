@@ -53,7 +53,7 @@ export function content() {
     <details class="help-starters">
       <summary tabindex="0">Starters to play or share</summary>
       <nav aria-label="Starter links">${PRESETS.map((preset, i) =>
-        `<a href="#${new URLSearchParams({ starter: preset.name.toLowerCase() })}" data-starter="${i}" title="${escapeHTML(preset.description)}">${escapeHTML(preset.name)}</a>`
+        `<a href="#${new URLSearchParams({ starter: preset.name.toLowerCase() })}" data-starter="${i}" title="${escapeHTML(preset.description)}">${escapeHTML(preset.name)}${preset.experimental ? ' (experimental)' : ''}</a>`
       ).join('')}</nav>
     </details>
     <details>
