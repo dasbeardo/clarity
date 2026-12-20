@@ -75,9 +75,9 @@ describe('Palette context: where the cursor is', () => {
 
   it('links: the document components the block can name', () => {
     const master = paletteContext(DOC, at(21, 0));
-    // room is already an effect; echo is not; tone is a filter
-    expect(labels(master, 'link')).toEqual(expect.arrayContaining(['filter tone', 'effect echo']));
-    expect(labels(master, 'link')).not.toContain('effect room');
+    // room is already an effect and is still offered (a second pass);
+    // echo is not there yet; tone is a filter
+    expect(labels(master, 'link')).toEqual(expect.arrayContaining(['filter tone', 'effect echo', 'effect room']));
   });
 
   it('on a number: the sources that could move it, less the ones already there', () => {

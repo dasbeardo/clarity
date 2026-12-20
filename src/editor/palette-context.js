@@ -210,14 +210,11 @@ export function paletteContext(text, head) {
   for (const [attrName, attr] of Object.entries(owner.schema.attributes || {})) {
     if (attr.type === AttributeType.COMPONENT_REF) {
       const accepts = new Set(attr.acceptsComponents || []);
-      const named = new Set((written.get(attrName) || []).flatMap(k => {
-        const span = valueSpan(lines[k]);
-        return span ? lines[k].slice(span.from, span.to).split(/[\s,]+/).filter(Boolean) : [];
-      }));
       for (const c of names.components) {
         if (!accepts.has(c.type) || c.name === owner.name) continue;
-        if (attr.list && named.has(c.name)) continue;
-        // A single reference already written is replaced; a list grows
+        // A single reference already written is replaced; a list grows,
+        // and a name already in it is still offered: the sound can pass
+        // through the same effect twice
         const existing = attr.list ? undefined : written.get(attrName)?.[0];
         links.push({
           label: `${attrName} ${c.name}`,
