@@ -27,7 +27,7 @@ import { resolveAttr, resolveNumeric } from './resolve.js';
 import { EnvelopeTracker, scheduleADS } from './envelopes.js';
 import { getSharedNoiseBuffer, NOISE_BASE_RATE } from './noise.js';
 import { smoothSet } from './param.js';
-import { BAND_TYPES, bandOf } from './band.js';
+import { BAND_TYPES, bandOf, bandRoutes } from './band.js';
 import { usesNewEngine } from './dsp/next.js';
 
 const SWAP_FADE = 0.04; // crossfade when a reverb or distortion is regenerated
@@ -489,9 +489,14 @@ function buildBand(ctx, store, component, num) {
     output: node,
     nodes: [node],
     params: {},
-    modTargets: {
-      frequency: { param: frequency, base: () => band().frequency },
-      resonance: { param: q, base: () => band().q },
+    // A modulation of any of the band's lines moves its centre and Q
+    modRoutes(attr) {
+      const params = { frequency, resonance: q };
+      const bases = { frequency: () => band().frequency, resonance: () => band().q };
+      return bandRoutes(component.type, has, num, attr).map(r => ({
+        param: params[r.param], base: bases[r.param], unit: r.unit,
+        factor: () => bandRoutes(component.type, has, num, attr).find(x => x.param === r.param)?.factor ?? 0,
+      }));
     },
     update() {
       const now = band();
@@ -903,6 +908,18 @@ export function createProcessor(ctx, store, component, scopeKey, { when = ctx.cu
   const modulators = [];
 
   for (const { attr, ref, unit } of liveModulationsOf(store, component)) {
+    // A line that moves more than one param (a band's edge: its centre and Q)
+    if (built.modRoutes) {
+      const routes = built.modRoutes(attr);
+      if (!routes.length) continue;
+      const modulator = createModulatorFor(ctx, store, ref.value, scopeKey, env);
+      if (!modulator) continue;
+      for (const r of routes) {
+        modulator.connect(r.param, r.unit, r.base, when, () => amountOf(store, ref, scopeKey) * r.factor());
+      }
+      modulators.push(modulator);
+      continue;
+    }
     const special = built.modTargets?.[attr];
     const param = special ? special.param : built.params?.[attr];
     if (!param) continue;

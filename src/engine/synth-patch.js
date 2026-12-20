@@ -15,7 +15,7 @@
  *  - no oscillator sounds for this note
  */
 import { resolveAttr, resolveNumeric } from './resolve.js';
-import { bandOf } from './band.js';
+import { bandOf, bandRoutes } from './band.js';
 import { COMPONENT_SCHEMAS, ComponentRole } from '../dsl/schemas.js';
 import { modulationRefs, amountOf, controlValue, isBuiltInSource } from './modulation.js';
 import {
@@ -177,12 +177,18 @@ export function buildPatch(note) {
           (attr) => currentComponent(store, processor).attributes[attr] !== undefined,
           (attr) => num(processor, attr));
         filter = { mode: processor.type, cutoff: band.frequency, resonance: band.q };
-        for (const { attr, ref, unit } of liveModulationsOf(store, processor)) {
-          const param = attr === 'frequency' ? 'cutoff' : attr === 'resonance' ? 'resonance' : null;
-          if (!param) continue;
+        for (const { attr, ref } of liveModulationsOf(store, processor)) {
+          // (a band's low, high or width moves its centre and Q)
+          const routes = bandRoutes(processor.type,
+            (a) => currentComponent(store, processor).attributes[a] !== undefined,
+            (a) => num(processor, a), attr);
+          if (!routes.length) continue;
           const source = modulatorFor(ref.value);
           if (source === null) continue;
-          route(source, { oscillator: i, param }, unit, amountOf(store, ref, scopeKey));
+          for (const r of routes) {
+            route(source, { oscillator: i, param: r.param === 'frequency' ? 'cutoff' : 'resonance' }, r.unit,
+              amountOf(store, ref, scopeKey) * r.factor);
+          }
         }
       }
     }

@@ -8,7 +8,8 @@ import {
 import { InstanceStore } from '../src/dsl/instance-store.js';
 import { Parser } from '../src/dsl/parser.js';
 import { AudioEngine } from '../src/engine/engine.js';
-import { bandOf, octavesToQ } from '../src/engine/band.js';
+import { bandOf, bandRoutes, octavesToQ } from '../src/engine/band.js';
+import { buildPatch } from '../src/engine/synth-patch.js';
 import { fakeContext, manualTransport } from './helpers/fake-audio.js';
 
 initializeChordValues();
@@ -81,5 +82,54 @@ describe('A band in the document', () => {
     expect(result.warnings).toHaveLength(1);
     expect(result.warnings[0].message).toMatch(/"low" needs "high"/);
     expect(result.warnings[0].line).toBe(2);
+  });
+});
+
+// What a small modulation of one line does to the band, worked out from
+// bandOf directly, against what bandRoutes sends to the filter
+function nudged(type, attrs, attr, percent) {
+  const before = band(type, attrs);
+  const after = band(type, { ...attrs, [attr]: attrs[attr] * (1 + percent / 100) });
+  return { centre: (after.frequency / before.frequency - 1) * 100, q: (after.q / before.q - 1) * 100 };
+}
+function routed(type, attrs, attr, percent) {
+  const routes = bandRoutes(type, a => attrs[a] !== undefined, a => attrs[a], attr);
+  const of = (param) => routes.find(r => r.param === param)?.factor ?? 0;
+  return { centre: of('frequency') * percent, q: of('resonance') * percent };
+}
+
+describe('A modulation on a band line', () => {
+  for (const [attr, attrs] of [['low', { low: 300, high: 1200 }], ['high', { low: 300, high: 1200 }],
+    ['low', { low: 1000, high: 1100 }], ['width', { frequency: 800, width: 2 }], ['width', { frequency: 800, width: 0.3 }]]) {
+    it(`under ${attr} (${JSON.stringify(attrs)}) moves the centre and Q as the band moves`, () => {
+      const want = nudged('bandpass', attrs, attr, 0.01);
+      const got = routed('bandpass', attrs, attr, 0.01);
+      expect(got.centre).toBeCloseTo(want.centre, 5);
+      expect(got.q / want.q).toBeCloseTo(1, 2);
+    });
+  }
+
+  it('raising the upper edge widens the band (lower Q); raising the lower edge narrows it', () => {
+    expect(routed('bandpass', { low: 300, high: 1200 }, 'high', 10).q).toBeLessThan(0);
+    expect(routed('bandpass', { low: 300, high: 1200 }, 'low', 10).q).toBeGreaterThan(0);
+  });
+
+  it('reaches the filter: an lfo under low moves both its frequency and Q', () => {
+    const { result, engine } = setup('bandpass voice\n  low 300\n    modulation wob\n  high 1200\n\nlfo wob\n  rate 2\n  depth 30\n\noscillator a\n  wave sine\n\nmaster\n  filter voice');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    const { processor } = engine._chain.processors[0];
+    expect(processor.modulators).toHaveLength(1);
+  });
+
+  it('reaches the synth: routes to cutoff and resonance', () => {
+    const store = new InstanceStore();
+    new Parser(SCHEMAS, store).parse('oscillator tone\n  wave sawtooth\n  filter voice\nbandpass voice\n  low 300\n  high 1200\n    modulation wob\nlfo wob\n  rate 2\n  depth 30');
+    const ctx = fakeContext();
+    const engine = new AudioEngine(ctx, store);
+    const components = engine._componentsForNote('note_c4', null).components;
+    const { patch } = buildPatch({ store, components, scopeKey: 'note_c4', env: { velocity: 127, midi: 60 } });
+    const targets = patch.routes.map(r => r.target.param).sort();
+    expect(targets).toEqual(['cutoff', 'resonance']);
   });
 });

@@ -595,7 +595,8 @@ const COMPONENT_SCHEMAS = {
         unit: 'octaves',
         description: 'How wide the band is, in octaves around its frequency',
         ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage'
       },
       low: {
         type: AttributeType.FREQUENCY,
@@ -605,6 +606,7 @@ const COMPONENT_SCHEMAS = {
         default: undefined,
         unit: 'Hz',
         pairedWith: 'high',
+        modulationUnit: 'frequency',
         description: 'Where the band starts (with high, in place of frequency and width)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF]
@@ -617,6 +619,7 @@ const COMPONENT_SCHEMAS = {
         default: undefined,
         unit: 'Hz',
         pairedWith: 'low',
+        modulationUnit: 'frequency',
         description: 'Where the band ends (with low, in place of frequency and width)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF]
@@ -660,7 +663,8 @@ const COMPONENT_SCHEMAS = {
         unit: 'octaves',
         description: 'How wide the notch is, in octaves around its frequency',
         ui: { control: 'slider' },
-        canReference: [AttributeType.VARIABLE_REF]
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage'
       },
       low: {
         type: AttributeType.FREQUENCY,
@@ -670,6 +674,7 @@ const COMPONENT_SCHEMAS = {
         default: undefined,
         unit: 'Hz',
         pairedWith: 'high',
+        modulationUnit: 'frequency',
         description: 'Where the notch starts (with high, in place of frequency and width)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF]
@@ -682,6 +687,7 @@ const COMPONENT_SCHEMAS = {
         default: undefined,
         unit: 'Hz',
         pairedWith: 'low',
+        modulationUnit: 'frequency',
         description: 'Where the notch ends (with low, in place of frequency and width)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF]
