@@ -3,8 +3,9 @@
  * written where the cursor is (src/editor/palette-context.js works it
  * out from the text):
  *
- * - Outside every block: each kind of component, grouped by what it does,
- *   then the sections (play, master, keys...) and a variable.
+ * - Outside every block: the sections (play, master, keys, instrument,
+ *   loop, song...) and a variable, then each kind of component, grouped
+ *   by what it does.
  *   Click one and its block is written at the cursor (on a blank line
  *   between blocks, or after the block the cursor is in); drag one and a
  *   rule shows where it will land, always between blocks. Dropped on
@@ -33,6 +34,11 @@ import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, ComponentRole } from '../dsl/schema
 // schemas: what makes sound, what moves other values, and what shapes
 // the sound (split, as master's own lines split it, into filters and
 // effects). Each group has its own ink (in the riso themes).
+const SCORE_TITLES = {
+  loop: 'A repeating pattern of notes, in tracks that each play an instrument',
+  song: 'The order the loop\'s tracks play in, once through',
+};
+
 function kindGroups() {
   const filters = new Set(TRIGGER_SCHEMAS.master?.attributes?.filter?.acceptsComponents || []);
   const groups = [
@@ -52,15 +58,15 @@ function kindGroups() {
   }
   // Sections (how the keys play, master, the bass...) and variables
   const sections = { name: 'sections', ink: 'yellow', items: [] };
-  for (const kind of Object.keys(TRIGGER_SCHEMAS)) {
-    sections.items.push({ label: kind, act: { type: 'kind', kind }, title: TRIGGER_SCHEMAS[kind].description || kind });
+  for (const kind of [...Object.keys(TRIGGER_SCHEMAS), 'loop', 'song']) {
+    sections.items.push({ label: kind, act: { type: 'kind', kind }, title: TRIGGER_SCHEMAS[kind]?.description || SCORE_TITLES[kind] });
   }
   sections.items.push({ label: 'variable', act: { type: 'kind', kind: 'variable' }, title: 'A named number to use in settings: drag it into the document, or click to add one at the cursor' });
-  groups.push(sections);
+  groups.unshift(sections);
   return groups.filter(g => g.items.length);
 }
 
-const GROUP_INK = { settings: 'blue', link: 'orange', variables: 'yellow', choices: 'pink', components: 'orange', sources: 'green' };
+const GROUP_INK = { settings: 'blue', link: 'orange', variables: 'yellow', choices: 'pink', components: 'orange', sources: 'green', instruments: 'orange', notes: 'pink', add: 'blue', tracks: 'orange', rows: 'green' };
 const inkOf = (name) => GROUP_INK[name] || (name.startsWith('move ') ? 'green' : 'blue');
 
 function titleOf(item, ctx) {
@@ -221,7 +227,7 @@ export function initTray(root, getView) {
     if (!item || !view) return;
     const text = view.state.doc.toString();
     if (item.act.type === 'kind') {
-      const block = blockFor(item.act.kind);
+      const block = blockFor(item.act.kind, text);
       if (block && !goToSingle(view, block)) {
         const { from, insert, caret } = sectionInsertion(text, view.state.selection.main.head, block.lines);
         apply(view, { changes: { from, insert }, caret });
@@ -328,7 +334,7 @@ export function initTray(root, getView) {
       apply(view, actChange(text, item.act, t.place ? { place: t.place } : { line: t.line }));
       return;
     }
-    const found = blockFor(item.act.kind);
+    const found = blockFor(item.act.kind, text);
     if (!found || goToSingle(view, found)) return;
     const block = found.lines;
     const attached = t.master && attachToMaster(text, block, item.act.kind);

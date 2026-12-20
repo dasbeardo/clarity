@@ -154,8 +154,18 @@ export function componentLines(type) {
  * section (master, play, a default-named key) is one per document, so
  * adding it again goes to the one there.
  */
-export function blockFor(kind) {
+export function blockFor(kind, docText = '') {
   if (COMPONENT_SCHEMAS[kind]) return { lines: componentLines(kind), single: false };
+  if (kind === 'loop') {
+    // A track playing the document's first instrument, if it has one
+    const instrument = /^instrument\s+([A-Za-z_][\w-]*)/m.exec(docText)?.[1];
+    return { lines: [`loop ${pickUnusedName()}`, `  track ${pickUnusedName()}`, ...(instrument ? [`    instrument ${instrument}`] : []), '    note c4', '    note e4', '    note g4', '    rest'], single: false };
+  }
+  if (kind === 'song') {
+    // A song's rows name the loop's tracks
+    const tracks = [...docText.matchAll(/^[ \t]+track\s+([A-Za-z_][\w-]*)/gm)].map(m => m[1]);
+    return { lines: ['song', `  2 bars ${tracks.join(' ') || 'keys'}`], single: true };
+  }
   if (kind === 'variable') return { lines: [`variable ${pickUnusedName()} = 50`], single: false };
   if (kind === 'instrument') return { lines: newInstrument('felt', instanceStore).definition.split('\n'), single: false };
   const schema = TRIGGER_SCHEMAS[kind];

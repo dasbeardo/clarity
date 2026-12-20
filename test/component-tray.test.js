@@ -119,3 +119,15 @@ describe('Component tray: sections and variables', () => {
     expect(blockFor('lfo').lines[0]).toMatch(/^lfo \w+/);
   });
 });
+
+describe('Component tray: loop and song', () => {
+  it('starts a loop playing the first instrument', () => {
+    const b = blockFor('loop', 'instrument felt\n  oscillator tone');
+    expect(b.lines[0]).toMatch(/^loop \w+/);
+    expect(b.lines).toContain('    instrument felt');
+  });
+  it('starts a song naming the tracks', () => {
+    const b = blockFor('song', 'loop glow\n  track air\n  track pulse');
+    expect(b).toEqual({ lines: ['song', '  2 bars air pulse'], single: true });
+  });
+});

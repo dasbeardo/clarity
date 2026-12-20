@@ -191,3 +191,59 @@ describe('Palette context: the changes', () => {
     expect(acceptsOn(DOC, { type: 'modulate', source: 'wob' }, 3)).toBe(false);
   });
 });
+
+// The sequencer's score and instruments (Nick, Dec 20: "the sequencer uses
+// an instrument block I don't see in our sidebar")
+describe('Palette in a loop, a song and an instrument', () => {
+  const SCORE = [
+    'instrument felt',      // 0
+    '  oscillator tone',    // 1
+    '    wave sine',        // 2
+    '',                     // 3
+    'loop glow',            // 4
+    '  track air',          // 5
+    '    instrument felt',  // 6
+    '    note g4 for 16',   // 7
+    '',                     // 8
+    'song',                 // 9
+    '  2 bars air',         // 10
+  ].join('\n');
+  const L = SCORE.split('\n');
+  const endOf = (i) => L.slice(0, i + 1).join('\n').length;
+  const labels = (c) => Object.fromEntries(c.groups.map(g => [g.name, g.items.map(i => i.label)]));
+
+  it('offers the document\'s instruments after "instrument" in a track', () => {
+    const c = paletteContext(SCORE, endOf(6));
+    expect(c.kind).toBe('value');
+    expect(labels(c).instruments).toEqual(['felt']);
+    expect(acceptsOn(SCORE, { type: 'replace', value: 'felt' }, 6)).toBe(true);
+  });
+
+  it('offers notes, rests and settings in a track', () => {
+    const c = paletteContext(SCORE, endOf(7));
+    expect(c.heading).toBe('air · track');
+    expect(labels(c).notes).toContain('rest');
+    expect(labels(c).settings).toEqual(['volume', 'step']);
+    const { changes } = actChange(SCORE, c.groups.find(g => g.name === 'notes').items[2].act);
+    expect(changes.insert).toBe('\n    rest');
+  });
+
+  it('offers a new track in a loop, nested whole', () => {
+    const c = paletteContext(SCORE, endOf(4));
+    expect(c.heading).toBe('glow · loop');
+    const track = c.groups[0].items.find(i => i.label === 'track');
+    const { changes } = actChange(SCORE, track.act);
+    expect(changes.insert).toMatch(/^\n  track \w+\n    instrument felt\n    note c4$/);
+  });
+
+  it('offers rows naming the tracks in a song', () => {
+    const c = paletteContext(SCORE, endOf(10));
+    expect(labels(c).tracks).toEqual(['2 bars air']);
+  });
+
+  it('offers components to put inside an instrument', () => {
+    const c = paletteContext(SCORE, endOf(0));
+    expect(labels(c).components).toContain('lfo');
+    expect(documentNames(L).instruments).toEqual(['felt']);
+  });
+});

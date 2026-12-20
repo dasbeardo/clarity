@@ -15,6 +15,7 @@ import {
   COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, AttributeType, MODULATOR_TYPES, BUILT_IN_SOURCES,
 } from '../dsl/schemas.js';
 import { topBlocks } from './component-drop.js';
+import { variable_names } from '../dsl/name-pool.js';
 
 const isBlank = (line) => line.trim() === '';
 const indentOf = (line) => line.match(/^[ \t]*/)[0].replace(/\t/g, '  ').length;
@@ -26,9 +27,20 @@ export function documentNames(lines) {
   const components = [];
   const variables = [];
   const masterUses = new Set(); // names written in master's settings
+  const instruments = [];
+  const tracks = [];
+  const words = new Set(); // every word written, to pick fresh names
+  for (const l of lines) for (const w of l.replace(/(^|\s)#.*$/, '').trim().split(/\s+/)) if (w) words.add(w);
   for (const b of topBlocks(lines)) {
     const text = lines[b.header].trim();
     const [type, name] = text.split(/\s+/);
+    if (type === 'instrument' && name) instruments.push(name);
+    if (type === 'loop') {
+      for (let i = b.header + 1; i <= b.end; i++) {
+        const m = /^\s+track\s+([A-Za-z_][\w-]*)/.exec(lines[i]);
+        if (m) tracks.push(m[1]);
+      }
+    }
     if (type === 'master') {
       for (let i = b.header + 1; i <= b.end; i++) {
         for (const w of lines[i].replace(/(^|\s)#.*$/, "").trim().split(/[\s,]+/).slice(1)) masterUses.add(w);
@@ -41,7 +53,7 @@ export function documentNames(lines) {
       components.push({ type, name });
     }
   }
-  return { components, variables, masterUses };
+  return { components, variables, masterUses, instruments, tracks, words };
 }
 
 const schemaOf = (type) => COMPONENT_SCHEMAS[type] || TRIGGER_SCHEMAS[type] || null;
@@ -171,6 +183,8 @@ export function paletteContext(text, head) {
   const lines = text.split('\n');
   const line = text.slice(0, head).split('\n').length - 1;
   const col = head - (text.lastIndexOf('\n', head - 1) + 1);
+  const score = scoreContext(lines, line, col);
+  if (score) return score;
   const owner = ownerAt(lines, line);
   if (!owner) return { kind: 'top' };
   const names = documentNames(lines);
@@ -231,6 +245,15 @@ export function paletteContext(text, head) {
 
   const groups = [{ name: 'settings', items: settings }, { name: 'link', items: links }];
 
+  // An instrument holds its own components: offer each kind, nested
+  if (owner.type === 'instrument' && owner.indent === 0) {
+    const items = Object.keys(COMPONENT_SCHEMAS).map(kind => ({
+      label: kind,
+      act: lineAct(nestedComponent(kind, freshName(names.words))),
+    }));
+    groups.push({ name: 'components', items });
+  }
+
   // On a number (or a line nested under one): what could move it
   const target = numberLine(lines, owner, line);
   if (target !== null) {
@@ -273,6 +296,152 @@ function blockPlace(lines, owner, line) {
   return { after: subtreeEnd(lines, line, owner.end) };
 }
 
+
+/** A name not yet written anywhere in the document */
+export function freshName(words) {
+  const free = variable_names.find(n => !words.has(n));
+  if (free) return free;
+  let i = 2;
+  while (words.has(`sound${i}`)) i++;
+  return `sound${i}`;
+}
+
+// A component written inside an instrument: its header and its defaults,
+// nested a step further (several lines, joined by actChange)
+function nestedComponent(kind, name) {
+  const out = [`${kind} ${name}`];
+  for (const [attr, schema] of Object.entries(COMPONENT_SCHEMAS[kind].attributes || {})) {
+    if (attr === 'color') continue;
+    if (schema.default !== undefined && schema.default !== null) out.push(`  ${attr} ${schema.default}`);
+  }
+  return out.join('\n');
+}
+
+// The loop or song block a line is in (or a blank indented line just after it)
+function scoreBlockAt(lines, i) {
+  const blocks = topBlocks(lines);
+  let block = blocks.find(b => i >= b.header && i <= b.end);
+  if (!block && isBlank(lines[i]) && /^[ \t]+$/.test(lines[i])) {
+    block = [...blocks].reverse().find(b => b.end < i);
+    if (block && blocks.some(b => b.start > block.end && b.start <= i)) block = null;
+  }
+  if (!block) return null;
+  const type = firstWord(lines[block.header]);
+  return type === 'loop' || type === 'song' ? { ...block, type, name: lines[block.header].trim().split(/\s+/)[1] || null } : null;
+}
+
+// A part of the score as an owner: its line, last line and body indent
+function scorePart(lines, at, end, type, name) {
+  let bodyIndent = indentOf(lines[at]) + 2;
+  for (let k = at + 1; k <= end; k++) {
+    if (!isBlank(lines[k]) && !isComment(lines[k])) { bodyIndent = indentOf(lines[k]); break; }
+  }
+  return { line: at, indent: indentOf(lines[at]), type, name, end, bodyIndent };
+}
+
+/**
+ * In a loop or a song: what can be written there. A loop takes tracks
+ * (or notes and rests itself); a track takes an instrument, its volume
+ * and step, notes, rests and phrases; after "instrument", the document's
+ * instruments. A song's rows name the loop's tracks.
+ */
+function scoreContext(lines, line, col) {
+  const block = scoreBlockAt(lines, line);
+  if (!block) return null;
+  const names = documentNames(lines);
+  const end = Math.max(block.end, line);
+  const lineText = lines[line];
+
+  if (block.type === 'song') {
+    const owner = scorePart(lines, block.header, end, 'song', null);
+    const place = blockPlace(lines, owner, line);
+    const row = (content) => ({ label: content, act: { type: 'line', content, indent: owner.bodyIndent, ...place } });
+    const groups = [];
+    if (names.tracks.length > 1) groups.push({ name: 'rows', items: [row(`2 bars ${names.tracks.join(' ')}`)] });
+    groups.push({ name: 'tracks', items: names.tracks.map(t => row(`2 bars ${t}`)) });
+    return { kind: 'block', heading: 'song', owner, line, groups: groups.filter(g => g.items.length) };
+  }
+
+  // After "instrument" in a track: the document's instruments
+  const m = VALUE_AT.exec(lineText);
+  if (m && m[2] === 'instrument' && m[1].length > 0 && col >= m[0].length && names.instruments.length) {
+    return {
+      kind: 'value',
+      heading: 'instrument · track',
+      owner: scorePart(lines, block.header, end, 'loop', block.name),
+      line,
+      groups: [{ name: 'instruments', items: names.instruments.map(v => ({ label: v, act: { type: 'replace', line, value: v } })) }],
+    };
+  }
+
+  // The track the line is in, if any: tracks sit at the loop's body
+  // indent, so a line deeper than that belongs to the track above it (a
+  // blank line goes by its own indent: where Enter left the cursor)
+  const level = scorePart(lines, block.header, end, 'loop', null).bodyIndent;
+  let track = null;
+  const ref = isBlank(lineText) ? (lineText.length ? indentOf(lineText) : null) : indentOf(lineText);
+  if (!isBlank(lineText) && firstWord(lineText) === 'track') track = line;
+  else if (ref !== null && ref > level) {
+    for (let k = line - 1; k > block.header; k--) {
+      if (isBlank(lines[k]) || isComment(lines[k]) || indentOf(lines[k]) > level) continue;
+      if (firstWord(lines[k]) === 'track') track = k;
+      break;
+    }
+  }
+
+  if (track !== null) {
+    const owner = scorePart(lines, track, subtreeEnd(lines, track, end), 'track', lines[track].trim().split(/\s+/)[1] || null);
+    if (line > owner.end && !isBlank(lineText)) owner.end = line;
+    const place = blockPlace(lines, { ...owner, end: Math.max(owner.end, line) }, line);
+    const lineAct = (content) => ({ type: 'line', content, indent: owner.bodyIndent, ...place });
+    const written = new Map();
+    for (let k = owner.line + 1; k <= owner.end; k++) {
+      if (indentOf(lines[k]) === owner.bodyIndent && !isBlank(lines[k])) written.set(firstWord(lines[k]), k);
+    }
+    const settings = [];
+    if (!written.has('volume')) settings.push({ label: 'volume', act: lineAct('volume 80') });
+    if (!written.has('step')) settings.push({ label: 'step', act: lineAct('step 1/16') });
+    const instruments = names.instruments.map(v => ({
+      label: `instrument ${v}`,
+      act: written.has('instrument') ? { type: 'replace', line: written.get('instrument'), value: v } : lineAct(`instrument ${v}`),
+    }));
+    const notes = [
+      { label: 'note c4', act: lineAct('note c4') },
+      { label: 'note c4 for 2', act: lineAct('note c4 for 2') },
+      { label: 'rest', act: lineAct('rest') },
+      { label: 'phrase', act: lineAct(`phrase ${freshName(names.words)}\n  note c4`) },
+    ];
+    return {
+      kind: 'block',
+      heading: `${owner.name || 'track'} · track`,
+      owner,
+      line,
+      groups: [{ name: 'instruments', items: instruments }, { name: 'settings', items: settings }, { name: 'notes', items: notes }].filter(g => g.items.length),
+    };
+  }
+
+  const owner = scorePart(lines, block.header, end, 'loop', block.name);
+  const place = blockPlace(lines, owner, line);
+  const lineAct = (content) => ({ type: 'line', content, indent: owner.bodyIndent, ...place });
+  const hasTracks = names.tracks.length > 0 && lines.slice(block.header, end + 1).some(l => firstWord(l) === 'track');
+  const inst = names.instruments[0];
+  const items = [
+    { label: 'track', act: lineAct([`track ${freshName(names.words)}`, ...(inst ? [`  instrument ${inst}`] : []), '  note c4'].join('\n')) },
+    { label: 'step', act: lineAct('step 1/8') },
+  ];
+  const notes = hasTracks ? [] : [
+    { label: 'note c4', act: lineAct('note c4') },
+    { label: 'rest', act: lineAct('rest') },
+  ];
+  return {
+    kind: 'block',
+    heading: `${block.name || 'loop'} · loop`,
+    owner,
+    line,
+    groups: [{ name: 'add', items }, { name: 'notes', items: notes }].filter(g => g.items.length),
+  };
+}
+
 /**
  * Where a line dropped between lines `after` and `after + 1` goes in the
  * owner: never before its header, never past its end, never between a
@@ -302,14 +471,17 @@ export function actChange(text, act, override = {}) {
   if (act.type === 'line') {
     const pad = ' '.repeat(act.indent);
     const place = override.place || act;
+    // Several lines (a nested component, a new track) keep their shape;
+    // the caret ends the first
+    const [first, ...rest] = act.content.split('\n');
+    const tail = rest.map(l => `\n${pad}${l}`).join('');
     if (place.at !== undefined) {
       const { from, to } = lineRange(lines, place.at);
-      const insert = pad + act.content;
-      return { changes: { from, to, insert }, caret: from + insert.length };
+      return { changes: { from, to, insert: pad + first + tail }, caret: from + pad.length + first.length };
     }
     const { to } = lineRange(lines, place.after);
-    const insert = `\n${pad}${act.content}`;
-    return { changes: { from: to, insert }, caret: to + insert.length };
+    const insert = `\n${pad}${first}${tail}`;
+    return { changes: { from: to, insert }, caret: to + 1 + pad.length + first.length };
   }
   if (act.type === 'replace') {
     const line = override.line ?? act.line;
@@ -343,6 +515,9 @@ export function actChange(text, act, override = {}) {
 export function acceptsOn(text, act, line) {
   const lines = text.split('\n');
   if (line < 0 || line >= lines.length || isBlank(lines[line]) || isComment(lines[line])) return false;
+  if (act.type === 'replace' && firstWord(lines[line]) === 'instrument' && indentOf(lines[line]) > 0 && scoreBlockAt(lines, line)) {
+    return documentNames(lines).instruments.includes(act.value);
+  }
   const owner = ownerAt(lines, line);
   if (!owner || line === owner.line) return false;
   if (act.type === 'modulate') {
