@@ -170,6 +170,15 @@ envelopes, filter) in one node rather than one node per processor.
 | `themes.js`, `theme.js` | Design tokens. Choosing a theme is switched off for now (`THEMES_ENABLED`); the app wears one look. |
 | `wordmark.js` | The drawn wordmark, built from `design/wordmark.svg` by `scripts/build-wordmark.mjs`. |
 | `claude-panel.js` | The Claude chat panel (see below). |
+| `controller-view.js`, `controller-bind.js` | The controller drawing: any controller in `src/controllers/` drawn as lines, parts bound in the document in their section's colour, a click opens a picker that writes `cc`, `pad`, `note` or master `bend` into the text; moving a part lights it and teaches a knob its real cc. The text edits are pure functions in `controller-bind.js`. |
+
+### `src/controllers/` — controller drawings
+
+One data file per controller (`arturia-minilab-mk2.js`): its port-name
+match, size in millimetres and every part with what it sends. `index.js`
+lists them and builds the generic drawing for a controller nobody has drawn;
+`spec.js` validates a file and lays out keys. The format, for contributors,
+is in `src/controllers/README.md`.
 
 ### `src/` — the app
 

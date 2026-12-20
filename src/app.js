@@ -41,6 +41,7 @@ import { sectionColorHighlight, refreshSectionColors } from './editor/section-co
 import { initFilter, applyFilter } from './ui/filter.js';
 import { variableLinks, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
 import { createSequencer } from './ui/sequencer.js';
+import { setupController, toggleController, refreshController, controllerMIDI, controllerDevices } from './ui/controller-view.js';
 
 // ============================================================================
 // BOOTSTRAP
@@ -211,6 +212,7 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
   if (rebuildUI) {
     updateFocusedPanel();
   }
+  refreshController();
 }
 
 // Sync just the store and audio engine from text (no panel rebuild)
@@ -548,6 +550,7 @@ function isChordScope(scope) {
 }
 
 function handleMIDIMessage(message) {
+  controllerMIDI(message.data); // the controller drawing lights what moved
   const [status, data1 = 0, data2 = 0] = message.data;
   const kind = status & 0xf0;
   const channel = status & 0x0f;
@@ -625,6 +628,7 @@ function bindMIDIInputs(midiAccess) {
   midiDeviceLabel = names.length ? names.join(', ') : '';
   if (!names.length) midiActivity = '';
   renderMIDIStatus();
+  controllerDevices(names);
 }
 
 if (navigator.requestMIDIAccess) {
@@ -1216,6 +1220,11 @@ function createAppEditor(initialDoc) {
       run: () => copyShareLink(),
     },
     {
+      name: 'Controller',
+      description: 'Draw your MIDI controller; click a knob, pad or key to map it',
+      run: () => toggleController(),
+    },
+    {
       name: 'Syntax Cheatsheet',
       description: 'Show the language reference (generated from the schemas)',
       run: () => toggleCheatsheet(),
@@ -1318,6 +1327,14 @@ document.addEventListener('DOMContentLoaded', () => {
       engine: audioEngine, view: editorView, flush: flushSync, updateDisplay: updateNoteDisplay,
     });
     window.clarityEditor = editorView; // debug/e2e handle
+    // e2e handle: feed MIDI bytes and devices as a controller would
+    window.clarityMIDI = { message: (data) => handleMIDIMessage({ data }), bind: bindMIDIInputs };
+    setupController({
+      getView: () => editorView,
+      getStore: () => instanceStore,
+      getSourceMap: () => lastParseResult?.sourceMap || null,
+      getColors: () => currentSectionColors,
+    });
 
     // First parse + panel + audio configuration
     syncUIFromText();

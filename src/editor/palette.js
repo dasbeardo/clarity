@@ -279,6 +279,8 @@ export function setupPalette(getView, commands) {
     filtered = commands.filter(c =>
       c.name.toLowerCase().includes(t) || c.description.toLowerCase().includes(t)
     );
+    // A command named by what was typed comes before one that only mentions it
+    if (t) filtered.sort((a, b) => Number(!a.name.toLowerCase().startsWith(t)) - Number(!b.name.toLowerCase().startsWith(t)));
     selectedIndex = 0;
     render();
   }
