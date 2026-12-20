@@ -1,0 +1,224 @@
+//! Band-limited oscillators. The naive waveforms alias badly at high
+//! pitches; each jump (saw, square) is smoothed with a polynomial step
+//! (PolyBLEP) and each corner (triangle) with its integral (PolyBLAMP), so
+//! the aliasing falls far below the wanted harmonics.
+//!
+//! Phases follow Web Audio's own oscillators, so a layered sound keeps its
+//! shape: every wave starts at zero and rises, like a sine.
+
+use std::f64::consts::PI;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u32)]
+pub enum Wave {
+    Sine = 0,
+    Square = 1,
+    Sawtooth = 2,
+    Triangle = 3,
+}
+
+impl Wave {
+    pub fn from_u32(w: u32) -> Wave {
+        match w {
+            1 => Wave::Square,
+            2 => Wave::Sawtooth,
+            3 => Wave::Triangle,
+            _ => Wave::Sine,
+        }
+    }
+}
+
+/// The correction for a unit jump at phase 0, for `t` in [0, 1)
+#[inline]
+fn blep(t: f64, dt: f64) -> f64 {
+    if t < dt {
+        let x = t / dt;
+        x + x - x * x - 1.0
+    } else if t > 1.0 - dt {
+        let x = (t - 1.0) / dt;
+        x * x + x + x + 1.0
+    } else {
+        0.0
+    }
+}
+
+/// The correction for a unit change of slope at phase 0 (the integral of
+/// `blep`, in samples)
+#[inline]
+fn blamp(t: f64, dt: f64) -> f64 {
+    if t < dt {
+        let x = t / dt - 1.0;
+        -x * x * x / 3.0
+    } else if t > 1.0 - dt {
+        let x = (t - 1.0) / dt + 1.0;
+        x * x * x / 3.0
+    } else {
+        0.0
+    }
+}
+
+// The browser scales its square and sawtooth so their Gibbs overshoot peaks
+// at 1, which leaves them 1/1.179 as loud as the plain waves; these match
+// it, so a sound is as loud on either engine. (1.179 is the Wilbraham-Gibbs
+// overshoot: (2/pi) Si(pi).)
+const GIBBS: f64 = 1.178_979_744;
+
+#[inline]
+fn wrap(p: f64) -> f64 {
+    p - p.floor()
+}
+
+pub struct Oscillator {
+    sample_rate: f64,
+    wave: Wave,
+    phase: f64, // 0..1
+}
+
+impl Oscillator {
+    pub fn new(sample_rate: f64, wave: Wave) -> Oscillator {
+        Oscillator { sample_rate, wave, phase: 0.0 }
+    }
+
+    pub fn reset(&mut self) {
+        self.phase = 0.0;
+    }
+
+    /// One sample at `frequency` Hz
+    #[inline]
+    pub fn tick(&mut self, frequency: f64) -> f64 {
+        let p = self.phase;
+        // Above Nyquist nothing can be heard but aliases: stay silent there
+        let dt = (frequency / self.sample_rate).abs();
+        let y = if dt >= 0.5 {
+            0.0
+        } else {
+            match self.wave {
+                Wave::Sine => (2.0 * PI * p).sin(),
+                Wave::Sawtooth => {
+                    // Rises from 0, falls from +1 to -1 half way through
+                    let t = wrap(p + 0.5);
+                    (2.0 * t - 1.0 - blep(t, dt)) / GIBBS
+                }
+                Wave::Square => {
+                    let naive = if p < 0.5 { 1.0 } else { -1.0 };
+                    (naive + blep(p, dt) - blep(wrap(p + 0.5), dt)) / GIBBS
+                }
+                Wave::Triangle => {
+                    // Peak at a quarter, trough at three quarters; the slope
+                    // turns by 8 per cycle at each corner; blamp is scaled for a turn of 2 per sample
+                    let naive = 1.0 - 4.0 * (wrap(p + 0.25) - 0.5).abs();
+                    naive - 4.0 * dt * blamp(wrap(p - 0.25), dt) + 4.0 * dt * blamp(wrap(p - 0.75), dt)
+                }
+            }
+        };
+        self.phase = wrap(p + frequency / self.sample_rate);
+        y
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SR: f64 = 48000.0;
+
+    /// Web Audio's band-limited wave at phase p: its Fourier series, every
+    /// harmonic below Nyquist
+    fn ideal(wave: Wave, p: f64, f: f64) -> f64 {
+        let mut y = 0.0;
+        let mut k = 1.0;
+        while k * f < SR / 2.0 {
+            let s = (2.0 * PI * k * p).sin();
+            y += match wave {
+                Wave::Sine => if k == 1.0 { s } else { 0.0 },
+                Wave::Sawtooth => 2.0 * (if (k as i64) % 2 == 1 { 1.0 } else { -1.0 }) / (k * PI) * s / GIBBS,
+                Wave::Square => if (k as i64) % 2 == 1 { 4.0 / (k * PI) * s / GIBBS } else { 0.0 },
+                Wave::Triangle => 8.0 * (k * PI / 2.0).sin() / (PI * k).powi(2) * s,
+            };
+            k += 1.0;
+        }
+        y
+    }
+
+    /// RMS difference from the ideal over a second, and the ideal's RMS
+    fn error(wave: Wave, f: f64) -> (f64, f64) {
+        let mut osc = Oscillator::new(SR, wave);
+        let (mut err, mut sig) = (0.0, 0.0);
+        let n = 4800;
+        for i in 0..n {
+            let y = osc.tick(f);
+            let want = ideal(wave, wrap(i as f64 * f / SR), f);
+            err += (y - want).powi(2);
+            sig += want.powi(2);
+        }
+        ((err / n as f64).sqrt(), (sig / n as f64).sqrt())
+    }
+
+    #[test]
+    fn matches_web_audio_shape_and_phase_at_a_low_note() {
+        for wave in [Wave::Sine, Wave::Sawtooth, Wave::Square, Wave::Triangle] {
+            let (err, sig) = error(wave, 110.0);
+            // Gibbs ripple in the ideal saw and square is the main difference
+            assert!(err / sig < 0.12, "{:?}: {}", wave, err / sig);
+        }
+    }
+
+    /// Power at one frequency (a DFT bin)
+    fn power(signal: &[f64], f: f64) -> f64 {
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, y) in signal.iter().enumerate() {
+            let w = 2.0 * PI * f * i as f64 / SR;
+            re += y * w.cos();
+            im -= y * w.sin();
+        }
+        (re * re + im * im) / (signal.len() as f64).powi(2)
+    }
+
+    /// Total power at the frequencies harmonics above Nyquist fold back to
+    fn alias_power(signal: &[f64], f: f64) -> f64 {
+        let mut total = 0.0;
+        for k in 1..80 {
+            let h = k as f64 * f;
+            if h < SR / 2.0 {
+                continue;
+            }
+            let mut a = h % SR;
+            if a > SR / 2.0 {
+                a = SR - a;
+            }
+            total += power(signal, a);
+        }
+        total
+    }
+
+    #[test]
+    fn aliases_far_less_than_the_plain_wave_at_a_high_note() {
+        let f = 3520.0;
+        // A whole number of cycles, so every bin is clean: 0.25 s
+        let n = 12000;
+        for wave in [Wave::Sawtooth, Wave::Square, Wave::Triangle] {
+            let mut osc = Oscillator::new(SR, wave);
+            let band: Vec<f64> = (0..n).map(|_| osc.tick(f)).collect();
+            let naive: Vec<f64> = (0..n)
+                .map(|i| {
+                    let p = wrap(i as f64 * f / SR);
+                    match wave {
+                        Wave::Sawtooth => (2.0 * wrap(p + 0.5) - 1.0) / GIBBS,
+                        Wave::Square => (if p < 0.5 { 1.0 } else { -1.0 }) / GIBBS,
+                        _ => 1.0 - 4.0 * (wrap(p + 0.25) - 0.5).abs(),
+                    }
+                })
+                .collect();
+            let (ab, an) = (alias_power(&band, f), alias_power(&naive, f));
+            // ...while the fundamental is kept
+            assert!((power(&band, f) / power(&naive, f) - 1.0).abs() < 0.05, "{:?} fundamental", wave);
+            assert!(ab < an / 4.0, "{:?}: aliasing {} vs plain {}", wave, ab, an);
+        }
+    }
+
+    #[test]
+    fn silent_above_nyquist() {
+        let mut osc = Oscillator::new(SR, Wave::Sawtooth);
+        assert_eq!(osc.tick(30000.0), 0.0);
+    }
+}

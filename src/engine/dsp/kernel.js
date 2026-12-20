@@ -213,3 +213,68 @@ export class Drive extends Native {
     }
   }
 }
+
+const WAVES = { sine: 0, square: 1, sawtooth: 2, triangle: 3 };
+const NO_FILTER = 99;
+
+/** A band-limited oscillator, sample by sample (for tests and offline use) */
+export class Oscillator extends Native {
+  constructor(sampleRate, wave = 'sine') {
+    const k = kernel();
+    super(k.oscillator_new(sampleRate, WAVES[wave] ?? 0), k.oscillator_free, []);
+  }
+  tick(frequency) {
+    return kernel().oscillator_tick(this.ptr, frequency);
+  }
+}
+
+/** The controls a Tone reads each block, in the Rust crate's order */
+export const TONE_CONTROLS = ['frequency', 'detune', 'envelope', 'tremolo', 'level', 'cutoff', 'resonance'];
+
+/** What each control is when a block doesn't give it */
+export const TONE_DEFAULTS = { frequency: 440, detune: 0, envelope: 0, tremolo: 1, level: 1, cutoff: 20000, resonance: 0 };
+const DEFAULT_VALUES = Object.fromEntries(Object.entries(TONE_DEFAULTS).map(([k, v]) => [k, new Float32Array([v])]));
+
+/**
+ * One oscillator of a note, whole: oscillator, optional filter, envelope,
+ * tremolo and level. `filter` is a filter mode, or null for none. Not yet
+ * played by the web app (one AudioWorkletNode per oscillator costs the
+ * browser more than its own nodes do); it is the voice of the native
+ * engine, and of a later node that plays many notes at once.
+ */
+export class Tone extends Native {
+  constructor(sampleRate, wave = 'sine', filter = null) {
+    const k = kernel();
+    const count = TONE_CONTROLS.length;
+    super(k.tone_new(sampleRate, WAVES[wave] ?? 0, filter in MODES ? MODES[filter] : NO_FILTER), k.tone_free,
+      [new Buffer(BLOCK * count), new Buffer(count), new Buffer(BLOCK)]);
+  }
+  /**
+   * A block into `output`. `controls` maps names in TONE_CONTROLS to their
+   * values (one, or one per sample); a missing one is its default. Silent
+   * before sample `start` and from sample `stop`.
+   */
+  process(controls, output, start = 0, stop = output.length) {
+    const k = kernel();
+    const [ctl, lens, out] = this.buffers;
+    const n = Math.min(BLOCK, output.length);
+    const view = ctl.view;
+    if (this._lengthsMemory !== k.memory.buffer) {
+      this._lengthsMemory = k.memory.buffer;
+      this._lengths = new Uint32Array(k.memory.buffer, lens.ptr, TONE_CONTROLS.length);
+    }
+    const lengths = this._lengths;
+    for (let c = 0; c < TONE_CONTROLS.length; c++) {
+      const values = controls[TONE_CONTROLS[c]] ?? DEFAULT_VALUES[TONE_CONTROLS[c]];
+      if (values.length > 1) {
+        view.set(values.subarray(0, n), c * BLOCK);
+        lengths[c] = n;
+      } else {
+        view[c * BLOCK] = values[0];
+        lengths[c] = 1;
+      }
+    }
+    k.tone_process(this.ptr, ctl.ptr, lens.ptr, BLOCK, out.ptr, n, start, stop);
+    output.set(out.view.subarray(0, n));
+  }
+}

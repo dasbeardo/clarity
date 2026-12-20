@@ -8,6 +8,8 @@
 //!   saturating band state
 //! - `reverb`: an eight-line feedback delay network with input diffusion
 //! - `drive`: the distortion curve at four times the sample rate
+//! - `oscillator`: band-limited sine, square, sawtooth and triangle
+//! - `tone`: one oscillator of a note, with its filter, envelope and level
 //!
 //! Everything is allocated when a processor is made; processing a block
 //! allocates nothing.
@@ -15,8 +17,12 @@
 pub mod drive;
 pub mod ffi;
 pub mod filter;
+pub mod oscillator;
 pub mod reverb;
+pub mod tone;
 
 pub use drive::{drive_curve, Drive};
 pub use filter::{resonance_to_q, soft_clip, Mode, SvFilter};
+pub use oscillator::{Oscillator, Wave};
 pub use reverb::FdnReverb;
+pub use tone::Tone;

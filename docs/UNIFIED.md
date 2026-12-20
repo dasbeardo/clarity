@@ -1,8 +1,10 @@
 # How the combined edition fits together
 
-[Clarity by Nick Pyati](https://github.com/npyati/clarity) · [Choose a repair](https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks) · [Music guide](guide.md)
+[Clarity by Nick Pyati](https://github.com/npyati/clarity) · [Compare on Labs](https://labs.bdsg.nl/clarity/compare/) · [Music guide](guide.md)
 
-This edition adds the playable fork to [Nick’s December revision](https://github.com/npyati/clarity/commit/57c009492eeea657caf396df516a4637cc67e72d). [The earlier checkpoint](https://github.com/dasbeardo/clarity/tree/39b6dac2be05f57140c3dcadd9b7da4e12671076) preserves the Wire, Parts and Fourths edition before that integration. For an isolated repair, start in the selection guide. Applying another set of DSP patches to this branch can duplicate work already present.
+This edition combines Wire, Parts and Fourths with [Nick’s Clarity at `3b18066`](https://github.com/npyati/clarity/commit/3b18066a94cb0b57297b1099484b14fbc4277e56). For individual fixes on that upstream revision, use `--v3` in the [selection guide](https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks) or follow the [Claude Code instructions](https://github.com/dasbeardo/clarity/blob/cbx/clarity-picks/CLAUDE.md). The combined edition already includes those fixes.
+
+The [Labs comparison](https://labs.bdsg.nl/clarity/compare/) keeps three snapshots fixed so two people can review the same behavior. **Nick’s Clarity** is `57c0094`, **Corey’s fork** is `39b6dac` and **Together** is `119b4da`. All three predate the latest Rust changes. See the [comparison source](https://github.com/dasbeardo/clarity/tree/cbx/clarity-compare/design/compare) for the exact revisions and listening test.
 
 ## Where to look
 
@@ -20,6 +22,14 @@ This edition adds the playable fork to [Nick’s December revision](https://gith
 > [!WARNING]
 > **Experimental voices only.** Kalimba and Aurora use Jake Handy’s h1 work for the M-VAVE FM-1. Preserve the [MIT notice](../public/h1-LICENSE.txt) with those assets. Daybreak is an original Clarity starter. Wire, the input surfaces and the repair kit have no h1 dependency.
 
+## What changed in the Rust engine
+
+Nick added [band-limited oscillators](../dsp/src/oscillator.rs) and [Tone](../dsp/src/tone.rs) for the native engine. Tone processes one oscillator with its optional filter, envelope, tremolo and level in one pass. The web editor still uses the browser’s oscillators for ordinary voices. The [Rust filter](../dsp/src/filter.rs) now skips the saturation curve when its internal signal is below one tenth of the limit. That change also reaches the browser through WebAssembly.
+
+When merging DSP changes, reconcile the Rust sources first. Regenerate [`kernel.wasm.js`](../src/engine/dsp/kernel.wasm.js) with `npm run build:dsp` using Rust’s `wasm32-unknown-unknown` target. Commit the generated file with its sources. Wire has a separate build, `npm run build:wire`.
+
+The filter optimization changed the expected output in [the guard test](../test/dsp-guards.test.js). To check the reference, run its 256 seeded samples through Nick’s unmodified `3b18066` kernel and the rebuilt kernel at 48 kHz. Compare the filter and drive outputs separately, sample by sample. Both matched exactly. The new reference sum came from Nick’s kernel and the test tolerance stayed the same.
+
 ## Reproduce the checks
 
 With Node 22 and the lockfile, run the following from the checkout root.
@@ -32,7 +42,7 @@ node scripts/check-voices.mjs
 npm run preview -- --config vite.unified.config.js --host 127.0.0.1 --port 4863
 ```
 
-The default build and the isolated build each replace `dist/`. The isolated build serves [the editor](http://127.0.0.1:4863/clarity/unified/) and its docs, uses a separate browser storage prefix and opens Wire on a fresh visit. Rust is needed only to rebuild a changed kernel. Run `npm run build:dsp` for the shared processors or `npm run build:wire` for the string model. Verify the source and generated assets together.
+The default build and the isolated build each replace `dist/`. The isolated build serves [the editor](http://127.0.0.1:4863/clarity/unified/) and its docs, uses a separate browser storage prefix and opens Wire on a fresh visit. Rust is needed only to rebuild a changed kernel.
 
 1. Open **First Light · Wire**. Select the melody and enter Fourths. Hold C3, E3 and G3. Lift E3. Check the other two notes remain. Try two pads labelled F3 and release one at a time. Try a register change and the crossed speaker.
 2. Return to the score and select the complete G4, rest and A4 events. **Hear 5 steps** should play the two attacks once. Check the selection and text afterwards. Open a different starter with text selected. The new document should start at a valid caret.
@@ -42,4 +52,4 @@ The default build and the isolated build each replace `dist/`. The isolated buil
 
 ## Pulling future changes
 
-Compare the next upstream revision to `57c0094` on a separate integration branch. Start with parser and engine behavior, then reconcile editor commands, storage, responsive rules and Help. Check for upstream equivalents before reapplying any repair. Rerun both builds and the tests above. Keep Nick’s engine and editor usable without a new voice loaded.
+Compare the next upstream revision to `3b18066` on a separate integration branch. Start with parser and engine behavior, then reconcile editor commands, storage, responsive rules and Help. Check for upstream equivalents before reapplying any repair. Rerun both builds and the tests above. Keep Nick’s engine and editor usable without a new voice loaded.
