@@ -80,8 +80,9 @@ export function masterBlock(lines) {
 
 /**
  * Drop a new component on master: its block goes right after master, and
- * master's slot for it (filter, compressor or effect) names it, replacing
- * whatever that slot named before. Returns { changes, caret, slot, name }
+ * master's slot for it (filter, compressor or effect) names it. A filter or
+ * compressor replaces whatever its slot named before; an effect goes on
+ * after the ones already there, on a line of its own. Returns { changes, caret, slot, name }
  * for one transaction, or null when there is no master or no slot for
  * this kind.
  */
@@ -98,7 +99,11 @@ export function attachToMaster(docText, block, type) {
     if (/^[ \t]/.test(lines[i]) && lines[i].trim().split(/\s+/)[0] === slot) existing = i;
   }
   let slotChange;
-  if (existing >= 0) {
+  if (existing >= 0 && TRIGGER_SCHEMAS.master.attributes[slot].list) {
+    const line = lines[existing];
+    const pad = line.match(/^[ \t]*/)[0];
+    slotChange = { from: offset(existing) + line.length, insert: `\n${pad}${slot} ${name}` };
+  } else if (existing >= 0) {
     const line = lines[existing];
     const pad = line.match(/^[ \t]*/)[0];
     const comment = line.match(/\s+#.*$/)?.[0] ?? '';

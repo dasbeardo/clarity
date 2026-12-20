@@ -11,7 +11,7 @@
  * note can no longer strand voices.
  *
  * Node topology:
- *   voices -> busIn -> [compressor?] -> [filter?] -> [effect?] -> [limiter?]
+ *   voices -> busIn -> [compressor?] -> [filter?] -> [effects, in order] -> [limiter?]
  *          -> [tremolo?] -> chainOut -> masterGain -> destination
  * busIn and masterGain are permanent (voices connect to busIn; the
  * visualizer taps masterGain). When the chain's structure changes (a
@@ -251,15 +251,20 @@ export class AudioEngine {
   _masterRefs() {
     // A reference written before its component is declared stays a plain
     // name in the store; it means the same thing
-    const ref = (attr) => {
-      const value = this.store.getTriggerAttribute('master', attr);
+    const one = (value) => {
       if (value && value.type === 'component_ref') return value.value;
       return typeof value === 'string' && this.store.getComponent(value) ? value : null;
+    };
+    const ref = (attr) => one(this.store.getTriggerAttribute('master', attr));
+    // Effects: one name, or several in the order they are heard
+    const list = (attr) => {
+      const value = this.store.getTriggerAttribute('master', attr);
+      return (Array.isArray(value) ? value : [value]).map(one).filter(Boolean);
     };
     return {
       filter: ref('filter'),
       compressor: ref('compressor'),
-      effect: ref('effect'),
+      effects: list('effect'),
     };
   }
 
@@ -278,7 +283,7 @@ export class AudioEngine {
   _chainSignature() {
     const refs = this._masterRefs();
     const parts = [];
-    for (const name of [refs.compressor, refs.filter, refs.effect]) {
+    for (const name of [refs.compressor, refs.filter, ...refs.effects]) {
       const component = name && this.store.getComponent(name);
       if (component && roleOf(component.type) === ComponentRole.PROCESSOR) parts.push(processorSignature(component, this.store, this.audioContext));
     }
@@ -293,14 +298,14 @@ export class AudioEngine {
     const refs = this._masterRefs();
     const chain = { processors: [], modulators: [], signature: this._chainSignature() };
 
-    // busIn -> [compressor] -> [filter] -> [effect] -> [limiter] -> [tremolo] -> out
+    // busIn -> [compressor] -> [filter] -> [effects…] -> [limiter] -> [tremolo] -> out
     let tail = this.busIn;
     const append = (name, processor) => {
       tail.connect(processor.input);
       tail = processor.output;
       chain.processors.push({ name, processor });
     };
-    for (const name of [refs.compressor, refs.filter, refs.effect]) {
+    for (const name of [refs.compressor, refs.filter, ...refs.effects]) {
       if (!name) continue;
       const component = this.store.getComponent(name);
       if (!component || roleOf(component.type) !== ComponentRole.PROCESSOR) continue;

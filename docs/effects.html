@@ -108,8 +108,8 @@ master
 
   <h2 id="chain">Master's chain</h2>
   <p>Everything you play goes through master in this order:</p>
-  <p><strong>notes → compressor → filter → effect → limiter → out</strong></p>
-  <p>Master takes one of each: one <code>compressor</code>, one <code>filter</code> and one <code>effect</code>. To switch effects, change the name after <code>effect</code>. A component nothing names does nothing, and the editor says so.</p>
+  <p><strong>notes → compressor → filter → effects → limiter → out</strong></p>
+  <p>Master takes one <code>compressor</code> and one <code>filter</code>, and as many effects as you like, heard in the order you write them. Name several on one line, <code>effect grit echo room</code>, or give each its own <code>effect</code> line. A component nothing names does nothing, and the editor says so.</p>
 
   <pre class="clarity">
 oscillator lead
@@ -123,6 +123,10 @@ compressor glue
 lowpass tone
   frequency 1800
 
+delay echo
+  time 1/8d bar
+  mix 30
+
 reverb room
   decay 1800
   mix 25
@@ -130,6 +134,7 @@ reverb room
 master
   compressor glue
   filter tone
+  effect echo
   effect room
   limiter on
 </pre>

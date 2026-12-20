@@ -1815,8 +1815,9 @@ body {
 .slider-container input[type="range"] { grid-column: 2; grid-row: 1; }
 .slider-container .slider-value { grid-column: 3; grid-row: 1; justify-self: end; text-align: right; line-height: 1.2; }
 .slider-container .slider-value { white-space: normal; }
-.slider-container select { grid-column: 2 / -1; }
-.slider-container > :not(label):not(.control-head):not(input):not(select):not(.slider-value):not(.slider-source) { grid-column: 1 / -1; }
+.slider-container select,
+.slider-container .ref-chain { grid-column: 2 / -1; grid-row: 1; }
+.slider-container > :not(label):not(.control-head):not(input):not(select):not(.ref-chain):not(.slider-value):not(.slider-source) { grid-column: 1 / -1; }
 /* Where the value comes from (a variable, a sum), on its own line under it */
 .slider-container .slider-source {
   grid-column: 2 / -1;
@@ -2420,6 +2421,12 @@ body {
 /* Windows under 1200: the scope gives up room so the text keeps its own */
 @media (max-width: 1199px) {
   :root[data-layout="wide"] .right-pane { width: 220px; }
+}
+/* Several names in one setting (master's effects), in the order heard */
+.ref-chain {
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  color: var(--text);
 }
 .component-tray {
   display: flex;

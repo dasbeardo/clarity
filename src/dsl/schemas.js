@@ -783,7 +783,8 @@ const TRIGGER_SCHEMAS = {
       effect: {
         type: AttributeType.COMPONENT_REF,
         acceptsComponents: ['delay', 'reverb', 'distortion', 'pan'],
-        description: 'Master effect'
+        list: true,
+        description: 'Master effects, in the order they are heard: several names on one line (effect echo room), or one effect line each'
       },
       chord: {
         type: AttributeType.ENUM,

@@ -693,6 +693,8 @@ class UIGenerator {
 
     const label = document.createElement('label');
     label.textContent = opts.label || attrSchema.ui?.label || attrName;
+    // (several of them: "effects")
+    if (attrSchema.list && Array.isArray(this._unwrap(attrValue))) label.textContent += 's';
 
     // Resolve current value: an inherited attribute left unset shows the
     // value it takes (master's, or its unset level)
@@ -774,6 +776,16 @@ class UIGenerator {
           },
         });
       }
+
+    } else if (attrSchema.type === this.schemas.AttributeType.COMPONENT_REF && Array.isArray(this._unwrap(attrValue))) {
+      // Several names (master's effects): each in the order it's heard.
+      // They're edited in the text, or by dropping another on master.
+      control = named(document.createElement('span'));
+      control.id = controlId;
+      control.className = 'ref-chain';
+      const names = this._unwrap(attrValue).map(v => this._refName(v)).filter(Boolean);
+      control.textContent = names.join(' → ');
+      control.title = `${names.join(', then ')}: change the order or the names in the text`;
 
     } else if (attrSchema.type === this.schemas.AttributeType.COMPONENT_REF) {
       // Component reference dropdown: (none), then each accepted component

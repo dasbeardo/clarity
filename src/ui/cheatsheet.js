@@ -250,7 +250,7 @@ export function syntaxMarkdown() {
   lines.push(
     '## Wiring notes',
     '',
-    '- `master` `filter` / `compressor` / `effect` attributes take a component NAME (e.g. `effect echo`); a filter or effect nothing names does nothing.',
+    '- `master` `filter` / `compressor` / `effect` attributes take a component NAME (e.g. `effect echo`); `effect` takes several, heard in order, on one line (`effect grit echo room`) or one line each; a filter or effect nothing names does nothing.',
     '- An oscillator\'s own `filter <name>` gives each of its notes a copy of that filter.',
     '- Elements inherit unless set expressly: an oscillator without `attack`, `decay`, `sustain` or `release` uses master\'s.',
     '- Every number can carry `    modulation <source>` (4-space indent), optionally scaled: `modulation vibrato * 0.5`, or by a variable: `modulation vibrato * wobble`. Each attribute above says how its depth reads and whether it moves while sounding or is read as each note starts.',

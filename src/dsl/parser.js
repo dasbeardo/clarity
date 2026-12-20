@@ -73,6 +73,11 @@ function orList(items) {
   return `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
 }
 
+// One name is stored as a plain reference, several as a list
+function listValue(items) {
+  return items.length > 1 ? items.slice() : items[0];
+}
+
 function article(word) {
   return /^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`;
 }
@@ -168,6 +173,7 @@ class ParseContext {
     this.componentLines = new Map(); // name -> line
     this.variableLines = new Map();  // name -> line (global)
     this.attributeLines = new Map(); // ownerId|attr -> line
+    this.lists = new Map(); // ownerId|attr -> { names, refs }: a setting that takes several names, in order
 
     // Names in values, resolved in pass 2
     this.pending = [];
@@ -791,6 +797,14 @@ class Parser {
       return;
     }
 
+    // A setting that takes several names (master's effects) adds each
+    // line's names to the list, in order, rather than replacing it
+    if (attrSchema?.list) {
+      this._parseListAttribute(owner, attributeName, valueStr, attrSchema);
+      ctx.currentAttribute = { name: attributeName, indent, owner, schema: attrSchema, modulationLine: null };
+      return;
+    }
+
     const attrKey = `${owner.id}|${attributeName}`;
     if (ctx.attributeLines.has(attrKey)) {
       ctx.addWarning(`"${attributeName}" is already set on line ${ctx.attributeLines.get(attrKey)}; this line replaces it`);
@@ -820,6 +834,31 @@ class Parser {
 
     // Set as current attribute for potential modulation
     ctx.currentAttribute = { name: attributeName, indent, owner, schema: attrSchema, modulationLine: null };
+  }
+
+  /**
+   * `effect echo room`, or one `effect` line each: the names go on in
+   * order. One name is stored as a single reference, as any other setting
+   * is; several, as a list.
+   */
+  _parseListAttribute(owner, attributeName, valueStr, attrSchema) {
+    const ctx = this.context;
+    const key = `${owner.id}|${attributeName}`;
+    let list = ctx.lists.get(key);
+    if (!list) ctx.lists.set(key, list = { names: [], refs: [] });
+    const wants = orList((attrSchema.acceptsComponents || []).map(article));
+    for (const name of valueStr.split(/[\s,]+/).filter(Boolean)) {
+      if (!IDENTIFIER.test(name)) {
+        ctx.addError(`"${attributeName}" takes the names of ${wants}, not "${name}"`);
+        continue;
+      }
+      ctx.pending.push({
+        line: ctx.lineNumber, owner, attributeName, schema: attrSchema, text: name,
+        kind: 'component', name, list, index: list.names.length,
+      });
+      list.names.push(name);
+    }
+    this._setValue(owner, attributeName, listValue(list.names));
   }
 
   _warnUnknownAttribute(owner, attributeName) {
@@ -1049,15 +1088,21 @@ class Parser {
           if (p.owner.kind === 'trigger') ctx.masterUsed.add(p.name);
           const accepts = p.schema.acceptsComponents || [];
           const wants = orList(accepts.map(article));
+          let ref;
           if (!info) {
             err(`Nothing is named "${p.name}": "${p.attributeName}" needs ${wants}`);
-            this._setValue(p.owner, p.attributeName, undefined);
           } else if (!accepts.includes(info.type)) {
             err(`"${p.name}" is ${article(info.type)}; "${p.attributeName}" needs ${wants}`);
-            this._setValue(p.owner, p.attributeName, undefined);
           } else {
-            this._setValue(p.owner, p.attributeName, { type: 'component_ref', value: p.name, componentType: info.type });
+            ref = { type: 'component_ref', value: p.name, componentType: info.type };
             ctx.usedNames.add(p.name);
+          }
+          if (p.list) {
+            // (each name of a list in turn; the last one leaves the whole list)
+            p.list.refs[p.index] = ref ?? null;
+            this._setValue(p.owner, p.attributeName, listValue(p.list.refs.filter(Boolean)));
+          } else {
+            this._setValue(p.owner, p.attributeName, ref);
           }
           break;
         }
