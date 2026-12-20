@@ -1,6 +1,6 @@
 /**
- * Component tray: a sheet of small stickers at the top of the instrument
- * panel, one per kind of component (from the same list the palette's
+ * Component palette: a sheet of small stickers in its own column left of
+ * the text, one per kind of component (from the same list the command palette's
  * "New ..." entries use), lettered like the panel's section names and
  * grouped by what they do. Drag one onto the document and a line
  * shows where its block will land, always between blocks; drop it and the

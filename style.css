@@ -2398,38 +2398,53 @@ body {
 :root[data-layout="player"] #virtual-keyboard .key-label[data-key="l"] { grid-column: 37 / span 8; }
 :root[data-layout="player"] #virtual-keyboard .key-label[data-key="q"] { grid-column: 47 / span 8; }
 :root[data-layout="player"] #virtual-keyboard .key-label[data-key="e"] { grid-column: 57 / span 8; }
-/* Component tray (src/ui/tray.js): a sheet of stickers under the panel
-   filter, one per kind of component, in groups by what they do (sound,
+/* Component palette (src/ui/tray.js): its own column left of the text,
+   since the document rarely uses the editor's full width. A sheet of
+   stickers, one per kind of component, in groups by what they do (sound,
    motion, filters, effects), each group in its own ink. Drag one into the
    document (a rule shows where it lands) or click it to add one. */
-.component-tray {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  column-gap: var(--space-4);
-  row-gap: 2px;
+.palette-pane {
+  width: max-content;
   flex-shrink: 0;
-  margin: 0 var(--space-5) var(--space-4);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border);
+  overflow-y: auto;
+  background: var(--bg-deep);
+  border-right: 1px solid var(--edge);
 }
-/* One line per group: its name in the left column, its pieces after */
+/* Below the wordmark that hangs from the top bar over this corner */
+:root:not([data-topbar="off"]) .palette-pane { padding-top: 84px; }
+:root:not([data-layout="wide"]):not([data-topbar="off"]) .palette-pane { padding-top: var(--space-4); }
+:root[data-layout="player"] .container > .palette-pane { display: none; }
+/* Tabs: the palette sits beside the text, and goes with it */
+:root[data-layout="tabs"]:not([data-pane="text"]) .container > .palette-pane { display: none; }
+:root[data-sheet="open"] .palette-pane { border-right-color: transparent; }
+/* Windows under 1200: the scope gives up room so the text keeps its own */
+@media (max-width: 1199px) {
+  :root[data-layout="wide"] .right-pane { width: 220px; }
+}
+.component-tray {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-3) var(--space-4) var(--space-5);
+}
+/* Each group: its name, then its pieces, one under another */
 .tray-group {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: baseline;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 .tray-pieces {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 4px;
-  margin-left: -7px; /* the first sticker's letters line up with the rule */
+  flex-direction: column;
+  align-items: flex-start;
+  margin-left: -7px; /* the stickers' letters line up with the group name */
 }
 .tray-group-name {
   font-family: 'Archivo Variable', var(--font-ui);
   font-size: var(--text-sm);
   color: var(--text-muted, var(--text));
+  margin-bottom: var(--space-1);
 }
 .tray-piece {
   font-family: 'Fredoka Variable', var(--font-ui);
