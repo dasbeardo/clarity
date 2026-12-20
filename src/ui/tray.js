@@ -1,7 +1,8 @@
 /**
- * Component tray: a row of small labelled pieces at the top of the
- * instrument panel, one per kind of component (from the same list the
- * palette's "New ..." entries use). Drag one onto the document and a line
+ * Component tray: a sheet of small stickers at the top of the instrument
+ * panel, one per kind of component (from the same list the palette's
+ * "New ..." entries use), lettered like the panel's section names and
+ * grouped by what they do. Drag one onto the document and a line
  * shows where its block will land, always between blocks; drop it and the
  * block is written with a fresh name and its usual starting lines, and the
  * cursor goes to it. Dropped on master (its block in the document or its
@@ -14,14 +15,30 @@ import {
   dropGaps, insertBlockAt, masterBlock, masterSlot, attachToMaster,
 } from '../editor/component-drop.js';
 import { colorValue } from './section-colors.js';
-import { COMPONENT_SCHEMAS, ComponentRole } from '../dsl/schemas.js';
+import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, ComponentRole } from '../dsl/schemas.js';
 
-// Pieces are inked by what they do: sources, modulators, processors
-const ROLE_INK = {
-  [ComponentRole.SOURCE]: 'blue',
-  [ComponentRole.MODULATOR]: 'green',
-  [ComponentRole.PROCESSOR]: 'orange',
-};
+// Pieces sit in groups by what they do, read from the schemas: what makes
+// sound, what moves other values, and what shapes the sound (split, as
+// master's own lines split it, into filters and effects). Each group has
+// its own ink.
+function trayGroups() {
+  const filters = new Set(TRIGGER_SCHEMAS.master?.attributes?.filter?.acceptsComponents || []);
+  const groups = [
+    { name: 'sound', ink: 'blue', kinds: [] },
+    { name: 'motion', ink: 'green', kinds: [] },
+    { name: 'filters', ink: 'orange', kinds: [] },
+    { name: 'effects', ink: 'pink', kinds: [] },
+  ];
+  const [sound, motion, filter, effect] = groups;
+  for (const kind of componentKinds()) {
+    const role = COMPONENT_SCHEMAS[kind].role;
+    if (role === ComponentRole.SOURCE) sound.kinds.push(kind);
+    else if (role === ComponentRole.MODULATOR) motion.kinds.push(kind);
+    else if (filters.has(kind)) filter.kinds.push(kind);
+    else effect.kinds.push(kind);
+  }
+  return groups.filter(g => g.kinds.length);
+}
 
 const DRAG_START = 5; // px of movement before a press becomes a drag
 
@@ -33,15 +50,23 @@ export function initTray(root, getView) {
   root.classList.add('component-tray');
   root.setAttribute('role', 'toolbar');
   root.setAttribute('aria-label', 'Components: drag one into the document, or click to add it at the end');
-  root.replaceChildren(...componentKinds().map((kind) => {
-    const piece = document.createElement('button');
-    piece.type = 'button';
-    piece.className = 'tray-piece';
-    piece.textContent = kind;
-    piece.dataset.kind = kind;
-    piece.style.setProperty('--piece-ink', colorValue(ROLE_INK[COMPONENT_SCHEMAS[kind].role] || 'yellow'));
-    piece.title = `Drag a new ${kind} into the document, or click to add one at the end`;
-    return piece;
+  root.replaceChildren(...trayGroups().map(({ name, ink, kinds }) => {
+    const group = el('div', 'tray-group');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', name);
+    group.style.setProperty('--piece-ink', colorValue(ink));
+    const pieces = el('div', 'tray-pieces');
+    group.append(el('span', 'tray-group-name', name), pieces);
+    for (const kind of kinds) {
+      const piece = document.createElement('button');
+      piece.type = 'button';
+      piece.className = 'tray-piece';
+      piece.textContent = kind;
+      piece.dataset.kind = kind;
+      piece.title = `Drag a new ${kind} into the document, or click to add one at the end`;
+      pieces.append(piece);
+    }
+    return group;
   }));
 
   let press = null; // { kind, piece, x, y, id, dragging }
@@ -62,7 +87,7 @@ export function initTray(root, getView) {
       press.dragging = true;
       document.body.classList.add('tray-dragging');
       ghost = el('div', 'tray-ghost', press.kind);
-      ghost.style.setProperty('--piece-ink', press.piece.style.getPropertyValue('--piece-ink'));
+      ghost.style.setProperty('--piece-ink', getComputedStyle(press.piece).getPropertyValue('--piece-ink'));
       marker = el('div', 'tray-drop');
       document.body.append(ghost, marker);
     }

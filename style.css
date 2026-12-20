@@ -2398,46 +2398,205 @@ body {
 :root[data-layout="player"] #virtual-keyboard .key-label[data-key="l"] { grid-column: 37 / span 8; }
 :root[data-layout="player"] #virtual-keyboard .key-label[data-key="q"] { grid-column: 47 / span 8; }
 :root[data-layout="player"] #virtual-keyboard .key-label[data-key="e"] { grid-column: 57 / span 8; }
-=======
-/* Component tray (src/ui/tray.js): one plain labelled piece per kind of
-   component, in section-colour ink, under the panel filter. Drag one into
-   the document (a rule shows where it lands) or click it to add one. */
+/* Component tray (src/ui/tray.js): a sheet of stickers under the panel
+   filter, one per kind of component, in groups by what they do (sound,
+   motion, filters, effects), each group in its own ink. Drag one into the
+   document (a rule shows where it lands) or click it to add one. */
 .component-tray {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: var(--space-4);
+  row-gap: 2px;
+  flex-shrink: 0;
+  margin: 0 var(--space-5) var(--space-4);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+/* One line per group: its name in the left column, its pieces after */
+.tray-group {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+}
+.tray-pieces {
   display: flex;
   flex-wrap: wrap;
-  flex-shrink: 0;
-  gap: 6px;
-  margin: 0 var(--space-5) var(--space-3);
+  align-items: baseline;
+  column-gap: 4px;
+  margin-left: -7px; /* the first sticker's letters line up with the rule */
+}
+.tray-group-name {
+  font-family: 'Archivo Variable', var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--text-muted, var(--text));
 }
 .tray-piece {
-  font-family: 'Archivo Variable', var(--font-ui);
-  font-size: var(--text-md);
-  line-height: 18px;
-  padding: 1px 7px;
-  background: transparent;
-  color: color-mix(in srgb, var(--piece-ink) 65%, var(--ink, var(--text)));
-  border: 2px solid var(--piece-ink);
+  font-family: 'Fredoka Variable', var(--font-ui);
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 24px;
+  padding: 0 7px;
+  background: none;
+  border: none;
   border-radius: 0;
+  color: var(--ink, var(--text));
+  text-decoration: underline 3px var(--piece-ink);
+  text-underline-offset: 4px;
   cursor: grab;
   touch-action: manipulation;
   user-select: none;
+  transition: transform 80ms ease-out;
 }
-.tray-piece:hover { background: color-mix(in srgb, var(--piece-ink) 18%, transparent); }
-.tray-piece:focus-visible { outline: none; box-shadow: 3px 3px 0 var(--spray-yellow); }
+.tray-piece:hover { transform: translate(-1px, -2px) rotate(-2deg); }
+.tray-piece:active { transform: translate(-1px, -2px) rotate(-4deg) scale(1.04); }
+.tray-piece:focus-visible { outline: 2px solid var(--piece-ink); outline-offset: 4px; }
+/* In riso each piece is a small sticker: lettered like the section names,
+   in a bubble of its group's ink that traces the letters */
+:root[data-theme="riso"] .tray-piece {
+  text-decoration: none;
+  text-shadow:
+    0.9px 0.0px 0 var(--paper),
+    0.6px 0.6px 0 var(--paper),
+    0.0px 0.9px 0 var(--paper),
+    -0.6px 0.6px 0 var(--paper),
+    -0.9px 0.0px 0 var(--paper),
+    -0.6px -0.6px 0 var(--paper),
+    -0.0px -0.9px 0 var(--paper),
+    0.6px -0.6px 0 var(--paper),
+    1.7px 0.0px 0 var(--paper),
+    1.5px 0.8px 0 var(--paper),
+    0.9px 1.5px 0 var(--paper),
+    0.0px 1.7px 0 var(--paper),
+    -0.8px 1.5px 0 var(--paper),
+    -1.5px 0.8px 0 var(--paper),
+    -1.7px 0.0px 0 var(--paper),
+    -1.5px -0.8px 0 var(--paper),
+    -0.9px -1.5px 0 var(--paper),
+    -0.0px -1.7px 0 var(--paper),
+    0.9px -1.5px 0 var(--paper),
+    1.5px -0.9px 0 var(--paper),
+    2.7px 0.0px 0 var(--piece-ink),
+    2.5px 1.0px 0 var(--piece-ink),
+    1.9px 1.9px 0 var(--piece-ink),
+    1.0px 2.5px 0 var(--piece-ink),
+    0.0px 2.7px 0 var(--piece-ink),
+    -1.0px 2.5px 0 var(--piece-ink),
+    -1.9px 1.9px 0 var(--piece-ink),
+    -2.5px 1.0px 0 var(--piece-ink),
+    -2.7px 0.0px 0 var(--piece-ink),
+    -2.5px -1.0px 0 var(--piece-ink),
+    -1.9px -1.9px 0 var(--piece-ink),
+    -1.0px -2.5px 0 var(--piece-ink),
+    -0.0px -2.7px 0 var(--piece-ink),
+    1.0px -2.5px 0 var(--piece-ink),
+    1.9px -1.9px 0 var(--piece-ink),
+    2.5px -1.0px 0 var(--piece-ink),
+    3.6px 0.0px 0 var(--piece-ink),
+    3.4px 1.1px 0 var(--piece-ink),
+    2.9px 2.1px 0 var(--piece-ink),
+    2.1px 2.9px 0 var(--piece-ink),
+    1.1px 3.4px 0 var(--piece-ink),
+    0.0px 3.6px 0 var(--piece-ink),
+    -1.1px 3.4px 0 var(--piece-ink),
+    -2.1px 2.9px 0 var(--piece-ink),
+    -2.9px 2.1px 0 var(--piece-ink),
+    -3.4px 1.1px 0 var(--piece-ink),
+    -3.6px 0.0px 0 var(--piece-ink),
+    -3.4px -1.1px 0 var(--piece-ink),
+    -2.9px -2.1px 0 var(--piece-ink),
+    -2.1px -2.9px 0 var(--piece-ink),
+    -1.1px -3.4px 0 var(--piece-ink),
+    -0.0px -3.6px 0 var(--piece-ink),
+    1.1px -3.4px 0 var(--piece-ink),
+    2.1px -2.9px 0 var(--piece-ink),
+    2.9px -2.1px 0 var(--piece-ink),
+    3.4px -1.1px 0 var(--piece-ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tray-piece, .tray-piece:hover, .tray-piece:active { transition: none; transform: none; }
+}
 .tray-dragging, .tray-dragging * { cursor: grabbing !important; user-select: none; }
+/* The piece being dragged: bigger, peeled off at an angle */
 .tray-ghost {
   position: fixed;
   z-index: 1000;
   left: 0;
   top: 0;
   pointer-events: none;
-  font-family: 'Archivo Variable', var(--font-ui);
-  font-size: var(--text-md);
-  line-height: 18px;
-  padding: 1px 7px;
+  font-family: 'Fredoka Variable', var(--font-ui);
+  font-weight: 600;
+  font-size: 22px;
+  line-height: 28px;
+  padding: 2px 8px;
   color: var(--ink, var(--text));
-  background: var(--paper, var(--bg-deep));
-  border: 2px solid var(--piece-ink);
+  text-decoration: underline 3px var(--piece-ink);
+  text-underline-offset: 4px;
+  rotate: -5deg;
+}
+:root[data-theme="riso"] .tray-ghost {
+  text-decoration: none;
+  text-shadow:
+    1.1px 0.0px 0 var(--paper),
+    0.8px 0.8px 0 var(--paper),
+    0.0px 1.1px 0 var(--paper),
+    -0.8px 0.8px 0 var(--paper),
+    -1.1px 0.0px 0 var(--paper),
+    -0.8px -0.8px 0 var(--paper),
+    -0.0px -1.1px 0 var(--paper),
+    0.8px -0.8px 0 var(--paper),
+    2.1px 0.0px 0 var(--paper),
+    1.8px 1.0px 0 var(--paper),
+    1.1px 1.8px 0 var(--paper),
+    0.0px 2.1px 0 var(--paper),
+    -1.0px 1.8px 0 var(--paper),
+    -1.8px 1.0px 0 var(--paper),
+    -2.1px 0.0px 0 var(--paper),
+    -1.8px -1.0px 0 var(--paper),
+    -1.1px -1.8px 0 var(--paper),
+    -0.0px -2.1px 0 var(--paper),
+    1.1px -1.8px 0 var(--paper),
+    1.8px -1.1px 0 var(--paper),
+    3.3px 0.0px 0 var(--piece-ink),
+    3.0px 1.3px 0 var(--piece-ink),
+    2.3px 2.3px 0 var(--piece-ink),
+    1.3px 3.0px 0 var(--piece-ink),
+    0.0px 3.3px 0 var(--piece-ink),
+    -1.3px 3.0px 0 var(--piece-ink),
+    -2.3px 2.3px 0 var(--piece-ink),
+    -3.0px 1.3px 0 var(--piece-ink),
+    -3.3px 0.0px 0 var(--piece-ink),
+    -3.0px -1.3px 0 var(--piece-ink),
+    -2.3px -2.3px 0 var(--piece-ink),
+    -1.3px -3.0px 0 var(--piece-ink),
+    -0.0px -3.3px 0 var(--piece-ink),
+    1.3px -3.0px 0 var(--piece-ink),
+    2.3px -2.3px 0 var(--piece-ink),
+    3.0px -1.3px 0 var(--piece-ink),
+    4.5px 0.0px 0 var(--piece-ink),
+    4.3px 1.2px 0 var(--piece-ink),
+    3.9px 2.2px 0 var(--piece-ink),
+    3.2px 3.2px 0 var(--piece-ink),
+    2.3px 3.9px 0 var(--piece-ink),
+    1.2px 4.3px 0 var(--piece-ink),
+    0.0px 4.5px 0 var(--piece-ink),
+    -1.2px 4.3px 0 var(--piece-ink),
+    -2.2px 3.9px 0 var(--piece-ink),
+    -3.2px 3.2px 0 var(--piece-ink),
+    -3.9px 2.2px 0 var(--piece-ink),
+    -4.3px 1.2px 0 var(--piece-ink),
+    -4.5px 0.0px 0 var(--piece-ink),
+    -4.3px -1.2px 0 var(--piece-ink),
+    -3.9px -2.2px 0 var(--piece-ink),
+    -3.2px -3.2px 0 var(--piece-ink),
+    -2.3px -3.9px 0 var(--piece-ink),
+    -1.2px -4.3px 0 var(--piece-ink),
+    -0.0px -4.5px 0 var(--piece-ink),
+    1.2px -4.3px 0 var(--piece-ink),
+    2.3px -3.9px 0 var(--piece-ink),
+    3.2px -3.2px 0 var(--piece-ink),
+    3.9px -2.3px 0 var(--piece-ink),
+    4.3px -1.2px 0 var(--piece-ink);
 }
 .tray-drop {
   position: fixed;
