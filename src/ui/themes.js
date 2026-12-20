@@ -224,7 +224,8 @@ export function applyTheme(id, { persist = true } = {}) {
 // "clarity classic" on its own line at the margin of the document puts the
 // app in black and white with a pixel font, for as long as the line is
 // there. It is not listed anywhere on purpose. style.css styles
-// :root[data-egg="classic"] (pixel font, dither, every section colour black).
+// :root[data-egg="classic"]: each pane becomes a window on a dithered
+// desktop, with a striped title bar, a close box and a hard shadow.
 const CLASSIC_LOOK = { id: 'classic', paper: '#FFFFFF', ink: '#000000', spot: '#000000' };
 let pixelFontLoaded = false;
 
@@ -236,6 +237,7 @@ export function setClassicLook(on) {
       pixelFontLoaded = true;
       import('@fontsource/pixelify-sans/400.css');
       import('@fontsource/pixelify-sans/600.css');
+      import('@fontsource/silkscreen/400.css');
     }
     root.dataset.egg = 'classic';
     for (const [name, value] of Object.entries(risoTokens(CLASSIC_LOOK))) root.style.setProperty(name, value);

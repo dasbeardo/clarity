@@ -2647,8 +2647,10 @@ body {
 
 /* ==========================================================================
    The one-bit look: an easter egg. "clarity classic" on its own line in the
-   document sets data-egg="classic" (src/ui/themes.js): black on white, a
-   pixel font, a dithered ground, every section colour black.
+   document sets data-egg="classic" (src/ui/themes.js). Black on white, a
+   pixel font, and each pane a window on a dithered desktop: a striped title
+   bar with a close box, a 3px frame and a hard shadow. Everything here hangs
+   off the attribute, so taking the line out puts the app back as it was.
    ========================================================================== */
 :root[data-egg="classic"] {
   --spray-yellow: #000;
@@ -2657,17 +2659,170 @@ body {
   --spray-red: #000;
   --spray-pink: #000;
   --spray-orange: #000;
-}
-:root[data-egg="classic"] body {
-  background-color: #fff;
-  background-image: radial-gradient(#000 1px, transparent 1.2px);
-  background-size: 4px 4px;
+  --classic-dither: radial-gradient(#000 1px, transparent 1.2px) 0 0 / 4px 4px;
+  --classic-stripes: repeating-linear-gradient(0deg, #000 0 2px, #fff 2px 4px);
+  --classic-title: 'Silkscreen', 'Pixelify Sans', monospace;
 }
 :root[data-egg="classic"] *,
 :root[data-egg="classic"] .cm-editor .cm-content {
   font-family: 'Pixelify Sans', ui-monospace, monospace !important;
   border-radius: 0 !important;
 }
-:root[data-egg="classic"] [data-wordmark] svg {
-  filter: grayscale(1) contrast(8);
+:root[data-egg="classic"] ::selection { background: #000; color: #fff; }
+
+/* The desktop */
+:root[data-egg="classic"] body { background: #fff var(--classic-dither); }
+
+/* The menu bar: a framed strip across the top, the name in the title face */
+:root[data-egg="classic"] .topbar {
+  background: #fff;
+  border: 3px solid #000;
+  margin: 12px 12px 0;
+  min-height: 0;
+  padding: 4px 16px;
 }
+:root[data-egg="classic"] [data-wordmark] svg { display: none; }
+:root[data-egg="classic"] #wordmark[data-wordmark] { position: static; transform: none; margin: 0; }
+:root[data-egg="classic"] [data-wordmark]::before {
+  content: "\25C6  clarity";
+  white-space: pre;
+  font-family: var(--classic-title) !important;
+  font-size: 20px;
+  line-height: 1;
+  color: #000;
+}
+:root[data-egg="classic"] .topbar-links a:hover { background: #000; color: #fff; text-decoration: none; }
+
+/* Windows: every pane is one, with room between them for the desktop */
+:root[data-egg="classic"] .container {
+  gap: 20px;
+  padding: 16px 20px 20px 12px;
+  background: transparent;
+}
+:root[data-egg="classic"] .container > .palette-pane,
+:root[data-egg="classic"] .container > .left-pane,
+:root[data-egg="classic"] .container > .middle-pane,
+:root[data-egg="classic"] .container > .right-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 3px solid #000;
+  box-shadow: 6px 6px 0 #000;
+  padding-top: 0;
+}
+:root[data-egg="classic"] .container > .right-pane { padding: 0 var(--space-4) var(--space-4); }
+:root[data-egg="classic"] .container > .palette-pane > :not(:first-child),
+:root[data-egg="classic"] .container > .palette-pane #component-tray { padding: var(--space-3) var(--space-4); }
+/* Title bar: stripes, a close box on the left, the window's name in the middle */
+:root[data-egg="classic"] .container > .palette-pane::before,
+:root[data-egg="classic"] .container > .left-pane::before,
+:root[data-egg="classic"] .container > .middle-pane::before,
+:root[data-egg="classic"] .container > .right-pane::before {
+  content: "";
+  display: block;
+  flex: none;
+  height: 22px;
+  border-bottom: 3px solid #000;
+  background:
+    linear-gradient(#fff, #fff) 12px 50% / 8px 8px no-repeat,
+    linear-gradient(#000, #000) 9px 50% / 14px 14px no-repeat,
+    linear-gradient(#fff, #fff) 4px 0 / 24px 100% no-repeat,
+    var(--classic-stripes);
+  background-clip: content-box;
+  padding: 0 4px;
+}
+:root[data-egg="classic"] .container > .right-pane::before { margin: 0 calc(-1 * var(--space-4)) var(--space-4); }
+:root[data-egg="classic"] .container > .palette-pane::after,
+:root[data-egg="classic"] .container > .left-pane::after,
+:root[data-egg="classic"] .container > .middle-pane::after,
+:root[data-egg="classic"] .container > .right-pane::after {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 22px;
+  padding: 0 10px;
+  background: #fff;
+  font-family: var(--classic-title) !important;
+  font-size: 14px;
+  line-height: 22px;
+  color: #000;
+  white-space: nowrap;
+  pointer-events: none;
+}
+:root[data-egg="classic"] .container > .palette-pane::after { content: "parts"; }
+:root[data-egg="classic"] .container > .left-pane::after { content: "document"; }
+:root[data-egg="classic"] .container > .middle-pane::after { content: "instrument"; }
+:root[data-egg="classic"] .container > .right-pane::after { content: "scope"; }
+:root[data-egg="classic"] .pane-header { display: none; }
+
+/* Parts: framed tiles that invert under the pointer */
+:root[data-egg="classic"] .tray-piece {
+  text-decoration: none;
+  text-shadow: none !important;
+  border: 2px solid #000;
+  background: #fff;
+  color: #000;
+  margin: 2px 0;
+}
+:root[data-egg="classic"] .tray-piece:hover { background: #000; color: #fff; transform: none; }
+
+/* Section names in the title face, on a rule */
+:root[data-egg="classic"] .controls-section h2 .module-name,
+:root[data-egg="classic"] .module-card .module-card h2 .module-name {
+  font-family: var(--classic-title) !important;
+  font-weight: 400;
+  font-size: 18px;
+  line-height: 22px;
+  text-shadow: none;
+  color: #000;
+}
+:root[data-egg="classic"] .module-card { border-top: 3px solid #000; }
+:root[data-egg="classic"] .module-card:first-child { border-top: 0; }
+:root[data-egg="classic"] .module-card .module-card { border-top: 2px dotted #000; }
+
+/* Controls: dither fills, square thumbs, framed menus */
+:root[data-egg="classic"] input[type="range"] {
+  border: 2px solid #000;
+  background:
+    linear-gradient(to right, transparent var(--fill), #fff var(--fill)) content-box,
+    var(--classic-dither);
+  background-clip: content-box;
+}
+:root[data-egg="classic"] input[type="range"]::-webkit-slider-thumb { background: #000; width: 4px; height: 22px; }
+:root[data-egg="classic"] input[type="range"]::-moz-range-thumb { background: #000; width: 4px; height: 22px; }
+:root[data-egg="classic"] select,
+:root[data-egg="classic"] .panel-filter input {
+  border: 2px solid #000;
+  background-color: #fff;
+  box-shadow: 2px 2px 0 #000;
+}
+
+/* The chord: white on a black panel */
+:root[data-egg="classic"] .note-display {
+  background: #000;
+  color: #fff;
+  border: 0;
+  margin: 0 0 var(--space-2);
+}
+:root[data-egg="classic"] .note-display * { color: #fff !important; }
+:root[data-egg="classic"] .note-chord { font-family: var(--classic-title) !important; }
+
+/* Keys: framed, held ones solid */
+:root[data-egg="classic"] .keyboard-strip {
+  background: #fff;
+  border: 3px solid #000;
+  margin: 0 12px 12px;
+}
+:root[data-egg="classic"] .key-label { border: 2px solid #000; background: #fff; color: #000; }
+:root[data-egg="classic"] .key-label.active,
+:root[data-egg="classic"] .key-label.has-definition.active { background: #000; color: #fff; }
+:root[data-egg="classic"] .key-label.active::before { display: none; }
+:root[data-egg="classic"] .key-label.has-definition:not(.active) {
+  background: #fff var(--classic-dither);
+  color: #000;
+}
+:root[data-egg="classic"] .key-label.has-definition:not(.active) > * { background: #fff; }
+:root[data-egg="classic"],
+:root[data-egg="classic"] * { scrollbar-color: #000 #fff; }
