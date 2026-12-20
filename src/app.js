@@ -1157,6 +1157,9 @@ function replaceDocument(view, text) {
   sequencer?.reset();
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: text },
+    // A selection inside the old score can map to an inverted range
+    // across a full replacement. Start at a valid caret in the new score.
+    selection: { anchor: 0 },
     annotations: Transaction.addToHistory.of(false),
   });
 }
