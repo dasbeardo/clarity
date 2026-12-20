@@ -14,6 +14,8 @@ export const APP_COMMANDS = [
   ['saving and sharing', [
     ['Save Instrument', 'Name this document and keep it in your library. Cmd/Ctrl + S.'],
     ['Save Instrument As…', 'Keep a copy under a new name.'],
+    ['Save to File', 'Download this instrument as a .clarity file (plain text).'],
+    ['Open File…', 'Open a .clarity file. You can also drop one on the page.'],
     ['Copy Share Link', 'Copy a link that opens this exact instrument.'],
     ['Reset to Seed Document', 'Go back to the starting document. Your current one is kept in the library.'],
   ]],
@@ -22,8 +24,12 @@ export const APP_COMMANDS = [
     ['Play or Stop Loop', 'Space does the same with the keyboard focused.'],
   ]],
   ['recording', [
-    ['Start Recording', 'Record everything Clarity plays.'],
-    ['Stop Recording & Download', 'Stop and download the recording as a .webm file.'],
+    ['Start Recording', 'Record everything Clarity plays. The top bar shows the time.'],
+    ['Stop Recording & Download', 'Stop and download a compressed audio file.'],
+    ['Stop Recording & Download WAV', 'Stop and download full-quality WAV.'],
+  ]],
+  ['playing', [
+    ['Connect MIDI', 'Play from a MIDI keyboard or controller. The browser asks first.'],
   ]],
   ['the editor', [
     ['Format Document', 'Tidy indents, spacing and blank lines. Shift + Alt + F.'],

@@ -85,6 +85,23 @@ note e
   chord minor
 </pre>
 
+  <p>A note section can also hold components and variables of its own. They sound on that note only: on every C for <code>note c</code>. Here every C adds an oscillator an octave down and plays the lead quieter. Where <code>note c</code> and <code>note c4</code> both set something, <code>note c4</code> wins on middle C.</p>
+
+  <pre class="clarity">
+variable level = 50
+
+oscillator lead
+  wave triangle
+  volume level
+
+note c
+  chord minor
+  variable level = 20
+  oscillator low
+    wave sine
+    octave -1
+</pre>
+
   <p>Inside a <a href="./loops.html">loop</a>, <code>note c4</code> means something else: play middle C for one step.</p>
 
   <h2 id="voicing">Voicing</h2>

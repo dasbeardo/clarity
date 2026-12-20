@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Unison, mono and glide · Clarity docs</title>
+  <meta name="description" content="Thicken an oscillator with unison, play one note at a time with voices mono, slide between notes with glide, and set the touch with the velocity curve.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>Unison, mono and glide</h1>
+
+  <h2 id="unison">Unison</h2>
+  <p><code>unison</code> plays several copies of an oscillator at once, from 1 to 8. The copies are detuned apart and spread across the stereo field, so one oscillator sounds like a section.</p>
+  <ul>
+    <li><code>spread</code>: cents from the lowest copy to the highest, 0 to 100. 20 unless set.</li>
+    <li><code>width</code>: how far the copies spread left and right, 0 to 100. <code>width 0</code> keeps them in the centre. 100 unless set.</li>
+  </ul>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  volume 30
+  unison 5
+  spread 30
+  width 80
+</pre>
+
+  <p>A pitch modulation, such as vibrato, moves every copy together. <code>unison 1</code>, the default, is the plain oscillator.</p>
+
+  <h2 id="mono">One note at a time</h2>
+  <p><code>voices</code> under <code>master</code> is <code>poly</code> by default: every key you hold sounds. <code>voices mono</code> plays one note at a time, the newest key. Play legato, pressing a new key before letting go of the last, and the note moves to the new pitch without starting again. Let go of the new key and it returns to the one still held.</p>
+
+  <pre class="clarity">
+oscillator bass
+  wave sawtooth
+  volume 40
+  octave -1
+
+master
+  voices mono
+</pre>
+
+  <h2 id="glide">Glide</h2>
+  <p><code>glide</code> under <code>master</code> is the time, in milliseconds, a new note takes to slide from the pitch of the last one. <code>0</code>, the default, jumps straight there. Glide works in poly too, but it is most at home with <code>voices mono</code>.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave square
+  volume 35
+  pitch 0
+    modulation vibrato
+
+lfo vibrato
+  rate 5
+  depth 12
+
+master
+  voices mono
+  glide 120
+</pre>
+
+  <h2 id="velocity-curve">The velocity curve</h2>
+  <p><code>velocity</code> under <code>master</code> sets how your touch on a MIDI keyboard turns into loudness.</p>
+  <ul>
+    <li><code>linear</code>: as played. The default.</li>
+    <li><code>soft</code>: light playing comes out louder.</li>
+    <li><code>hard</code>: needs a firmer touch.</li>
+    <li><code>full</code>: every note at full velocity, however you play.</li>
+  </ul>
+
+  <pre class="clarity">
+oscillator keys
+  wave triangle
+  volume 45
+
+master
+  velocity soft
+</pre>
+
+  <p>The curve also changes what <code>modulation velocity</code> reads. See <a href="./modulation.html#built-in">built-in sources</a>.</p>
+</main>
+</body>
+</html>

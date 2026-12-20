@@ -12,6 +12,7 @@ export const PAGES = [
   { group: 'guide', file: 'sections.html', title: 'Sections and indentation' },
   { group: 'guide', file: 'oscillators.html', title: 'Oscillators and waves' },
   { group: 'guide', file: 'pitch.html', title: 'Volume, octave and pitch' },
+  { group: 'guide', file: 'voices.html', title: 'Unison, mono and glide' },
   { group: 'guide', file: 'envelopes.html', title: 'Envelopes and inheritance' },
   { group: 'guide', file: 'filters.html', title: 'Filters' },
   { group: 'guide', file: 'effects.html', title: "Effects and master's chain" },

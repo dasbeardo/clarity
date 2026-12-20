@@ -15,13 +15,14 @@
 <main class="docs-main">
   <h1>MIDI and controllers</h1>
 
-  <p class="lede">Plug in a MIDI keyboard and play. There is no setup. Clarity listens to every connected device, and picks up a device plugged in later.</p>
+  <p class="lede">Plug in a MIDI keyboard, choose <strong>Connect MIDI</strong> in the commands, and play. Clarity listens to every connected device, and picks up a device plugged in later.</p>
 
-  <p>The browser asks once for permission to use MIDI devices. MIDI works in Chrome, Edge and Firefox. Safari does not support it.</p>
+  <p>The browser asks for permission the first time. Once you have allowed it, Clarity connects by itself on later visits. MIDI works in Chrome, Edge and Firefox. Safari does not support it.</p>
 
   <h2 id="keys">Keys, velocity and the pedal</h2>
   <ul>
     <li>Notes play with the velocity you strike them at. Use <code>modulation velocity</code> to have it shape more than volume; see <a href="./modulation.html#built-in">built-in sources</a>.</li>
+    <li><code>master</code> <code>velocity</code> sets the touch: <code>linear</code>, <code>soft</code>, <code>hard</code> or <code>full</code>. See <a href="./voices.html#velocity-curve">the velocity curve</a>.</li>
     <li>The sustain pedal holds notes until you lift it.</li>
     <li>Under <strong>playing</strong>, the readout shows the device and the last control you touched, with its number.</li>
   </ul>
@@ -42,6 +43,21 @@ lowpass tone
 master
   bend 0
 </pre>
+
+  <h2 id="aftertouch">Aftertouch</h2>
+  <p>Many keyboards send pressure as you press down on a key you already hold. In Clarity it is the modulation source <code>pressure</code>, from 0 to 1. A keyboard that sends pressure for each key moves only that key's notes; one that sends it for the whole keyboard moves them all.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  filter tone
+
+lowpass tone
+  frequency 500
+    modulation pressure * 2
+</pre>
+
+  <p>Press harder on a held key and the filter opens.</p>
 
   <h2 id="knobs">Knobs: cc</h2>
   <p>A <code>cc</code> section maps a knob or fader to a variable. Turning the knob from one end to the other runs the variable across its <code>[min, max]</code> range. The new value is written into the text as you turn.</p>

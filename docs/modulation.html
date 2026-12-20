@@ -33,7 +33,7 @@ lfo vibrato
   <h2 id="lfo">LFO</h2>
   <p>A low-frequency oscillator: a slow wave that moves a number back and forth.</p>
   <ul>
-    <li><code>rate</code>: cycles a second, 0 to 20.</li>
+    <li><code>rate</code>: cycles a second, 0 to 20. Or a length that follows the tempo, such as <code>rate 1 beat</code>; see <a href="./tempo.html#synced">tempo</a>.</li>
     <li><code>depth</code>: how far it moves, in the unit of what it moves. Cents for pitch, a percent of the value for volume and filters.</li>
     <li><code>wave</code>: <code>sine</code>, <code>triangle</code>, <code>square</code> or <code>sawtooth</code>.</li>
   </ul>
@@ -73,6 +73,7 @@ noise drift
 
   <h2 id="envelope">Envelope</h2>
   <p>An <code>envelope</code> rises and falls with each note. It suits filter sweeps and the start of a sound. See <a href="./envelopes.html#envelope-component">envelopes</a>.</p>
+  <p>On something every note shares, such as master's filter or volume, an envelope follows the playing as a whole. It starts when a note begins after silence, and lets go when the last held note does. A note played while another is held does not start it again.</p>
 
   <h2 id="depth">How much: depth</h2>
   <p>Scale a modulation with <code>*</code>. <code>modulation vibrato * 0.5</code> moves half as far. The amount can be a variable, so one slider sets how much.</p>
@@ -91,11 +92,12 @@ lfo vibrato
 </pre>
 
   <h2 id="built-in">Built-in sources</h2>
-  <p>Three sources need no section. Each counts as depth 100, so scale them with <code>*</code>.</p>
+  <p>Four sources need no section. Each counts as depth 100, so scale them with <code>*</code>.</p>
   <ul>
     <li><code>velocity</code>: how hard the key was struck, 0 to 1.</li>
     <li><code>key</code>: which note it is, in octaves from middle C. <code>c4</code> is 0, <code>c5</code> is 1, <code>c3</code> is -1.</li>
     <li><code>bend</code>: a controller's pitch wheel or strip, -1 to 1.</li>
+    <li><code>pressure</code>: aftertouch, how hard a held key is pressed down, 0 to 1. Keyboards that send it per key move only that key's notes. See <a href="./midi.html#aftertouch">aftertouch</a>.</li>
   </ul>
 
   <pre class="clarity">

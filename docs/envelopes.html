@@ -94,6 +94,27 @@ envelope sweep
   depth 300
 </pre>
 
+  <p>The same envelope on master's filter sweeps once for a phrase: it starts on a note after silence, and legato notes carry on under it.</p>
+
+  <pre class="clarity">
+oscillator a
+  wave sawtooth
+  volume 40
+
+lowpass haze
+  frequency 400
+    modulation sweep
+
+envelope sweep
+  attack 10
+  decay 600
+  sustain 30
+  depth 300
+
+master
+  filter haze
+</pre>
+
   <p>See <a href="./modulation.html">LFOs and modulation</a> and <a href="./filters.html#own-filter">an oscillator's own filter</a>.</p>
 </main>
 </body>

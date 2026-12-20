@@ -47,6 +47,9 @@ lowpass tone
 
   <p>A range also makes the variable a target for a MIDI knob: a <code>cc</code> section maps the knob's full turn onto the range. See <a href="./midi.html#knobs">knobs</a>.</p>
 
+  <h2 id="clamping">Out of range</h2>
+  <p>A variable can hold any number, but each attribute keeps to its own range. With <code>variable loud = 500</code>, <code>volume loud</code> plays at 100, and the editor warns you. The same goes for sums: <code>frequency cutoff * 100</code> stops at 20000.</p>
+
   <h2 id="math">Math</h2>
   <p>Numbers can be sums of variables and numbers, with <code>+ - * /</code> and parentheses.</p>
 
