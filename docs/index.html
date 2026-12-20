@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Start here · Clarity docs</title>
+  <meta name="description" content="Clarity is a synthesizer you write. Start here: make a sound in thirty seconds and learn the screen.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>Clarity, a synthesizer you write</h1>
+
+  <p class="lede">You type the instrument as a few lines of indented text. Each line becomes sound. Every number gets a control in the panel. A keyboard runs along the bottom.</p>
+
+  <p>The text is always the instrument. Change a word and the next note sounds different. Drag a slider and the number in the text changes with it. Clarity runs in the browser and needs no account.</p>
+
+  <h2 id="thirty-seconds">A sound in thirty seconds</h2>
+  <ol>
+    <li>Open <a href="../">Clarity</a>.</li>
+    <li>Click the keyboard strip along the bottom.</li>
+    <li>Press <kbd>D</kbd>. That is middle C. The letter keys play notes, one semitone apart.</li>
+    <li>Hold <kbd>1</kbd> and press <kbd>D</kbd> again. You hear a C major chord.</li>
+    <li>Press <kbd>Esc</kbd> to go back to the text. Change <code>triangle</code> to <code>sawtooth</code>, click the strip and play again.</li>
+    <li>Drag the <strong>brightness</strong> slider in the panel. The filter opens and closes, and the number in the text follows.</li>
+  </ol>
+
+  <p>Every example in these docs can be heard in place. Press and hold <strong>hold to play</strong> for middle C. <strong>Open in clarity</strong> opens it in the app as its own instrument. Your own work is kept in the library.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave triangle
+  volume 50
+</pre>
+
+  <p>That is a whole instrument: one oscillator with a triangle wave. The next example adds vibrato. An <code>lfo</code> named <code>vibrato</code> moves the oscillator's pitch.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  pitch 0
+    modulation vibrato
+
+lfo vibrato
+  rate 5
+  depth 15
+</pre>
+
+  <h2 id="the-screen">The screen</h2>
+
+  <h3>The document</h3>
+  <p>The text on the left. It is saved in your browser as you type. Mistakes are underlined with the reason. A number out of range is clamped, with a warning.</p>
+
+  <h3>The panel</h3>
+  <p>The middle column. It shows a control for every number and choice in the section under your cursor. Moving a control rewrites the number in the text. The filter at the top of the panel shows sections by name or type, such as <code>osc</code> or <code>lead</code>.</p>
+
+  <h3>The display</h3>
+  <p>Top right. It draws the sound as it plays. Tap it to switch between <strong>Terrain</strong>, slices of sound moving back in time, and <strong>Trace</strong>, the wave itself. Under it, <strong>playing</strong> shows the note or chord you hear, and the MIDI device and the last knob you turned.</p>
+  <p>A <code>display</code> section colours Terrain. <code>front</code> fills the front slice. <code>slices colors</code> gives each slice the next palette colour, which it keeps as it moves back. You can also name the colours in order, as in <code>slices pink blue yellow</code>.</p>
+
+  <pre class="clarity">
+display
+  front pink
+  slices colors
+
+oscillator lead
+  wave sawtooth
+  volume 40
+</pre>
+
+  <h3>The keyboard strip</h3>
+  <p>Along the bottom. Click it, then play your computer keys. Keys with a chord show it on the strip. <kbd>Esc</kbd> goes back to the text. See <a href="./keyboard.html">the computer keyboard</a>.</p>
+
+  <h3>The top bar</h3>
+  <p>Beside the wordmark it shows the instrument's name, with a dot when it has changes you haven't saved, and short messages such as the recording time. <strong>+ loop</strong> starts a loop. <strong>share</strong> copies a link to this instrument. <strong>starters</strong> lists ready-made instruments. <strong>commands</strong> opens the command palette. <strong>docs</strong> opens these pages. <strong>help</strong> opens a short guide and the syntax sheet. <strong>claude</strong> opens a chat that edits the instrument, when Clarity runs on your own computer.</p>
+
+  <h3>The command palette</h3>
+  <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere. It holds every command: new sections, starters, saving, share links, recording. See <a href="./commands.html">commands and shortcuts</a>.</p>
+
+  <h2 id="next">Where to go next</h2>
+  <ul>
+    <li><a href="./sections.html">The language</a>, one short page at a time, from sections to songs.</li>
+    <li><a href="./keyboard.html">Playing</a> with the computer keyboard or a MIDI controller.</li>
+    <li><a href="./reference.html">Every attribute</a>, with its range and default.</li>
+  </ul>
+</main>
+</body>
+</html>

@@ -499,15 +499,16 @@ class InstanceStore {
    * @returns {any|null} Resolved value or null
    */
   resolveVariable(name, scopeKey = null) {
-    // Check for override in current scope first
-    if (scopeKey) {
-      const trigger = this.components.triggers[scopeKey];
+    // Check for override in current scope first; a note with an octave
+    // (note_c4) then looks in the section for every C (note_c)
+    for (const scope of this._scopeChain(scopeKey)) {
+      const trigger = this.components.triggers[scope];
       if (trigger?.variableOverrides && Object.hasOwn(trigger.variableOverrides, name)) {
         return trigger.variableOverrides[name];
       }
       // Check if variable is defined in this trigger scope
-      if (this.variables.triggers[scopeKey] && Object.hasOwn(this.variables.triggers[scopeKey], name)) {
-        const varData = this.variables.triggers[scopeKey][name];
+      if (this.variables.triggers[scope] && Object.hasOwn(this.variables.triggers[scope], name)) {
+        const varData = this.variables.triggers[scope][name];
         return typeof varData === 'object' ? varData.value : varData;
       }
     }
@@ -519,6 +520,19 @@ class InstanceStore {
     }
 
     return null;
+  }
+
+  /** A global control can't move a destination shadowed by note c or note c4. */
+  hasVariableOverride(name, scopeKey) {
+    return this._scopeChain(scopeKey).some(scope =>
+      Object.hasOwn(this.components.triggers[scope]?.variableOverrides ?? {}, name));
+  }
+
+  /** The scopes a value is looked up in, nearest first (not global) */
+  _scopeChain(scopeKey) {
+    if (!scopeKey) return [];
+    const match = /^(note_[a-g]#?)-?\d+$/.exec(scopeKey);
+    return match ? [scopeKey, match[1]] : [scopeKey];
   }
 
   /**

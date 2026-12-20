@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tempo · Clarity docs</title>
+  <meta name="description" content="Master tempo sets the speed of arpeggios, bass rhythms, loops and songs.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>Tempo</h1>
+
+  <p class="lede">One clock runs everything that keeps time: arpeggios, bass rhythms, loops and songs, and delays and lfos written in bars. Set it with <code>tempo</code> under <code>master</code>, in beats per minute.</p>
+
+  <pre class="clarity">
+oscillator pluck
+  wave square
+  volume 35
+
+master
+  chord minor
+  tempo 120
+  attack 2
+  decay 120
+  sustain 20
+
+play
+  mode arp
+  rate 1/8
+</pre>
+
+  <ul>
+    <li>Tempo runs from 40 to 240. The default is 100.</li>
+    <li>A bar is four beats. Rates and step sizes are fractions of a bar: <code>1/4</code> is one beat, <code>1/8</code> half a beat.</li>
+    <li>The <strong>bpm</strong> box in the sequencer edits the same line.</li>
+    <li>Tempo can be a <a href="./variables.html">variable</a>, so a slider or a MIDI knob can set it.</li>
+  </ul>
+
+  <pre class="clarity">
+variable speed = 112 [60, 180]
+
+oscillator pluck
+  wave square
+  volume 35
+
+master
+  chord minor7
+  tempo speed
+
+play
+  mode arp
+  rate 1/16
+</pre>
+
+  <h2 id="synced">Lengths in bars and beats</h2>
+  <p>A delay's <code>time</code> and an lfo's <code>rate</code> can follow the tempo. Write a length in bars or beats instead of a plain number:</p>
+  <ul>
+    <li><code>time 1/8 bar</code>: an echo every eighth note.</li>
+    <li><code>time 1/4d bar</code>: a dotted quarter, half as long again.</li>
+    <li><code>time 1/8t bar</code>: an eighth-note triplet, two thirds as long.</li>
+    <li><code>rate 1 beat</code>: an lfo that goes round once a beat. <code>rate 1 bar</code> once a bar.</li>
+  </ul>
+  <p>A beat is a quarter of a bar. Change the tempo and these change with it. A plain number keeps its old meaning: <code>time 300</code> is 300 milliseconds and <code>rate 5</code> is 5 hertz. A delay still stops at 2000 ms, however long the length.</p>
+
+  <pre class="clarity">
+oscillator pluck
+  wave square
+  volume 40
+    modulation pulse
+
+delay echo
+  time 1/8d bar
+  feedback 40
+  mix 30
+
+lfo pulse
+  rate 1 beat
+  depth 50
+
+master
+  tempo 100
+  attack 2
+  decay 200
+  sustain 20
+  effect echo
+</pre>
+
+  <p>When a loop is playing, a new tempo starts all its tracks together on the next bar. See <a href="./loops.html">loops</a>.</p>
+</main>
+</body>
+</html>

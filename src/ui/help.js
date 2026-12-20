@@ -5,6 +5,10 @@
  */
 import { toggleCheatsheet, closeCheatsheet } from './cheatsheet.js';
 import { holdFocus } from './dialog.js';
+import { PRESETS } from '../presets.js';
+import { encodeShare } from '../share.js';
+
+const escapeHTML = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const REPO_URL = 'https://github.com/npyati/clarity';
 
@@ -27,7 +31,7 @@ export function content() {
     Move a control and the text follows.</p>
 
     <h3>make a sound</h3>
-    <p>Tap a piano key or play a MIDI keyboard. On a computer, click the keys and press <kbd>Z</kbd> for C3.
+    <p>Tap the piano or click the keys and press <kbd>Z</kbd> for C3. Use <kbd>-</kbd> and <kbd>=</kbd> to change octaves.
     Choose a track to play its sound. <strong>Try</strong> lets you play along. <strong>Write</strong> adds notes to the score.</p>
     <p>Tap the grid icon beside the keys for a larger piano or <strong>Fourths</strong>.
     In either view, tap the Clarity logo for help. The crossed speaker silences everything.</p>
@@ -42,8 +46,27 @@ export function content() {
     · loops, songs, MIDI and live playing</p>
 
     <h3>commands</h3>
-    <p>Type <kbd>/</kbd> on an empty line or press <kbd>Cmd/Ctrl + P</kbd> for starters, saving, sharing and recording.</p>
+    <p>Type <kbd>/</kbd> on an empty line or press <kbd>Cmd/Ctrl + P</kbd> to save, share, record or connect MIDI.
+    A dot beside the name marks unsaved changes. Drop a <code>.clarity</code> file on the page to open it.</p>
+    <p>Drag a component from the panel into the text or click it to add it at the end.
+    Drop a filter or effect on <strong>master</strong> to attach it.</p>
+    <details class="help-starters">
+      <summary tabindex="0">Starters to play or share</summary>
+      <nav aria-label="Starter links">${PRESETS.map((preset, i) =>
+        `<a href="#${new URLSearchParams({ starter: preset.name.toLowerCase() })}" data-starter="${i}" title="${escapeHTML(preset.description)}">${escapeHTML(preset.name)}</a>`
+      ).join('')}</nav>
+    </details>
+    <details>
+      <summary tabindex="0">Chord keys and MIDI</summary>
+      <p>In the starting instrument, hold <kbd>2</kbd> for minor and play a letter for the root.
+      Hold <kbd>2</kbd> and <kbd>3</kbd> together for minor7. The chord lasts until you lift the root.</p>
+      <p>Choose <strong>Connect MIDI</strong> for velocity, aftertouch and pitch bend.
+      Use <strong>Controller</strong> to draw the device and map a knob, pad or key.
+      A <code>key c1</code> section can turn a low MIDI key into a chord key.</p>
+    </details>
+
     <p class="help-more"><button class="help-link" data-action="syntax">Syntax reference and shortcuts</button>
+    <a href="./docs/" target="_blank" rel="noopener">Clarity docs and language reference</a>
     <a href="${REPO_URL}#readme" target="_blank" rel="noopener">Run the original Clarity locally</a></p>
 
     <p class="help-foot">Built in 2026 by Nick Pyati · <a href="${REPO_URL}" target="_blank" rel="noopener">source</a>.
@@ -85,6 +108,20 @@ export function toggleHelp() {
   dialog.innerHTML = `
     <div class="cheat-header"><strong>clarity</strong><button class="cheat-close" aria-label="Close help">close</button></div>
     <div class="cheat-body help-body">${content()}</div>`;
+
+  // The short links work immediately. Build portable copies of the actual
+  // scores only if the player asks for the list, never during playback setup.
+  const starters = dialog.querySelector('.help-starters');
+  starters.addEventListener('toggle', () => {
+    for (const link of starters.querySelectorAll('[data-starter]')) {
+      const preset = PRESETS[Number(link.dataset.starter)];
+      encodeShare(preset.doc).then(encoded => { link.hash = 'doc=' + encoded; }).catch(() => {});
+    }
+  }, { once: true });
+  starters.addEventListener('click', e => {
+    if (!e.target.closest('a') || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    closeHelp({ restore: false });
+  });
 
   dialog.querySelector('.cheat-close').addEventListener('click', closeHelp);
   dialog.querySelector('[data-action="guide"]').addEventListener('click', () => openGuide());

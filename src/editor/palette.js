@@ -134,6 +134,20 @@ function insertLines(view, lines, { single = false } = {}) {
   view.focus();
 }
 
+/**
+ * The kinds of component that can be added, in schema order: the palette's
+ * "New ..." entries and the panel's tray (src/ui/tray.js) both read this,
+ * so a new kind of component appears in both.
+ */
+export function componentKinds() {
+  return Object.keys(COMPONENT_SCHEMAS);
+}
+
+/** A new component's lines: header with a fresh name, colour, defaults */
+export function componentLines(type) {
+  return templateLines(`${type} ${pickUnusedName()}`, COMPONENT_SCHEMAS[type].attributes);
+}
+
 function titleCase(word) {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
@@ -158,11 +172,12 @@ function insertInstrument(view, template) {
 export function buildCommands(appCommands = []) {
   const commands = [];
 
-  for (const [type, schema] of Object.entries(COMPONENT_SCHEMAS)) {
+  for (const type of componentKinds()) {
+    const schema = COMPONENT_SCHEMAS[type];
     commands.push({
       name: `New ${titleCase(type)}`,
       description: schema.description || `Create a new ${type}`,
-      run: (view) => insertLines(view, templateLines(`${type} ${pickUnusedName()}`, schema.attributes)),
+      run: (view) => insertLines(view, componentLines(type)),
     });
   }
 
@@ -212,6 +227,28 @@ export function openPalette(term = '') {
   openFromOutside?.(term);
 }
 
+// Set by setupPalette: the palette asks for a line of text (a name, a
+// link to copy) or offers a few choices (delete / keep), in the page
+// instead of the browser's prompt and confirm boxes
+let askFromOutside = null;
+let chooseFromOutside = null;
+
+/**
+ * Ask for a line of text in the palette. `prompt` names what's asked
+ * ("Save instrument as"), `value` fills the field (selected), `hint` is
+ * the line under it. `onSubmit(text)` runs on Enter: return a string to
+ * stay open with that string as the hint (a problem, or "Enter again to
+ * replace it"), or nothing to close.
+ */
+export function askInPalette(opts) {
+  askFromOutside?.(opts);
+}
+
+/** Offer a few choices in the palette: `title` in the field, `choices` as { name, description, run } */
+export function chooseInPalette(title, choices) {
+  chooseFromOutside?.(title, choices);
+}
+
 export function setupPalette(getView, commands) {
   const modal = document.getElementById('command-modal');
   const search = document.getElementById('command-search');
@@ -222,10 +259,49 @@ export function setupPalette(getView, commands) {
   }
 
   let open = false;
+  let source = commands; // the commands, or a few choices (chooseInPalette)
   let filtered = commands;
   let selectedIndex = 0;
+  let asking = null; // { prompt, hint, onSubmit } while the palette asks for text
+  const searchPlaceholder = search.placeholder;
+  const searchLabel = search.getAttribute('aria-label');
+
+  function renderAsk() {
+    list.innerHTML = '';
+    const item = document.createElement('div');
+    item.className = 'command-item selected command-ask';
+    item.id = 'command-option-0';
+    item.setAttribute('role', 'option');
+    item.setAttribute('aria-selected', 'true');
+    const name = document.createElement('div');
+    name.className = 'command-name';
+    name.textContent = asking.prompt;
+    const desc = document.createElement('div');
+    desc.className = 'command-description';
+    desc.textContent = asking.hint;
+    item.append(name, desc);
+    item.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      submitAsk();
+    });
+    list.appendChild(item);
+    search.setAttribute('aria-activedescendant', 'command-option-0');
+  }
+
+  function submitAsk() {
+    const result = asking.onSubmit(search.value);
+    if (typeof result === 'string') {
+      asking.hint = result;
+      renderAsk();
+      search.focus();
+    } else {
+      hide();
+    }
+  }
 
   function render() {
+    if (asking) { renderAsk(); return; }
     list.innerHTML = '';
     if (filtered.length === 0) {
       list.innerHTML = '<div class="command-item no-results" role="option" aria-disabled="true">No commands found</div>';
@@ -285,9 +361,11 @@ export function setupPalette(getView, commands) {
 
   function filter(term) {
     const t = term.toLowerCase();
-    filtered = commands.filter(c =>
+    filtered = source.filter(c =>
       c.name.toLowerCase().includes(t) || c.description.toLowerCase().includes(t)
     );
+    // A command named by what was typed comes before one that only mentions it
+    if (t) filtered.sort((a, b) => Number(!a.name.toLowerCase().startsWith(t)) - Number(!b.name.toLowerCase().startsWith(t)));
     selectedIndex = 0;
     render();
   }
@@ -316,6 +394,11 @@ export function setupPalette(getView, commands) {
   function hide({ refocus = true } = {}) {
     if (!open) return;
     open = false;
+    asking = null;
+    source = commands;
+    modal.classList.remove('asking');
+    search.placeholder = searchPlaceholder;
+    search.setAttribute('aria-label', searchLabel);
     modal.classList.add('hidden');
     search.setAttribute('aria-expanded', 'false');
     const view = getView();
@@ -337,7 +420,17 @@ export function setupPalette(getView, commands) {
     if (view) command.run(view);
   }
 
-  search.addEventListener('input', () => filter(search.value));
+  search.addEventListener('input', () => {
+    if (asking) {
+      // Typing again clears a problem or a "press Enter again" warning
+      if (asking.hint !== asking.baseHint) {
+        asking.hint = asking.baseHint;
+        renderAsk();
+      }
+      return;
+    }
+    filter(search.value);
+  });
 
   openFromOutside = (term) => {
     const view = getView();
@@ -347,6 +440,36 @@ export function setupPalette(getView, commands) {
     const r = bar?.getBoundingClientRect();
     const anchor = r && r.height ? { left: window.innerWidth - 370, bottom: r.bottom, top: r.bottom } : null;
     show(view, { term, anchor });
+  };
+
+  function topAnchor() {
+    const bar = document.querySelector('.topbar');
+    const r = bar?.getBoundingClientRect();
+    return r && r.height ? { left: window.innerWidth - 370, bottom: r.bottom, top: r.bottom } : null;
+  }
+
+  askFromOutside = ({ prompt, value = '', placeholder = '', hint = 'Enter to confirm · Esc to cancel', onSubmit }) => {
+    const view = getView();
+    if (!view) return;
+    if (open) hide({ refocus: false });
+    show(view, { anchor: topAnchor() });
+    asking = { prompt, hint, baseHint: hint, onSubmit };
+    modal.classList.add('asking');
+    search.placeholder = placeholder || prompt;
+    search.setAttribute('aria-label', prompt);
+    search.value = value;
+    search.select();
+    renderAsk();
+  };
+
+  chooseFromOutside = (title, choices) => {
+    const view = getView();
+    if (!view) return;
+    if (open) hide({ refocus: false });
+    source = choices;
+    show(view, { anchor: topAnchor() });
+    search.placeholder = title;
+    search.setAttribute('aria-label', title);
   };
 
   search.addEventListener('keydown', (event) => {
@@ -360,11 +483,12 @@ export function setupPalette(getView, commands) {
       render();
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      if (filtered[selectedIndex]) execute(filtered[selectedIndex]);
+      if (asking) submitAsk();
+      else if (filtered[selectedIndex]) execute(filtered[selectedIndex]);
     } else if (event.key === 'Escape') {
       event.preventDefault();
       hide();
-    } else if (event.key === 'Backspace' && search.value === '') {
+    } else if (event.key === 'Backspace' && search.value === '' && !asking) {
       event.preventDefault();
       hide();
     }

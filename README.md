@@ -10,11 +10,11 @@ controller.
 
 ## Unified edition
 
-This branch preserves the playable Wire and Parts edition of Nick Pyati’s Clarity. Start with **starters → First Light · Wire**. Choose the grid beside the keyboard for **Fourths**, or select complete events on one track and choose **hear**. For a different sound, open **parts** and turn the dial. A preview leaves the score alone until you choose **keep**.
+This fork combines [Nick Pyati’s December update](https://github.com/npyati/clarity/commit/57c009492eeea657caf396df516a4637cc67e72d) with Wire, Parts and Fourths. See [how they fit together](docs/UNIFIED.md) for the code map, build commands and compatibility checks. Start with **starters → First Light · Wire**. Choose the grid beside the keyboard for **Fourths**, or select complete events on one track and choose **hear**. For a different sound, open **parts** and turn the dial. A preview leaves the score alone until you choose **keep**.
 
 - [Wire](wire/README.md) is an original plucked-string instrument. Point and hardness shape the next attack. Damp and pair change the strings as they ring.
 - [Tape](design/parts/EDITOR.md) previews a sound, notes or both. The [saved part](design/parts/SAVED-PART.md) stays in this browser. Use **copy score** to take it elsewhere.
-- [Run it locally](#running-it-locally) and see [live controls](#playing-live). The [selection guide](https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks) lists independent repairs for the newer upstream engine.
+- [Run it locally](#running-it-locally) and see [live controls](#playing-live). The [selection guide](https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks) lists independent repairs for the upstream engine.
 
 > [!WARNING]
 > **Experimental voices only.** Daybreak is an original Clarity starter. Its Kalimba and Aurora sounds use code from Jake Handy’s [h1 firmware for the M-VAVE FM-1](https://github.com/dasbeardo/clarity/blob/cbx/clarity-picks/H1.md). Keep the [MIT notice](public/h1-LICENSE.txt) with those assets. Wire and the standalone repairs work independently of h1.
@@ -46,16 +46,26 @@ changes with it: the text is always the instrument.
   The letter rows are notes, chromatic from C3 on Z. Esc goes back to the
   text.
 - A `key` section turns a key into a chord key: hold it and play roots with
-  the other hand. The starting document puts chords on 1 to 8.
+  the other hand. The starting document puts chords on 1 to 8. Hold two
+  chord keys for one chord (minor and dominant7 make minor7). A chord stays
+  for as long as its note sounds, even after you lift the chord key;
+  pressing another chord key changes it, keeping the shared tones and bass.
 - A `play` section strums or arpeggiates held chords and `bass` adds a bass
-  line under them; both keep time with `master` `tempo`.
-- With MIDI support, permission and a connected controller you can play
-  notes with velocity, pitch bend (range set by
+  line under them (`mode walk` walks through the chord). Both step on one
+  beat of `master` `tempo`, shared with the loop, and start on the next
+  step; `sync off` starts them the moment the key goes down instead.
+- MIDI works once you choose *Connect MIDI* in the commands: notes with velocity (its curve set by
+  `master` `velocity`), aftertouch (`modulation pressure`), pitch bend (range set by
   `master` `bend`), the sustain pedal, pads on channel 10 (`pad 1` to
   `pad 16`, held like chord keys) and knobs (`cc 74` with `controls cutoff`
-  drives a variable across its range). Knob changes follow the latest
-  valid score. Typing before the next animation frame cancels a pending
-  knob edit. Hidden tabs ignore MIDI input.
+  drives a variable across its range). A MIDI key can be a chord key by its
+  note (`key c1` with `chord minor`), and so can a button that sends a CC
+  (`cc 20` with `chord minor7`), so a controller alone can play chords.
+- The **Controller** command draws your controller (an Arturia MiniLab
+  mkII for now): click a knob, pad, key or strip to choose what it drives,
+  and the binding is written into the document. Drawings are data files
+  anyone can add: see [src/controllers/README.md](src/controllers/README.md).
+  Knob edits follow the latest valid score. Hidden tabs ignore MIDI input.
 - The display under the right pane switches between Terrain and Trace when
   you tap it. A `display` section colours Terrain: `front pink` fills the
   front slice, and `slices colors` gives each slice the next palette colour,
@@ -100,13 +110,18 @@ spaces, and a `modulation` line under an attribute is indented four.
   instrument goes through; an oscillator's own `filter tone` gives each of
   its notes a filter.
 - **Movement:** `lfo`, `envelope` and `noise`, plus the built-in sources
-  `velocity`, `key` and `bend`. Almost every number can take a `modulation`, at a
-  depth (`modulation vibrato * 0.5`) that can itself be a variable.
+  `velocity`, `key`, `bend` and `pressure`. Almost every number can take a `modulation`, at a
+  depth (`modulation vibrato * 0.5`) that can itself be a variable. A delay
+  time or lfo rate written in bars or beats (`time 1/8 bar`, `rate 1 beat`)
+  follows `master` `tempo`.
+- **Playing:** `master` `voices mono` plays one note at a time, and `glide`
+  slides each new note in from the last. An oscillator's `unison 5` sounds
+  five copies, `spread` cents apart and `width` across the stereo field.
 - **Variables:** `variable cutoff = 2000 [200, 8000]` is a value with a
   range. Attributes can use it by name or in math (`cutoff * 2`), and a
   modulation under a variable moves everything that uses it.
 - **Chords:** `chord major7`, or semitones such as `chord 0 4 7`, under
-  `master`, a `key` or a `pad`. `master` also sets `voicing`, `leading` and
+  `master`, a `key`, a `pad` or a `cc` button. `master` also sets `voicing`, `leading` and
   `register`.
 - **Inheritance:** an oscillator without its own `attack`, `decay`,
   `sustain` or `release` uses master's.
@@ -116,8 +131,10 @@ spaces, and a `modulation` line under an attribute is indented four.
   underlined with the reason, and numbers out of range are clamped with a
   warning. `#` starts a comment, on its own line or after a value.
 
-The full reference is in the app: open the command palette and choose
-*Syntax Cheatsheet*, or *Help* for the short version.
+The full reference is in the docs at
+**https://npyati.github.io/clarity/docs/**: a guide to the language, every
+attribute with its range and default, and every command. In the app, the
+command palette's *Syntax Cheatsheet* has the short version.
 
 ## Loops and songs
 
@@ -344,21 +361,29 @@ Both voices use their own envelopes. Set instrument stages explicitly to shape t
 
 ## Commands
 
-Type `/` on an empty line, or press Cmd/Ctrl+P anywhere, for the command
-palette: *New* sections, the starters (*Open Starter: ...*), *Save
+Type `/` on an empty line, press Cmd/Ctrl+P anywhere, or choose *commands*
+in the top bar for the command palette: *New* sections, the starters (*Open Starter: ...*), *Save
 Instrument*, *Copy Share Link*, *Format Document*, recording, text size and
 layout.
 
+- The top bar shows the open instrument's name, with a dot when it has
+  unsaved changes, and for a moment what just happened ("link copied",
+  "saved", "recording 0:12").
 - Your document saves in the browser as you type. *Save Instrument*
   (Cmd/Ctrl+S) names it and adds it to your library; *Open Instrument*
   switches between saved ones.
+- *Save to File* downloads the instrument as a `.clarity` file (plain text);
+  *Open File* opens one, and so does dropping a file on the page.
 - *Copy Share Link* puts the whole instrument in the URL fragment. If the
   browser cannot compress it, the link is longer and still opens.
   Before opening a link, a starter or another instrument, Clarity keeps
   unnamed work in the library under “untitled” with a date. The notice
   offers to go back. If the save fails, the current document stays open.
-- *Start Recording* captures the master output. *Stop Recording & Download*
-  saves the browser’s audio format, typically WebM or M4A.
+- *Start Recording* captures the output; *Stop Recording & Download* saves
+  a compressed file (.webm, or .m4a in Safari) and *Stop Recording &
+  Download WAV* a full-quality one.
+- *Connect MIDI* asks the browser for your MIDI controller. Once allowed,
+  it connects by itself on later visits.
 
 ## Running it locally
 

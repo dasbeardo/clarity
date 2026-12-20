@@ -117,6 +117,8 @@ export class TrackPlayer {
     this.stop();
     this._tempo = tempo;
     this._origin = this.clock.currentTime;
+    // Arpeggios and bass lines played over the loop step on its downbeat
+    this.engine.beatOrigin = this._origin;
     this._song = score?.song ?? null;
     if (this._song) this._timeline = new SongClock(this._origin, tempo);
     for (const track of activeTracks(score)) {
@@ -131,6 +133,7 @@ export class TrackPlayer {
     if (this._change && now + 1e-9 >= this._change.at) {
       this._tempo = this._change.tempo;
       this._origin = this._change.at;
+      this.engine.beatOrigin = this._origin;
       this._change = null;
     }
   }

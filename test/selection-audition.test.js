@@ -142,3 +142,9 @@ describe('Hear selection', () => {
     expect(player.active).toBe(false);
   });
 });
+
+it('ignores an inverted range while a document is being replaced', () => {
+  const doc = EditorState.create({ doc: light }).doc;
+  const range = { from: doc.length, to: 0 };
+  expect(selectionSpan({ doc, selection: { main: range, ranges: [range] } }, {})).toBeNull();
+});

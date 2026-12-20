@@ -66,6 +66,7 @@ const identifierRule = (name) => (IDENTIFIER.test(name)
 const PLAYING_KEYS = 'zxcvbnm,./asdfghjkl;qwertyuiop1234567890'.split('');
 // Note sections are matched against played notes, named with sharps
 const NOTE_NAME = /^(c|c#|d|d#|e|f|f#|g|g#|a|a#|b)(-1|[0-9])?$/;
+const MIDI_KEY_NAME = /^(c|c#|d|d#|e|f|f#|g|g#|a|a#|b)(-1|[0-9])$/;
 const integerIn = (min, max) => (text) => {
   const n = /^\d+$/.test(text) ? parseInt(text, 10) : NaN;
   return n >= min && n <= max ? null : `a number from ${min} to ${max}`;
@@ -156,6 +157,46 @@ const COMPONENT_SCHEMAS = {
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'cents'
       },
+      // Unison: copies of the oscillator, detuned apart and spread across
+      // the stereo field. No template line, and not shown until written.
+      unison: {
+        type: AttributeType.INTEGER,
+        min: 1,
+        max: 8,
+        step: 1,
+        default: undefined,
+        unset: 1,
+        description: 'Copies of this oscillator sounding together, detuned apart by spread (1 unless set)',
+        ui: { control: 'slider', hideUnset: true },
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'steps',
+        modulationTiming: 'note'
+      },
+      spread: {
+        type: AttributeType.NUMBER,
+        min: 0,
+        max: 100,
+        step: 1,
+        default: undefined,
+        unset: 20,
+        unit: 'cents',
+        description: 'With unison: cents from the lowest copy to the highest (20 unless set)',
+        ui: { control: 'slider', hideUnset: true },
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationTiming: 'note'
+      },
+      width: {
+        type: AttributeType.PERCENTAGE,
+        min: 0,
+        max: 100,
+        step: 1,
+        default: undefined,
+        unset: 100,
+        description: 'With unison: how far the copies spread left and right; 0 keeps them centred (100 unless set)',
+        ui: { control: 'slider', hideUnset: true },
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationTiming: 'note'
+      },
       // Envelope lines are inherited: an oscillator without its own takes
       // master's (`inherits`), so no default and no template line here
       attack: {
@@ -229,7 +270,8 @@ const COMPONENT_SCHEMAS = {
         step: 0.1,
         default: 5,
         unit: 'Hz',
-        description: 'LFO rate',
+        description: 'LFO rate in Hz, or one cycle per length in bars or beats to follow master tempo (1 bar, 1/4 bar, 1/8t bar, 1 beat)',
+        tempoSync: 'hz',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'percentage'
@@ -298,7 +340,8 @@ const COMPONENT_SCHEMAS = {
         max: 2000,
         step: 1,
         default: 300,
-        description: 'Delay time',
+        description: 'Delay time in ms, or in bars or beats to follow master tempo (1/8 bar, 1/4d bar dotted, 1/8t bar triplet, 1 beat); up to 2000 ms',
+        tempoSync: 'ms',
         ui: { control: 'slider', label: 'delay time' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'percentage'
@@ -826,6 +869,32 @@ const TRIGGER_SCHEMAS = {
         description: 'on: bigger chords are turned down (by the square root of their size); off: every note at full level',
         ui: { control: 'select' }
       },
+      voices: {
+        type: AttributeType.ENUM,
+        values: ['poly', 'mono'],
+        default: 'poly',
+        description: 'poly: every key you hold sounds; mono: one note at a time, the newest key, and played legato the note moves without starting again',
+        ui: { control: 'select' }
+      },
+      glide: {
+        type: AttributeType.TIME_MS,
+        min: 0,
+        max: 2000,
+        step: 10,
+        default: 0,
+        description: 'Time a new note takes to slide from the pitch of the last one; 0 jumps straight there',
+        ui: { control: 'slider', label: 'glide time' },
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'percentage',
+        modulationTiming: 'note'
+      },
+      velocity: {
+        type: AttributeType.ENUM,
+        values: ['linear', 'soft', 'hard', 'full'],
+        default: 'linear',
+        description: 'Velocity curve: linear as played; soft makes light playing louder; hard needs a firmer touch; full plays every note at full velocity',
+        ui: { control: 'select' }
+      },
       tempo: {
         type: AttributeType.NUMBER,
         min: 40,
@@ -833,7 +902,7 @@ const TRIGGER_SCHEMAS = {
         step: 1,
         default: 100,
         unit: 'bpm',
-        description: 'Tempo for arpeggios and bass rhythm',
+        description: 'Tempo for arpeggios, bass rhythm, and delay times and lfo rates written in bars or beats',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'percentage',
@@ -909,6 +978,14 @@ const TRIGGER_SCHEMAS = {
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationTiming: 'note'
+      },
+      sync: {
+        type: AttributeType.ENUM,
+        values: ['on', 'off'],
+        default: undefined, // unset: on
+        unset: 'on',
+        description: 'on: arpeggio steps fall on the beat of master tempo, shared with the bass and loops, starting on the next step; off: it starts when the key goes down',
+        ui: { control: 'select' }
       }
     }
   },
@@ -924,9 +1001,9 @@ const TRIGGER_SCHEMAS = {
     attributes: {
       mode: {
         type: AttributeType.ENUM,
-        values: ['off', 'root', 'fifth'],
+        values: ['off', 'root', 'fifth', 'walk'],
         default: 'off',
-        description: 'root: the chord root; fifth: alternates root and fifth (held: both together)',
+        description: 'root: the chord root; fifth: alternates root and fifth (held: both together); walk: a walking line through the chord, each fourth step a semitone into the root',
         ui: { control: 'select' }
       },
       octave: {
@@ -946,11 +1023,19 @@ const TRIGGER_SCHEMAS = {
         max: 1,
         step: 0.03125,
         default: 0,
-        description: '0 holds the bass note; otherwise a fraction of a bar (1/4, 1/8...)',
+        description: '0 holds the bass note (a walk then steps in quarters); otherwise a fraction of a bar (1/4, 1/8...)',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'percentage',
         modulationTiming: 'note'
+      },
+      sync: {
+        type: AttributeType.ENUM,
+        values: ['on', 'off'],
+        default: undefined, // unset: on
+        unset: 'on',
+        description: 'on: bass steps fall on the beat of master tempo, shared with arpeggios and loops; off: the line starts when the key goes down',
+        ui: { control: 'select' }
       }
     }
   },
@@ -1015,15 +1100,18 @@ const TRIGGER_SCHEMAS = {
         description: "Variable this CC controls (uses the variable's [min, max] range)",
         canReference: [AttributeType.VARIABLE_REF]
       }
+      // chord and mode: a controller button as a chord key (below)
     }
   },
 
   key: {
     description: 'A computer key: held, it changes the notes you play (a chord, a play mode, pitch or volume)',
     requiresName: true,
-    validateName: (name) => (PLAYING_KEYS.includes(name)
+    // A computer key, or a MIDI keyboard's key by its note (key c1), so a
+    // low octave of the controller can hold the chords
+    validateName: (name) => (PLAYING_KEYS.includes(name) || MIDI_KEY_NAME.test(name)
       ? null
-      : 'a key of the playing keyboard: z-/, a-;, q-p or 1-0 (lower case)'),
+      : 'a key of the playing keyboard: z-/, a-;, q-p or 1-0 (lower case), or a MIDI key by its note, like c1'),
     canHaveAttributes: true,
     canContainComponents: true,
     canOverrideVariables: true,
@@ -1101,6 +1189,15 @@ TRIGGER_SCHEMAS.pad = {
 };
 TRIGGER_SCHEMAS.pad.attributes.chord.description = 'Chord played while this pad is held';
 
+// A controller button that sends a CC (127 pressed, 0 let go) can be a
+// chord key too: `cc 20` with `chord minor`
+for (const name of ['chord', 'mode']) {
+  TRIGGER_SCHEMAS.cc.attributes[name] = { ...TRIGGER_SCHEMAS.key.attributes[name] };
+}
+TRIGGER_SCHEMAS.cc.attributes.chord.description = 'Chord played while this button is held (it sends the CC at 64 or more)';
+TRIGGER_SCHEMAS.cc.attributes.mode.description = 'Play mode while this button is held';
+TRIGGER_SCHEMAS.cc.description = 'MIDI CC: a knob drives a variable (controls), or a button holds a chord (chord, mode)';
+
 // Every section can set its colour (src/ui/section-colors.js): it marks the
 // section's heading, panel card and keys. Unset, one is picked for it.
 for (const schema of [...Object.values(COMPONENT_SCHEMAS), ...Object.values(TRIGGER_SCHEMAS)]) {
@@ -1138,12 +1235,14 @@ for (const schema of [...Object.values(COMPONENT_SCHEMAS), ...Object.values(TRIG
  *  - velocity  how hard the key was struck, 0 to 1
  *  - key       the note's position: octaves from middle C (c4 0, c5 1, c3 -1)
  *  - bend      the controller's pitch wheel or strip, -1 to 1
+ *  - pressure  aftertouch, 0 to 1: channel pressure plus the key's own
  */
 const MODULATOR_TYPES = ['lfo', 'envelope', 'noise'];
 const BUILT_IN_SOURCES = {
   velocity: 'how hard the key was struck, 0 to 1',
   key: 'which note it is: octaves from middle C (c4 is 0, c5 is 1)',
   bend: 'the pitch wheel or strip of a controller, -1 to 1',
+  pressure: 'aftertouch: how hard a held key is pressed down, 0 to 1 (the channel\'s, plus the key\'s own)',
 };
 const MODULATION_SOURCES = [...MODULATOR_TYPES, ...Object.keys(BUILT_IN_SOURCES)];
 const NUMERIC_TYPES = new Set([
@@ -1293,6 +1392,7 @@ function initializeChordValues() {
   TRIGGER_SCHEMAS.note.attributes.chord.values = chordNames;
   TRIGGER_SCHEMAS.key.attributes.chord.values = chordNames;
   TRIGGER_SCHEMAS.pad.attributes.chord.values = chordNames;
+  TRIGGER_SCHEMAS.cc.attributes.chord.values = chordNames;
 
 }
 

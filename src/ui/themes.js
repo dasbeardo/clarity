@@ -113,7 +113,8 @@ export function risoTokens({ paper, ink, spot }) {
   // cream); text uses a version pulled toward the ink until it reads.
   const spotText = readable(spot, paper, ink, 4.5);
   const muted = readable(mix(ink, paper, 0.3), paper, ink, 4.5);
-  const faint = readable(mix(ink, paper, 0.45), paper, ink, 3.2);
+  // Faint text (comments, hints, labels) still reads: 4.5:1 like the rest
+  const faint = readable(mix(ink, paper, 0.45), paper, ink, 4.5);
 
   return {
     '--paper': paper,

@@ -8,13 +8,12 @@ export function settingDestinations(store) {
   const links = new Map();
 
   function collect(owner, schema, scopeKey, destination) {
-    const overrides = store.components.triggers[scopeKey]?.variableOverrides || {};
     for (const [attribute, { value }] of Object.entries(owner.attributes)) {
-      if (schema?.attributes[attribute]?.ui?.control !== 'slider') continue;
+      if (schema?.attributes[attribute]?.ui?.control !== 'slider' || value?.sync) continue;
       const names = value?.type === 'variable_ref' ? [value.value]
         : value?.type === 'expression' ? ExpressionEvaluator.check(value.value).variables : [];
       for (const name of names) {
-        if (Object.hasOwn(overrides, name) || store.resolveVariable(name, scopeKey) == null) continue;
+        if (store.hasVariableOverride(name, scopeKey) || store.resolveVariable(name, scopeKey) == null) continue;
         if (!links.has(name)) links.set(name, []);
         links.get(name).push({ ...destination, attribute });
       }

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Songs, phrases and instruments · Clarity docs</title>
+  <meta name="description" content="Arrange a loop's tracks into a song, give tracks named phrases, and give each track a sound of its own.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>Songs, phrases and instruments</h1>
+
+  <p class="lede">A song says which tracks play, and for how long, one row at a time. It plays once, top to bottom.</p>
+
+  <h2 id="song">A song</h2>
+  <p>With named tracks in the loop, choose <strong>+ song</strong> to write a first arrangement. Each row is a length, then the tracks to hear.</p>
+
+  <pre class="clarity">
+song
+  1 bar air
+  2 bars air pulse
+  2 beats pulse
+  2 beats air pulse
+
+loop dawn
+  track air
+    step 1/1
+    note g4 for 4
+  track pulse
+    step 1/4
+    note c3
+    note e3
+    rest
+
+oscillator soft
+  wave sine
+  volume 25
+</pre>
+
+  <p>The G rings through the first three bars without a new attack. It drops out for two beats and comes back for the last two. The pulse keeps counting while it is silent, so it enters on E.</p>
+  <ul>
+    <li>A bar is four beats. Lengths are whole numbers of bars or beats, up to 4096 bars in all.</li>
+    <li>The song can sit before or after the loop in the text.</li>
+    <li>The small map above the tracks shows the whole song. Click a part of it to find its row. <strong>song</strong> jumps to the start.</li>
+    <li>A song plays once and lets the last notes ring. Take the song out to loop again.</li>
+    <li>Note and sound edits are heard on each track's next repeat. Changes to the rows, the tempo or which tracks play are heard on the next <strong>play</strong>.</li>
+  </ul>
+
+  <h2 id="phrases">Named phrases</h2>
+  <p>A track can hold several phrases, such as a verse and a chorus. A label in a song row, such as <code>verse:</code>, picks the phrase of that name on every listed track that has phrases. <code>keys.lift</code> picks one phrase for one track.</p>
+
+  <pre class="clarity">
+song
+  2 bars verse: keys air
+  2 bars chorus: keys air
+  1 bar chorus: keys.lift air
+
+loop light
+  track keys
+    step 1/4
+    phrase verse
+      note a3 chord minor for 3
+      rest
+    phrase chorus
+      note c4 chord major for 2
+      note g3 chord major for 2
+    phrase lift
+      note e4
+      note g4
+      note c5 for 2
+  track air
+    step 1/1
+    note g4 for 5
+
+oscillator soft
+  wave sine
+  volume 20
+</pre>
+
+  <ul>
+    <li>Tracks without phrases, like <strong>air</strong>, keep their own clock.</li>
+    <li>Without a label, a row plays each track's first phrase.</li>
+    <li>A phrase starts when it comes in and repeats as needed. Keep the same phrase on the next row and it carries on.</li>
+    <li>All phrases on a track share its step, volume and instrument. Each holds up to 256 steps.</li>
+    <li><strong>+ phrase</strong> moves a track's notes into <strong>verse</strong> and starts a <strong>chorus</strong>. More phrases are in the phrase menu.</li>
+    <li>Without a song, the chosen phrases loop together.</li>
+  </ul>
+
+  <h2 id="instruments">A sound for each track</h2>
+  <p>An <code>instrument</code> section at the left margin defines a sound. A track names the instrument it plays. Tracks without one play the document's own oscillators.</p>
+
+  <pre class="clarity">
+loop evening
+  track bass
+    instrument pluck
+    note c2 for 2
+    rest
+  track high
+    note g4 for 16
+
+instrument pluck
+  attack 4
+  decay 180
+  sustain 24
+  release 90
+  oscillator string
+    wave triangle
+    attack 5
+    volume 35
+
+oscillator air
+  wave sine
+  volume 12
+</pre>
+
+  <ul>
+    <li>An instrument holds its own oscillators, indented under it. It needs at least one.</li>
+    <li>Its <code>attack</code>, <code>decay</code>, <code>sustain</code> and <code>release</code> fall back to master's if left out.</li>
+    <li>Several tracks can share one instrument by name.</li>
+    <li>Put reverb and delay on master, which every track shares.</li>
+    <li>In the sequencer, <strong>sound</strong> picks an instrument for the selected track. A <strong>+</strong> entry writes a new one from a starter sound; <strong>edit</strong> finds it in the text.</li>
+    <li>With a track selected, the keyboard plays that track's instrument.</li>
+  </ul>
+</main>
+</body>
+</html>

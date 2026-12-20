@@ -46,6 +46,21 @@ cc 74
     expect(links.get('air')).toEqual([destinations[3]]);
   });
 
+  it('skips tempo units and looks up note-wide overrides before exposing a destination', () => {
+    const { links } = parse(`variable bar = 50
+delay echo
+  time 1/8 bar
+note c
+  variable bar = 25
+note c4
+  oscillator bell
+    volume bar
+note d4
+  oscillator horn
+    volume bar`);
+    expect(links.get('bar')).toMatchObject([{ instrument: 'horn', attribute: 'volume' }]);
+  });
+
   it('excludes overridden references on a trigger and its components, preserving other terms', () => {
     const { links } = parse(`variable dawn = 25
 variable air = 15

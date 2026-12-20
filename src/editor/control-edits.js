@@ -32,10 +32,9 @@ const round = n => Number(print(n));
 const invalid = { error: 'Choose a numeric control in a valid score.' };
 
 function variablesFor(store, scopeKey, target) {
-  const overrides = store.components.triggers[scopeKey]?.variableOverrides ?? {};
   const cc = store.getTriggersByType('cc');
   return Object.entries(store.variables.global)
-    .filter(([name]) => !Object.hasOwn(overrides, name))
+    .filter(([name]) => !store.hasVariableOverride(name, scopeKey))
     .map(([name, { value, min, max }]) => {
       const numbers = cc.filter(key => store.getTriggerAttribute(key, 'controls')?.value === name)
         .map(key => Number(key.slice(3)));
@@ -89,6 +88,7 @@ function expression({ name, min, max }, from, to) {
 // Only direct links and the reversible range form above belong to the
 // panel. Never replace other calculations, even if they use one variable.
 function readLink(raw, variables) {
+  if (raw.sync) return { error: 'Edit this tempo-synced value in the score.' };
   const text = raw.value;
   const name = raw.type === 'expression' ? ExpressionEvaluator.check(text).variables[0] : text;
   const source = variables.find(v => v.name === name);
@@ -143,12 +143,14 @@ function describe(context, target) {
   // An oscillator in an instrument takes that envelope before master's.
   const local = schema.inherits && scopeKey?.startsWith('instrument_')
     ? store.getTriggerAttribute(scopeKey, attribute) : null;
-  const fallback = inherited?.value ?? (target.value == null ? schema.default : +target.value);
-  let value = resolveNumeric(store, raw ?? local, scopeKey, fallback);
+  const fallback = inherited?.value ?? (target.value == null ? schema.default ?? schema.unset : +target.value);
+  // Playback bounds a reference at its destination. Before writing a
+  // literal, check the source number so unlinking can't silently replace
+  // a value like 180 with the slider maximum of 100. A modeled voice
+  // explicitly freezes the rounded position heard on its control.
+  let value = type !== 'voice' && raw?.type === 'variable_ref'
+    ? link.value : resolveNumeric(store, raw ?? local, scopeKey, fallback);
   if (!Number.isFinite(value)) return invalid;
-  // Model voices clamp and round in voiceValues(). Oscillator gain and
-  // pitch can exceed the slider via a variable. Freezing one as a
-  // literal would silently clamp it and change the sound.
   if (type === 'voice') value = Math.max(min, Math.min(max, Math.round(value)));
   value = round(value);
   if (value < min || value > max) return { error: `Bring this value between ${min} and ${max} first.` };

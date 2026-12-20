@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Loops and tracks · Clarity docs</title>
+  <meta name="description" content="Write a loop in the document, step by step, and stack up to eight tracks.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>Loops and tracks</h1>
+
+  <p class="lede">A loop is a short score written in the document. The sequencer under the panes plays it and lets you write it from the keyboard.</p>
+
+  <p>Choose <strong>+ loop</strong> in the top bar to start one. The sequencer, its notation and the First Light starters are by Corey (dasbeardo).</p>
+
+  <pre class="clarity">
+loop dusk
+  step 1/8
+  note c4 chord major7 for 4
+  note a3 chord minor7 for 3
+  rest
+  note f3 chord major7 for 4
+  note g3
+    chord sus4 for 2
+    chord dominant7 for 2
+
+master
+  tempo 96
+  attack 18
+  release 360
+
+oscillator felt
+  wave triangle
+  volume 21
+</pre>
+
+  <h2 id="steps">Steps</h2>
+  <ul>
+    <li><code>step</code> sets the length of a step as a fraction of a 4/4 bar, from <code>1/1</code> to <code>1/32</code> in powers of two. The default is <code>1/8</code>.</li>
+    <li><code>note c4</code> plays middle C for one step. <code>for 4</code> makes it four steps long.</li>
+    <li><code>chord minor7</code> after a note plays that chord on it.</li>
+    <li><code>rest</code> is a silent step. <code>rest for 2</code> is two.</li>
+    <li>The loop repeats after its last step, even in the middle of a bar.</li>
+  </ul>
+  <p>At the left margin, <code>note c4</code> is a <a href="./chords.html#note-sections">note section</a> that sets up that key. Inside a loop it is an event in time.</p>
+
+  <h3 id="held-chords">Chord changes over a held note</h3>
+  <p>Stack chord lines under a bare note. The shared notes ring on across the change. The chord lengths add up to the note's length. Repeat the note on a new line to strike it again.</p>
+
+  <h2 id="writing">Writing from the keyboard</h2>
+  <ul>
+    <li><strong>try</strong> plays the keys over the loop. <kbd>Space</kbd>, with the keyboard focused, starts or stops it.</li>
+    <li><strong>write</strong> stops playback. Each key you press, on screen, on the computer or on MIDI, adds one step at the end. Hold a chord key first to write a chord.</li>
+    <li><strong>extend</strong> makes the selected note a step longer. <strong>rest</strong> adds a gap. <strong>undo</strong> takes back the last edit, and the editor's undo includes these changes.</li>
+    <li>Click a note in the strip to find its line in the text. When stopped, you also hear it.</li>
+  </ul>
+  <p>Sound edits are heard at once. Score edits take effect when the loop comes round. If the score has an error, the last good version keeps playing while you fix it.</p>
+
+  <h2 id="tracks">Tracks</h2>
+  <p>A loop can hold up to eight tracks. They start together, and each repeats after its own last step, so parts of different lengths drift against each other.</p>
+
+  <pre class="clarity">
+loop crossing
+  step 1/8
+  track horizon
+    volume 28
+    note g4 for 16
+  track bass
+    note f2 for 4
+    note c3 for 4
+  track pulse
+    step 1/16
+    volume 60
+    note g3 for 2
+    rest
+
+master
+  tempo 100
+
+oscillator felt
+  wave triangle
+  volume 25
+</pre>
+
+  <ul>
+    <li>A track takes the loop's <code>step</code> unless it sets its own.</li>
+    <li><code>volume</code> runs from 0 to 100 and defaults to 100.</li>
+    <li>A track holds up to 256 steps.</li>
+    <li><strong>+ track</strong> keeps what you wrote as <strong>main</strong> and starts a second part. Rename a track in the text.</li>
+    <li>Select a track by its name in the strip, or by moving the cursor into its lines. The ruler, step size, volume and keyboard entry follow it.</li>
+    <li>The speaker button beside a track mutes it for now. The text stays as it is.</li>
+  </ul>
+  <p>Loop chords follow master's <code>voicing</code> and <code>leading</code>. The <code>play</code> and <code>bass</code> sections apply to the live keyboard only.</p>
+  <p>One document holds one loop. To arrange tracks into a song, give each a sound of its own, or write phrases, see <a href="./songs.html">songs, phrases and instruments</a>.</p>
+</main>
+</body>
+</html>

@@ -128,6 +128,29 @@ describe('Linking parameters', () => {
     expect(mapControl(doc, variable('hot'), { number: 16 }).error).toBeUndefined();
   });
 
+  it('keeps an octave-specific control from binding a variable shadowed by note c', () => {
+    const doc = document('variable level = 95 [0, 100]\nnote c\n  variable level = 30\nnote c4\n  oscillator bell\n    volume level');
+    const target = { type: 'oscillator', name: 'bell', attribute: 'volume' };
+    expect(unlinkControl(doc, target).error).toBeTruthy();
+    const literal = document(doc.toString().replace('volume level', 'volume 95'));
+    expect(mapControl(literal, target, { name: 'level' }).error).toBeTruthy();
+  });
+
+  it('leaves a tempo-synced line alone even when its unit names a variable', () => {
+    const doc = document('variable bar = 30 [0, 60]\ndelay echo\n  time 1/8 bar');
+    const target = { type: 'delay', name: 'echo', attribute: 'time' };
+    expect(mapControl(doc, target, { number: 4 }).error).toMatch(/tempo-synced/);
+    expect(unlinkControl(doc, target).error).toMatch(/tempo-synced/);
+  });
+
+  it('starts a missing unison control at the single copy already playing', () => {
+    const doc = document('oscillator bell');
+    const target = { type: 'oscillator', name: 'bell', attribute: 'unison' };
+    expect(controlInfo(doc, target).value).toBe(1);
+    const next = apply(doc, mapControl(doc, target, { number: 2 }));
+    expect(next.toString()).toContain('variable bell_unison = 1 [1, 8]');
+  });
+
   it('requires an explicit range to move an already linked destination off an edge', () => {
     const doc = document('variable low = 0 [0, 100]\nvariable mid = 50 [0, 100]\nmaster\n  volume low');
     expect(mapControl(doc, volume, { name: 'mid' }).error).toBeTruthy();

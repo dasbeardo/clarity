@@ -101,6 +101,19 @@ function colouredSlices(ctx, frames, p, tick) {
   }
 }
 
+// A mark printed in the main ink, then in the second ink a little off
+// register on top, like a riso print. The second ink alone is often too
+// faint to read on the paper (sunflower, mint, aqua): the ink carries it.
+function overprint(ctx, p, draw) {
+  ctx.fillStyle = p.ink;
+  draw(0, 0);
+  ctx.save();
+  ctx.globalCompositeOperation = p.blend || 'source-over';
+  ctx.fillStyle = p.trace;
+  draw(1.2, 1.2);
+  ctx.restore();
+}
+
 function peak(frames, key, band, hold) {
   let value = 0;
   for (let i = 0; i < 2 * hold; i++) {
@@ -121,10 +134,12 @@ function trace(ctx, frames, p) {
   label(ctx, 'wave', 6, 9, p.label);
   label(ctx, '18.7 ms', 394, 9, p.label, 'right');
   waveform(ctx, wave, 55, 37, p.ink);
-  ctx.beginPath();
-  ctx.ellipse(200, 55 - wave[wave.length / 2] * 37, 3.5, 3.5 * aspect(ctx), 0, 0, 2 * Math.PI);
-  ctx.fillStyle = p.trace;
-  ctx.fill();
+  const dot = (dx, dy) => {
+    ctx.beginPath();
+    ctx.ellipse(200 + dx, 55 - wave[wave.length / 2] * 37 + dy, 3.5, 3.5 * aspect(ctx), 0, 0, 2 * Math.PI);
+    ctx.fill();
+  };
+  overprint(ctx, p, dot);
 
   label(ctx, 'spectrum', 6, 104, p.label);
   label(ctx, '64 bands', 394, 104, p.label, 'right');
@@ -135,10 +150,7 @@ function trace(ctx, frames, p) {
     ctx.fillStyle = p.ink;
     ctx.fillRect(x, 190, dx - 1.25, -72 * fine[i]);
     const cap = peak(frames, 'fine', i, 6);
-    if (cap > 0.025) {
-      ctx.fillStyle = p.trace;
-      ctx.fillRect(x, 189 - cap * 72, dx - 1.25, 2.3);
-    }
+    if (cap > 0.025) overprint(ctx, p, (ox, oy) => ctx.fillRect(x + ox, 189 - cap * 72 + oy, dx - 1.25, 2.3));
   }
   frequencyAxis(ctx, 203, p.label);
 }

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MIDI and controllers · Clarity docs</title>
+  <meta name="description" content="Play Clarity from a MIDI keyboard, map knobs to variables with cc, and hold pads for chords.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>MIDI and controllers</h1>
+
+  <p class="lede">Plug in a MIDI keyboard, choose <strong>Connect MIDI</strong> in the commands, and play. Clarity listens to every connected device, and picks up a device plugged in later.</p>
+
+  <p>The browser asks for permission the first time. Once you have allowed it, Clarity connects by itself on later visits. MIDI works in Chrome, Edge and Firefox. Safari does not support it.</p>
+
+  <h2 id="keys">Keys, velocity and the pedal</h2>
+  <ul>
+    <li>Notes play with the velocity you strike them at. Use <code>modulation velocity</code> to have it shape more than volume; see <a href="./modulation.html#built-in">built-in sources</a>.</li>
+    <li><code>master</code> <code>velocity</code> sets the touch: <code>linear</code>, <code>soft</code>, <code>hard</code> or <code>full</code>. See <a href="./voices.html#velocity-curve">the velocity curve</a>.</li>
+    <li>The sustain pedal holds notes until you lift it.</li>
+    <li>Under <strong>playing</strong>, the readout shows the device and the last control you touched, with its number.</li>
+  </ul>
+
+  <h2 id="bend">Pitch bend</h2>
+  <p>The pitch wheel or strip bends every note. <code>master</code> <code>bend</code> sets the range in semitones each way. The default is 2; 48 suits MPE controllers.</p>
+  <p>The wheel is also a modulation source, <code>bend</code>, from -1 to 1. Here it opens a filter instead of bending.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  filter tone
+
+lowpass tone
+  frequency 800
+    modulation bend * 2
+
+master
+  bend 0
+</pre>
+
+  <h2 id="aftertouch">Aftertouch</h2>
+  <p>Many keyboards send pressure as you press down on a key you already hold. In Clarity it is the modulation source <code>pressure</code>, from 0 to 1. A keyboard that sends pressure for each key moves only that key's notes; one that sends it for the whole keyboard moves them all.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave sawtooth
+  filter tone
+
+lowpass tone
+  frequency 500
+    modulation pressure * 2
+</pre>
+
+  <p>Press harder on a held key and the filter opens.</p>
+
+  <h2 id="knobs">Knobs: cc</h2>
+  <p>A <code>cc</code> section maps a knob or fader to a variable. Turning the knob from one end to the other runs the variable across its <code>[min, max]</code> range. The new value is written into the text as you turn.</p>
+
+  <pre class="clarity">
+variable cutoff = 2000 [200, 8000]
+variable space = 30 [0, 100]
+
+oscillator lead
+  wave sawtooth
+  volume 40
+
+lowpass tone
+  frequency cutoff
+
+reverb room
+  mix space
+
+master
+  filter tone
+  effect room
+
+cc 74
+  controls cutoff
+cc 76
+  controls space
+</pre>
+
+  <p>To find a knob's number, turn it and read the readout under <strong>playing</strong>: it shows <code>cc 74 · 63</code>, the number and the value. Numbers run from 0 to 127. Many keyboards send <code>cc 1</code> from the mod wheel.</p>
+
+  <h2 id="pads">Pads</h2>
+  <p>Drum pads that send on MIDI channel 10 are pads 1 to 16, starting from note 36. A <code>pad</code> section works like a <a href="./chords.html#chord-keys">chord key</a>: hold the pad and play roots on the keys. A pad without a section plays its note.</p>
+
+  <pre class="clarity" data-hold="pad_1">
+oscillator keys
+  wave triangle
+  volume 40
+
+pad 1
+  chord major
+pad 2
+  chord minor
+pad 9
+  chord major
+  mode strum
+</pre>
+
+  <h2 id="chord-keys">Chord keys on a controller</h2>
+  <p>A MIDI keyboard's own keys can be chord keys. Name the key by its note in a <code>key</code> section: <code>key c1</code> turns the low C into a chord key, so the bottom octave holds chords and the rest plays roots. A button that sends a CC works too: give its <code>cc</code> section a <code>chord</code> or a <code>mode</code>.</p>
+
+  <pre class="clarity">
+oscillator keys
+  wave triangle
+  volume 40
+
+key c1
+  chord minor
+key d1
+  chord major
+
+cc 20
+  chord minor7
+</pre>
+
+  <p>The <strong>MIDI Controller</strong> starter, in <strong>starters</strong>, sets up chords on pads, knobs on four variables and vibrato on the mod wheel. Change its <code>cc</code> numbers to match your controller.</p>
+
+  <h2 id="controllers">Controller drawings</h2>
+  <p>Choose <strong>Controller</strong> in the commands, or the <strong>controller</strong> link under <strong>playing</strong> once a device is connected. Clarity draws your controller. Click a part of the drawing to choose what it drives, and Clarity writes it into the text:</p>
+  <ul>
+    <li>a knob, fader, strip or pedal writes a <code>cc</code> section with <code>controls</code>, ready for you to name a variable;</li>
+    <li>a pad writes a <code>pad</code> section;</li>
+    <li>a key writes a <code>note</code> section, such as <code>note c4</code>;</li>
+    <li>the pitch strip or wheel sets master's <code>bend</code>.</li>
+  </ul>
+  <p>Moving a control on the hardware lights it in the drawing. If it sends a different number from the factory one, Clarity learns the new number for this browser.</p>
+  <p>Drawn so far:</p>
+  <div data-generate="controllers"><p>The list of controllers loads with the page.</p></div>
+
+  <h3 id="add-a-controller">Add your controller</h3>
+  <p>Each controller is one small data file: its size, and a box for each part with what it sends. There is no drawing code to write. The steps:</p>
+  <ol>
+    <li>Copy an existing file in <code>src/controllers/</code> to <code>maker-model.js</code>.</li>
+    <li>Measure the top face in millimetres, and place each knob, pad, strip and key range in it. They need to look right, not be exact.</li>
+    <li>Write down what each part sends. Connect the controller, move each part and read the number under <strong>playing</strong>.</li>
+    <li>Add one line to <code>src/controllers/index.js</code>.</li>
+    <li>Run <code>npm test</code>. It checks the file and says what is wrong in plain words.</li>
+    <li>Open a pull request.</li>
+  </ol>
+  <p>The full spec, with every field, is <a href="https://github.com/npyati/clarity/blob/main/src/controllers/README.md">src/controllers/README.md</a> on GitHub.</p>
+</main>
+</body>
+</html>

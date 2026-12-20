@@ -33,7 +33,7 @@
   /* Text */
   --text: #c5c8c6;
   --text-muted: #9a9e9c;
-  --text-faint: #85898c;
+  --text-faint: #919598; /* 4.5:1 on every ground (test/contrast.test.js) */
 
   /* Accents — teal is the identity/structure accent, warm is the
      touch/value accent */
@@ -88,7 +88,7 @@
   --edge: #161719;
   --text: #c5c8c6;
   --text-muted: #9a9e9c;
-  --text-faint: #85898c;
+  --text-faint: #919598; /* 4.5:1 on every ground (test/contrast.test.js) */
   --accent: #5fd3bc;
   --accent-soft: rgba(95, 211, 188, 0.16);
   --accent-warm: #ff8c66;
@@ -112,7 +112,7 @@
 
   --text: #2c2f31;
   --text-muted: #5d6360;
-  --text-faint: #767c79;
+  --text-faint: #636866;
 
   --accent: #0e8a72;
   --accent-soft: rgba(14, 138, 114, 0.14);
@@ -124,7 +124,7 @@
   --syntax-number: #c05130;
   --syntax-string: #0e8a72;
   --syntax-name: #46698c;
-  --syntax-comment: #767c79;
+  --syntax-comment: #636866;
 }
 
 /* ==========================================================================
@@ -153,7 +153,7 @@
   --edge: #1C1C1C;
   --text: #1C1C1C;
   --text-muted: #5d5c5a;
-  --text-faint: #7d7c7a;
+  --text-faint: #6d6d6b;
   --accent: #1C1C1C;
   --accent-soft: rgba(168, 161, 150, 0.28);
   --accent-warm: #706c65;
@@ -163,12 +163,12 @@
   --syntax-number: #1C1C1C;
   --syntax-string: #1C1C1C;
   --syntax-name: #1C1C1C;
-  --syntax-comment: #7d7c7a;
+  --syntax-comment: #6d6d6b;
   --module-source: #1C1C1C;
   --module-modulator: #A8A196;
   --module-processor: #A8A196;
   --module-trigger: #1C1C1C;
-  --module-variable: #7d7c7a;
+  --module-variable: #6d6d6b;
   --font-mono: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
   --font-ui: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
 }
@@ -536,6 +536,7 @@ body {
   background: var(--bg-deep);
   color: var(--text);
   height: 100vh;
+  height: 100dvh; /* a phone's address bar doesn't hide the keyboard strip */
   overflow: hidden;
 }
 
@@ -1075,6 +1076,7 @@ input[type="range"]::-moz-range-thumb:hover {
   left: 50%;
   transform: translate(-50%, -50%);
   width: min(640px, calc(100vw - 40px));
+  max-height: min(800px, calc(100vh - 32px));
   max-height: min(800px, calc(100dvh - 32px));
   background: var(--bg-surface);
   border: 1px solid var(--text);
@@ -1240,7 +1242,27 @@ input[type="range"]::-moz-range-thumb:hover {
   color: var(--text-muted);
 }
 
+.help-body details {
+  border-block-start: 1px solid var(--border);
+}
+.help-body summary {
+  padding-block: 11px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.help-starters nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  padding-bottom: var(--space-2);
+}
+.help-starters a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 .help-more {
+  margin-top: var(--space-3);
   display: flex;
   flex-wrap: wrap;
   gap: 0 18px;
@@ -1350,6 +1372,7 @@ input[type="range"]::-moz-range-thumb:hover {
   bottom: calc(var(--space-5) + 56px);
   width: min(380px, calc(100vw - 40px));
   height: min(520px, calc(100vh - 120px));
+  height: min(520px, calc(100dvh - 120px));
   min-width: 300px;
   min-height: 260px;
   background: var(--bg-surface);
@@ -1749,12 +1772,69 @@ body {
   line-height: 1;
   color: var(--text);
 }
+/* Beside the wordmark: the instrument's name (a dot when unsaved), or for
+   a moment what just happened ("link copied", "recording 0:12") */
+.topbar-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 0 1 auto;
+  font-family: var(--font-ui);
+  font-size: var(--text-lg);
+  color: var(--text-muted);
+}
+.topbar-status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 32ch;
+}
+.topbar-status[data-kind="flash"],
+.topbar-status[data-kind="held"] { color: var(--text); }
+.topbar-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text);
+  align-self: center;
+}
+.topbar-status[data-kind="held"]::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--spray-red);
+  align-self: center;
+  animation: topbar-rec 1s steps(2, start) infinite;
+}
+@keyframes topbar-rec { to { visibility: hidden; } }
+.topbar-status button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--spot, var(--accent));
+  text-underline-offset: 3px;
+}
+
+/* A file dragged over the page: dropping it opens it */
+:root.file-over body { outline: 2px solid var(--spot, var(--accent)); outline-offset: -2px; }
+
 .topbar-links {
   margin-left: auto;
   display: flex;
   gap: var(--space-1);
 }
-.topbar-links button {
+.topbar-links button,
+.topbar-links a {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  white-space: nowrap;
   background: none;
   border: 0;
   padding: var(--space-2) var(--space-2);
@@ -1765,7 +1845,9 @@ body {
   font-weight: 500;
   color: var(--text);
 }
-.topbar-links button:hover { text-decoration: underline; text-decoration-color: var(--spot, var(--accent)); text-decoration-thickness: 3px; text-underline-offset: 4px; }
+.topbar-links button[hidden] { display: none; }
+.topbar-links button:hover,
+.topbar-links a:hover { text-decoration: underline; text-decoration-color: var(--spot, var(--accent)); text-decoration-thickness: 3px; text-underline-offset: 4px; }
 
 :root[data-topbar="off"] .topbar { display: none; }
 :root:not([data-topbar="off"]) .pane-header { display: none; }
@@ -1833,6 +1915,28 @@ body {
 .slider-container .slider-source[hidden] { display: none; }
 /* Not set here: the value in effect, quieter, its source line saying where from */
 .slider-container.inherited .slider-value { color: var(--text-muted); }
+.slider-container[hidden] { display: none; }
+/* The whole panel folds a card's inherited rows into one line */
+.inherited-fold {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  margin-bottom: var(--space-3);
+  padding: var(--space-1) 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  font: inherit;
+  font-size: var(--text-base);
+  line-height: 1.3;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.inherited-fold:hover { color: var(--text); }
+.inherited-fold:hover span:first-child { text-decoration: underline; text-underline-offset: 3px; }
+.inherited-fold-mark { font-weight: 700; color: var(--text); transition: transform 0.12s ease; }
+.inherited-fold[aria-expanded="true"] .inherited-fold-mark { transform: rotate(90deg); }
 /* Variables: a blank line in the document is a gap in the card */
 .slider-container.group-start { margin-top: var(--space-5); }
 /* Chord keys share one card: a short row per key, the key's colour as a dot */
@@ -1847,8 +1951,11 @@ body {
   background: var(--sec);
 }
 
-/* Readout: "playing", then the chord big, then the notes */
+/* Readout: "playing", then the chord big, then the notes. It scrolls with
+   the scope: sticky, it slid over the scope when the pane scrolled. */
 .note-display {
+  position: relative;
+  z-index: auto;
   margin: 0;
   flex-direction: column;
   align-items: flex-start;
@@ -1943,13 +2050,42 @@ body {
 #virtual-keyboard:focus .hint-idle { display: none; }
 #virtual-keyboard:focus .hint-playing { display: inline; }
 #virtual-keyboard:focus .keyboard-hint { color: var(--text); font-weight: 700; }
-.keyboard-hint {
+.keyboard-side {
   flex: 0 0 64px;
-  margin: 0;
   align-self: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.keyboard-hint {
+  margin: 0;
   text-align: left;
   line-height: 1.3;
 }
+/* Octave down / up: the - and = keys, or these */
+.octave-shift {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.octave-shift button {
+  background: none;
+  border: 0;
+  padding: 0 3px;
+  font: inherit;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.octave-shift button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.octave-shift button:disabled { color: var(--text-faint); cursor: default; }
 #virtual-keyboard .keyboard-layout {
   flex: 1;
   display: flex;
@@ -2138,3 +2274,282 @@ body {
 .panel-filter-list li:hover,
 .panel-filter-list li.is-active { background: color-mix(in srgb, var(--spray-yellow) 40%, transparent); }
 .module-card[hidden] { display: none !important; }
+
+/* ===================================================================
+   Narrow windows and phones (src/ui/layout.js sets data-layout):
+   tabs   600–899: one pane at a time, chosen by the tabs under the top bar
+   player under 600: the text, the starters, chord keys and one octave
+   ========================================================================== */
+
+/* Below the wide layout the wordmark sits in the bar instead of hanging
+   over the page, and the bar's children wrap rather than collide */
+:root:not([data-layout="wide"]) .topbar {
+  flex-wrap: wrap;
+  row-gap: 0;
+  min-height: 0;
+  padding-block: var(--space-1);
+}
+:root:not([data-layout="wide"]) .topbar > * { min-width: 0; }
+:root:not([data-layout="wide"]) .topbar-links {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+:root:not([data-layout="wide"]) #wordmark[data-wordmark] {
+  flex: none;
+  align-self: center;
+  margin-bottom: 0;
+}
+:root:not([data-layout="wide"]) #wordmark[data-wordmark] svg { height: 52px; }
+:root:not([data-layout="wide"]):not([data-topbar="off"]) .left-pane { padding-top: 0; }
+:root:not([data-layout="wide"]):not([data-topbar="off"]) #parameters .cm-content { padding-top: var(--space-4); }
+
+/* The pane tabs */
+.pane-tabs {
+  flex-shrink: 0;
+  display: flex;
+  gap: var(--space-5);
+  padding: 0 var(--space-5);
+  background: var(--bg-deep);
+  border-bottom: 1px solid var(--edge);
+}
+.pane-tabs[hidden] { display: none; }
+.pane-tabs button {
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+  padding: var(--space-2) 0;
+  min-height: 44px;
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  color: var(--text-muted);
+  touch-action: manipulation;
+}
+.pane-tabs button[aria-pressed="true"] {
+  color: var(--text);
+  font-weight: 700;
+  border-bottom-color: var(--text);
+}
+
+/* Tabs share the same score, transport and instrument state as wide mode.
+   Override the phone's scroll stack even at the paged piano breakpoint. */
+:root[data-layout="tabs"]:not([data-performing]) .container { display: flex; overflow: hidden; }
+:root[data-layout="tabs"][data-pane] .container > .left-pane {
+  height: auto;
+  min-height: 0;
+}
+:root[data-layout="tabs"] .middle-pane .panel-scroll { overflow-y: auto; }
+:root[data-layout="tabs"] .container > .left-pane,
+:root[data-layout="tabs"] .container > .middle-pane,
+:root[data-layout="tabs"] .container > .right-pane {
+  display: none;
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  border-right: 0;
+}
+:root[data-layout="tabs"][data-pane="text"] .container > .left-pane,
+:root[data-layout="tabs"][data-pane="panel"] .container > .middle-pane,
+:root[data-layout="tabs"][data-pane="scope"] .container > .right-pane { display: flex; }
+:root[data-layout="tabs"] .right-pane { align-items: center; }
+:root[data-layout="tabs"] .right-pane > * { width: 100%; max-width: 560px; }
+:root[data-layout="tabs"] .middle-pane .panel-filter { max-width: 560px; }
+@media (min-width: 700px) {
+  :root[data-layout="tabs"] .middle-pane #oscillators-container {
+    display: block;
+    columns: 2;
+    column-gap: var(--space-6);
+  }
+  :root[data-layout="tabs"] .middle-pane #oscillators-container > .controls-section {
+    break-inside: avoid;
+    margin-bottom: var(--space-5);
+  }
+  :root[data-layout="tabs"] .middle-pane #oscillators-container > .module-card {
+    border-top: 0;
+    padding-top: 0;
+    border-bottom: 1px solid var(--border-strong);
+    padding-bottom: var(--space-4);
+  }
+}
+
+/* The phone keeps the scrollable editor, panel and scope from compact.css.
+   The logo opens Help and docs. Starters have their own strip below. */
+:root[data-layout="player"]:not([data-performing], [data-topbar="off"]) .topbar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  padding: 1px 8px 5px;
+}
+:root[data-layout="player"] .topbar-links {
+  flex-shrink: 0;
+  gap: 0;
+}
+:root[data-layout="player"] .topbar-links button {
+  min-height: 44px;
+  padding-inline: 5px;
+  font-size: 14px;
+}
+:root[data-layout="player"] .topbar-links :is([data-action="starters"], [data-action="help"], a) {
+  display: none;
+}
+:root[data-layout="player"] #wordmark[data-wordmark] svg { height: 34px; }
+:root[data-layout="player"] .topbar-status {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  font-size: 13px;
+  min-height: 16px;
+}
+:root[data-layout="player"] .topbar-status-text { max-width: 100%; }
+@media (min-width: 600px) and (max-width: 899px) {
+  :root[data-layout="tabs"]:not([data-performing]) .topbar { flex-wrap: nowrap; gap: 10px; padding-inline: 12px; }
+  :root[data-layout="tabs"] .topbar-links { flex-shrink: 0; gap: 0; }
+  :root[data-layout="tabs"] .topbar-links :is([data-action="help"], a) { display: none; }
+}
+:root[data-performing] :is(.pane-tabs, .player-starters, .topbar-status) { display: none; }
+
+@media (max-width: 440px) {
+  /* Share and new loop are also available through commands. */
+  :root[data-layout="player"] .topbar-links [data-action="share"] { display: none; }
+}
+@media (max-width: 380px) {
+  :root[data-layout="player"] .topbar-links [data-action="loop"] { display: none; }
+}
+
+/* The starters, one tap each, in a row that scrolls sideways */
+.player-starters {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-4);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.player-starters::-webkit-scrollbar { display: none; }
+.player-starters[hidden] { display: none; }
+.player-starters button {
+  flex: none;
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  padding: var(--space-2) 0;
+  min-height: 40px;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.player-starters button[aria-current="true"] { font-weight: 700; border-bottom-color: var(--text); }
+
+/* On the first two piano pages, give the chord keys a row of their own.
+   On the high pages, those same keys are already part of the piano.
+   A single DOM element keeps each key's gesture and release together. */
+.keyboard-strip[data-paged] .keyboard-side { display: none; }
+.keyboard-strip[data-paged] #virtual-keyboard .keyboard-layout:has([data-number-key].has-definition):not(:has([data-number-key][data-piano])) {
+  grid-template-columns: repeat(80, minmax(0, 1fr));
+  grid-template-rows: 44px 1fr;
+  height: calc(44px + var(--piano-height));
+  --chord-key-display: flex;
+}
+.keyboard-strip[data-paged] #virtual-keyboard .keyboard-layout:has(:is([data-key="9"], [data-key="0"]).has-definition:not([data-piano])) {
+  --chord-columns: 8;
+}
+:root[data-performing="piano"] .keyboard-strip[data-paged] #virtual-keyboard .keyboard-layout { height: auto; }
+.keyboard-strip[data-paged] #virtual-keyboard .keyboard-layout:has([data-number-key].has-definition):not(:has([data-number-key][data-piano])) .key-label[data-piano] {
+  grid-row: 2;
+  grid-column: calc(var(--key-column) * 10 - 9) / span 10;
+}
+.keyboard-strip[data-paged] #virtual-keyboard .key-label[data-number-key].has-definition:not([data-piano]) {
+  display: var(--chord-key-display, none);
+  grid-area: 1 / auto / 2 / span var(--chord-columns, 10);
+  justify-content: center;
+  text-align: center;
+  height: 44px;
+  border-block: none;
+  border-right: none;
+  padding: 0;
+  margin: 0;
+}
+.keyboard-strip[data-paged] #virtual-keyboard .key-label[data-number-key][data-chord]:not([data-piano])::after {
+  font-size: 11px;
+  opacity: 1;
+}
+
+/* Component tray (src/ui/tray.js): one plain labelled piece per kind of
+   component, in section-colour ink, under the panel filter. Drag one into
+   the document (a rule shows where it lands) or click it to add one. */
+.component-tray {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 6px;
+  margin: 0 var(--space-5) var(--space-3);
+}
+.tray-piece {
+  font-family: 'Archivo Variable', var(--font-ui);
+  font-size: var(--text-md);
+  line-height: 18px;
+  padding: 1px 7px;
+  background: transparent;
+  color: color-mix(in srgb, var(--piece-ink) 65%, var(--ink, var(--text)));
+  border: 2px solid var(--piece-ink);
+  border-radius: 0;
+  cursor: grab;
+  touch-action: manipulation;
+  user-select: none;
+}
+@media (max-width: 760px), (max-height: 520px) {
+  .component-tray {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin-block: 4px;
+    padding-block: 4px;
+  }
+  .tray-piece { min-height: 36px; }
+}
+.tray-piece:hover { background: color-mix(in srgb, var(--piece-ink) 18%, transparent); }
+.tray-piece:focus-visible { outline: none; box-shadow: 3px 3px 0 var(--spray-yellow); }
+.tray-dragging, .tray-dragging * { cursor: grabbing !important; user-select: none; }
+.tray-ghost {
+  position: fixed;
+  z-index: 1000;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  font-family: 'Archivo Variable', var(--font-ui);
+  font-size: var(--text-md);
+  line-height: 18px;
+  padding: 1px 7px;
+  color: var(--ink, var(--text));
+  background: var(--paper, var(--bg-deep));
+  border: 2px solid var(--piece-ink);
+}
+.tray-drop {
+  position: fixed;
+  z-index: 999;
+  height: 3px;
+  pointer-events: none;
+  background: var(--piece-ink);
+}
+.tray-drop[hidden] { display: none; }
+.tray-drop.is-master {
+  background: color-mix(in srgb, var(--piece-ink) 12%, transparent);
+  border: 2px solid var(--piece-ink);
+  box-sizing: border-box;
+}
+.tray-drop.is-master::after {
+  content: attr(data-label);
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  font-family: 'Archivo Variable', var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--ink, var(--text));
+  background: var(--paper, var(--bg-deep));
+  padding: 0 4px;
+}

@@ -32,6 +32,22 @@ describe('MIDI note ownership', () => {
     expect(stop).not.toHaveBeenCalled();
   });
 
+  it('separates CC buttons from notes and releases a chord on its last input', () => {
+    const { keys, holdPad, lift, stop } = rig();
+    keys.note('a', 1, 36, 100);
+    keys.button('a', 1, 36, 'cc_36');
+    keys.button('a', 1, 36, 'cc_36');
+    keys.button('b', 2, 36, 'cc_36');
+    keys.button('a', 1, 36, null);
+    expect(holdPad).toHaveBeenCalledExactlyOnceWith('cc_36');
+    expect(stop).not.toHaveBeenCalled();
+    expect(lift).not.toHaveBeenCalled();
+    keys.disconnect('b');
+    expect(lift).toHaveBeenCalledTimes(1);
+    keys.note('a', 1, 36, 0);
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps a common modifier until the last controller lets go', () => {
     const { keys, padFor, holdPad, lift } = rig();
     padFor.mockReturnValue('pad_1');

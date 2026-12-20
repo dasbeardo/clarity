@@ -4,6 +4,7 @@ import {
 } from './schemas.js';
 import { instanceStore } from './instance-store.js';
 import { ExpressionEvaluator } from './expression.js';
+import { parseSynced } from './tempo-sync.js';
 import { parseLoop, scoreIdentifier } from './loop.js';
 import { parseSong, attachSong } from './song.js';
 import { resolveNumeric } from '../engine/resolve.js';
@@ -30,6 +31,21 @@ const NUMERIC_TYPES = new Set([
 
 // A plain number: 50, -3, 0.5, .25
 const NUMBER = /^-?(\d+\.?\d*|\.\d+)$/;
+
+/**
+ * A value read from variables carries the attribute's range, so the
+ * engine keeps it inside while playing (src/engine/resolve.js): a variable
+ * set to 500 plays a volume of 100. Not enumerable, so it stays out of
+ * comparisons and serialised copies.
+ */
+function withRange(ref, schema) {
+  const min = typeof schema?.min === 'number' ? schema.min : -Infinity;
+  const max = typeof schema?.max === 'number' && !schema.openAbove ? schema.max : Infinity;
+  if (min !== -Infinity || max !== Infinity) {
+    Object.defineProperty(ref, 'range', { value: { min, max }, enumerable: false });
+  }
+  return ref;
+}
 
 /**
  * Remove a trailing comment: whitespace, then # followed by whitespace or
@@ -237,6 +253,16 @@ class Parser {
         continue;
       }
       if (/^\s*(track|phrase)(?:\s|$)/.test(line) && !this.context.currentComponent) {
+        // A stray track or phrase ends any skipping, as any other line
+        // would; at the margin it also closes the block above it, and the
+        // lines indented under it are skipped like any unknown section's
+        const indent = this._getIndent(line);
+        const skip = this.context.skipIndent;
+        if (skip !== null && indent <= skip) this.context.skipIndent = null;
+        if (indent === 0) {
+          this._closeBlocks();
+          this.context.skipIndent = 0;
+        }
         this.context.addError(/^\s*track/.test(line)
           ? 'Indent each track under a loop, e.g. "loop dusk" then "  track bass".'
           : 'Indent each phrase directly under a track, e.g. "track keys" then "phrase verse".');
@@ -888,6 +914,14 @@ class Parser {
       return valueStr; // replaced by a reference in pass 2
     }
 
+    // A delay time or lfo rate in bars or beats follows master tempo
+    if (attrSchema.tempoSync) {
+      const bars = parseSynced(valueStr);
+      if (bars !== null) {
+        return withRange({ type: 'expression', value: valueStr, sync: { bars, as: attrSchema.tempoSync } }, attrSchema);
+      }
+    }
+
     // Numeric attribute
     if (NUMBER.test(valueStr)) {
       return this._clamp(parseFloat(valueStr), attrSchema, attributeName, valueStr);
@@ -925,7 +959,7 @@ class Parser {
       return undefined;
     }
     ctx.pending.push({ ...pending, kind: 'expression', variables: check.variables });
-    return { type: 'expression', value: valueStr };
+    return withRange({ type: 'expression', value: valueStr }, attrSchema);
   }
 
   /**
@@ -1092,7 +1126,7 @@ class Parser {
           const acceptsMod = p.schema.acceptsModulation || [];
           if (info && info.type === 'variable') {
             if (p.canReference) {
-              this._setValue(p.owner, p.attributeName, { type: 'variable_ref', value: p.name });
+              this._setValue(p.owner, p.attributeName, withRange({ type: 'variable_ref', value: p.name }, p.schema));
               this._warnRange(this.store.resolveVariable(p.name, p.owner.scopeKey), p.schema, p.attributeName, p.text, p.line);
             } else {
               err(`"${p.attributeName}" takes a number and can't use the variable "${p.name}"`);

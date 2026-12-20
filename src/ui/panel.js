@@ -1,12 +1,12 @@
 import { AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils } from '../dsl/schemas.js';
 import { instanceStore } from '../dsl/instance-store.js';
 import { ExpressionEvaluator } from '../dsl/expression.js';
+import { resolveNumeric, voiceValues } from '../engine/resolve.js';
 import { variableSliderRange } from './write-back.js';
-import { voiceValues } from '../engine/resolve.js';
 import { drawPrint, horizonPrint, instrumentName, linkedPair, voiceDestinations, voicePrint, wireControlGroups } from './voice-panel.js';
 import { settingDestinations } from './setting-destinations.js';
 import './voice-panel.css';
-import { expressionReadout, sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables, isInherited, inheritedValue, shownAttributes } from './panel-layout.js';
+import { expressionReadout, sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables, isInherited, inheritedValue, shownAttributes, foldLabel } from './panel-layout.js';
 /**
  * ============================================================================
  * GENERIC UI GENERATOR
@@ -58,6 +58,8 @@ class UIGenerator {
     // Clear container
     container.innerHTML = '';
     this._refreshers = [];
+    // The whole panel folds each card's inherited rows into one line
+    this._foldInherited = true;
     this._voiceLinks = voiceDestinations(this.store);
     this._settings = settingDestinations(this.store);
 
@@ -133,6 +135,8 @@ class UIGenerator {
     // Clear container
     container.innerHTML = '';
     this._refreshers = [];
+    // One section in focus shows every row
+    this._foldInherited = false;
     this._voiceLinks = voiceDestinations(this.store);
     this._settings = settingDestinations(this.store);
 
@@ -816,7 +820,45 @@ class UIGenerator {
       }
     }
 
+    this._foldInheritedRows(section, `component:${component.name}`);
     return section;
+  }
+
+  /**
+   * In the whole panel, a card's rows that only show inherited values
+   * ("from master") fold into one line naming them; a click unfolds them,
+   * and they stay unfolded across rebuilds. Two or more rows fold; one is
+   * shown as it is.
+   */
+  _foldInheritedRows(section, key) {
+    if (!this._foldInherited) return;
+    const rows = [...section.children].filter(el => el.classList.contains('slider-container') && el.classList.contains('inherited'));
+    if (rows.length < 2) return;
+    this._unfolded ??= new Set();
+    const sources = rows.map(r => r.querySelector('.slider-source')?.textContent || '');
+    const names = rows.map(r => r.dataset.attr || r.querySelector('label')?.textContent || '');
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'inherited-fold';
+    const text = document.createElement('span');
+    text.textContent = foldLabel(names, sources);
+    const mark = document.createElement('span');
+    mark.className = 'inherited-fold-mark';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = '›';
+    toggle.append(text, mark);
+    const show = (open) => {
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.title = open ? 'Fold these rows into one line' : 'Show these rows';
+      for (const row of rows) row.hidden = !open;
+    };
+    toggle.addEventListener('click', () => {
+      const open = toggle.getAttribute('aria-expanded') !== 'true';
+      if (open) this._unfolded.add(key); else this._unfolded.delete(key);
+      show(open);
+    });
+    rows[0].before(toggle);
+    show(this._unfolded.has(key));
   }
 
   /**
@@ -871,6 +913,7 @@ class UIGenerator {
         section.appendChild(control);
       }
     }
+    this._foldInheritedRows(section, `trigger:${scopeKey}`);
 
     // Show components in this trigger
     for (const [typeKey, instances] of Object.entries(trigger.components)) {
@@ -893,6 +936,7 @@ class UIGenerator {
   _createAttributeControl(attrName, attrValue, attrSchema, ownerType, ownerName, onChange, read = null, opts = {}) {
     const container = document.createElement('div');
     container.className = 'slider-container';
+    container.dataset.attr = attrName;
 
     const label = document.createElement('label');
     label.textContent = opts.label || attrSchema.ui?.label || attrName;
@@ -1181,6 +1225,11 @@ class UIGenerator {
     // `chord 0 4 7 # comment`: the comment isn't part of the value
     if (typeof attrValue === 'string') {
       return attrValue.replace(/\s+#.*$/, '');
+    }
+
+    // `1/8 bar`: the number it plays at master tempo now
+    if (typeof attrValue === 'object' && attrValue.type === 'expression' && attrValue.sync) {
+      return resolveNumeric(this.store, attrValue, null, attrSchema.default);
     }
 
     // Handle expressions - evaluate them for display

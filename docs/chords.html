@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Notes, keys and chords · Clarity docs</title>
+  <meta name="description" content="Chords on master, on a note or on a chord key; voicing, voice leading and register.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>Notes, keys and chords</h1>
+
+  <p class="lede">One key can play a whole chord. You choose the chord in three places: for every note, for one note, or while a chord key is held.</p>
+
+  <h2 id="every-note">Every note: master</h2>
+  <p><code>chord</code> under <code>master</code> turns every note into that chord, built on the note you play.</p>
+
+  <pre class="clarity">
+oscillator keys
+  wave triangle
+  volume 40
+
+master
+  chord minor7
+</pre>
+
+  <h2 id="chord-names">Chord names</h2>
+  <p>Write a chord by name, or as semitones above the root, such as <code>chord 0 4 7 11</code>. <code>chord none</code> plays the single note.</p>
+  <div data-generate="chords"><p>The list of chord names loads with the page.</p></div>
+
+  <h2 id="chord-keys">Chord keys</h2>
+  <p>A <code>key</code> section turns a computer key into a chord key. Hold it with one hand and play roots with the other, like the buttons of an accordion. A chord key plays no note of its own. The starting document puts chords on <kbd>1</kbd> to <kbd>8</kbd>.</p>
+
+  <pre class="clarity" data-hold="key_1">
+oscillator keys
+  wave triangle
+  volume 40
+
+key 1
+  chord major
+key 2
+  chord minor
+key 3
+  chord dominant7
+</pre>
+
+  <h3 id="latch">How long a chord lasts</h3>
+  <p>A chord lasts as long as its note sounds. Lifting the chord key changes nothing, so you can let go of it and keep the chord ringing. Pressing another chord key changes the chord at once; the notes the two chords share keep sounding, and so does the bass.</p>
+
+  <h3 id="combining">Two chord keys at once</h3>
+  <p>Hold two chord keys and they make one chord. <code>minor</code> with <code>dominant7</code> plays <code>minor7</code>: the third from one, the seventh from the other.</p>
+
+  <pre class="clarity" data-noplay>
+oscillator keys
+  wave triangle
+  volume 40
+
+key 1
+  chord minor
+key 2
+  chord dominant7
+</pre>
+
+  <p>A key can change more than the chord while it is held:</p>
+  <ul>
+    <li><code>mode</code>: play the chord at once, strummed or as an arpeggio (<code>chord</code>, <code>strum</code>, <code>arp</code>). See <a href="./arpeggios.html">strums and arpeggios</a>.</li>
+    <li><code>pitch</code>: move the notes, in cents. <code>pitch 200</code> plays a whole tone up while the key is held.</li>
+    <li><code>volume</code>: play the notes softer, 0 to 100.</li>
+  </ul>
+
+  <pre class="clarity" data-hold="key_f">
+oscillator lead
+  wave sawtooth
+  volume 40
+
+key f
+  pitch 200
+</pre>
+
+  <p>The key names are the playing keys: the letters, <kbd>,</kbd> <kbd>.</kbd> <kbd>/</kbd> <kbd>;</kbd> and the digits. See <a href="./keyboard.html">the computer keyboard</a>. MIDI pads work the same way; see <a href="./midi.html#pads">pads</a>. So do a MIDI keyboard's keys, named by note (<code>key c1</code>), and controller buttons (<code>cc 20</code>); see <a href="./midi.html#chord-keys">chord keys on a controller</a>.</p>
+
+  <h2 id="note-sections">One note: note sections</h2>
+  <p>A <code>note</code> section at the left margin sets the chord for one note. <code>note c4</code> is middle C only. <code>note c</code> without an octave is every C. Note names are lower case with sharps: <code>c</code>, <code>f#</code>, <code>a#3</code>.</p>
+
+  <pre class="clarity">
+oscillator keys
+  wave triangle
+  volume 40
+
+master
+  chord major
+
+note a
+  chord minor
+
+note e
+  chord minor
+</pre>
+
+  <p>A note section can also hold components and variables of its own. They sound on that note only: on every C for <code>note c</code>. Here every C adds an oscillator an octave down and plays the lead quieter. Where <code>note c</code> and <code>note c4</code> both set something, <code>note c4</code> wins on middle C.</p>
+
+  <pre class="clarity">
+variable level = 50
+
+oscillator lead
+  wave triangle
+  volume level
+
+note c
+  chord minor
+  variable level = 20
+  oscillator low
+    wave sine
+    octave -1
+</pre>
+
+  <p>Inside a <a href="./loops.html">loop</a>, <code>note c4</code> means something else: play middle C for one step.</p>
+
+  <h2 id="voicing">Voicing</h2>
+  <p><code>master</code> also decides how a chord's notes are spread out.</p>
+  <ul>
+    <li><code>voicing</code>: <code>close</code> keeps the notes together (the default). <code>open</code>, <code>drop2</code> and <code>spread</code> space them further apart.</li>
+    <li><code>leading on</code>: each chord picks the inversion that moves least from the last one, so changes sound smooth.</li>
+    <li><code>register c4</code>: keeps chords near that note, whatever key you play.</li>
+  </ul>
+
+  <pre class="clarity" data-hold="key_2">
+oscillator keys
+  wave sawtooth
+  volume 30
+
+master
+  voicing open
+  leading on
+  register c4
+  release 900
+
+key 1
+  chord major7
+key 2
+  chord minor7
+</pre>
+</main>
+</body>
+</html>

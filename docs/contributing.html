@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Source and contributing · Clarity docs</title>
+  <meta name="description" content="Clarity's source on GitHub, how it is built, and how to add to it.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>Source and contributing</h1>
+
+  <p class="lede">Clarity's source is on GitHub at <a href="https://github.com/npyati/clarity">npyati/clarity</a>.</p>
+
+  <h2 id="how-it-is-built">How it is built</h2>
+  <p>Clarity is a static site: Vite, plain JavaScript, CodeMirror for the editor and the Web Audio API for sound. Its filter, reverb and distortion run on the audio thread, written in Rust and compiled to WebAssembly. There is no backend.</p>
+  <p>The rule the code is built around is that the text is the instrument. Every edit parses the whole document again, and the sound, the panel and the editor's colours are all drawn from the result. <a href="https://github.com/npyati/clarity/blob/main/ARCHITECTURE.md">ARCHITECTURE.md</a> walks through the modules and how a line of text becomes sound.</p>
+
+  <h2 id="schemas">One source for the language</h2>
+  <p>Every component and attribute is declared once, in <a href="https://github.com/npyati/clarity/blob/main/src/dsl/schemas.js"><code>src/dsl/schemas.js</code></a>: its type, range, default, unit and how it takes modulation. The parser, the panel, the cheatsheet, the palette's <em>New</em> commands and <a href="./reference.html">the reference</a> in these docs are all made from it. Add an attribute there and it appears everywhere.</p>
+
+  <h2 id="running">Running it</h2>
+  <p>You need Node.js 22 or later.</p>
+  <pre><code>git clone https://github.com/npyati/clarity
+cd clarity
+npm ci
+npm run dev     # the app at localhost:5173, these docs at /docs/
+npm test
+npm run build   # the site, with these docs, into dist/</code></pre>
+
+  <h2 id="docs">These docs</h2>
+  <p>The pages are plain HTML in <a href="https://github.com/npyati/clarity/tree/main/docs"><code>docs/</code></a>. Each <code>&lt;pre class="clarity"&gt;</code> block becomes an example with a play button and an open link. The tests parse every example and fail on any error or warning, so the docs can't describe a language that no longer exists. To add a page, write it in <code>docs/</code> and list it in <code>docs/pages.js</code>.</p>
+
+  <h2 id="controllers">Controllers</h2>
+  <p>Drawings of MIDI controllers are data files that anyone can add, one per device. See <a href="./midi.html#add-a-controller">add your controller</a>, and the full spec in <a href="https://github.com/npyati/clarity/blob/main/src/controllers/README.md">src/controllers/README.md</a>.</p>
+</main>
+</body>
+</html>

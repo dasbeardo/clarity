@@ -10,7 +10,7 @@ export function selectionLine({ doc, selection }) {
 // never a second parser. Indentation and trailing comments are optional.
 export function selectionSpan({ doc, selection }, track) {
   const { from, to } = selection.main;
-  if (from === to || selection.ranges.length !== 1 || !track || track.phrases || track.volume === 0) return null;
+  if (from >= to || selection.ranges.length !== 1 || !track || track.phrases || track.volume === 0) return null;
   const first = doc.lineAt(from), last = doc.lineAt(to - 1);
   const events = track.events.filter(e => first.number <= e.line && e.line <= last.number);
   const start = events[0], end = events.at(-1);

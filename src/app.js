@@ -26,6 +26,8 @@ import { lightNotes } from './ui/voice-panel.js';
 import { loadNewEngine, usesNewEngine, chosenEngine, chooseEngine, onEngineChange } from './engine/dsp/next.js';
 import workletUrl from './engine/dsp/worklet.js?worker&url';
 import { PRESETS } from './presets.js';
+import { initLayout, markStarter } from './ui/layout.js';
+import { stepOctave, shiftedNote, octaveLabel, OCTAVE_KEYS } from './ui/octave.js';
 import { createLibrary } from './instruments.js';
 import { encodeShare, decodeShare, sharePayload, starterName } from './share.js';
 import { showNotice, hideNotice } from './ui/notice.js';
@@ -40,7 +42,10 @@ import { writeBackQuery, writeBackLine, writeBackChange, insertionPoint, formatW
 import { createEditor, uiEditAnnotation, setEditorDark } from './editor/editor.js';
 import { makeIncrementKeymap } from './editor/increment.js';
 import { mergeUpdate } from './editor/doc-merge.js';
-import { buildCommands, setupPalette, openPalette, setSectionColorSource } from './editor/palette.js';
+import { buildCommands, setupPalette, openPalette, askInPalette, chooseInPalette, setSectionColorSource } from './editor/palette.js';
+import { setInstrumentStatus, flashStatus } from './ui/status.js';
+import { downloadBlob } from './recording.js';
+import { CLARITY_FILE_EXTENSION, fileNameFor, nameFromFileName, readInstrumentFile } from './instrument-file.js';
 import { formatDocumentCommand } from './editor/format.js';
 import { clarityDiagnostics } from './editor/diagnostics.js';
 import { changeFontSize, changeLineHeight } from './editor/appearance.js';
@@ -55,7 +60,9 @@ import { sectionColorHighlight, refreshSectionColors } from './editor/section-co
 import { initFilter, applyFilter } from './ui/filter.js';
 import { variableLinks, goToText, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
 import { createPlaySurface } from './ui/play-surface.js';
+import { initTray } from './ui/tray.js';
 import { createSequencer } from './ui/sequencer.js';
+import { setupController, toggleController, refreshController, controllerMIDI, controllerDevices } from './ui/controller-view.js';
 
 // ============================================================================
 // BOOTSTRAP
@@ -99,6 +106,8 @@ function initializeNewArchitecture() {
       onChange: () => updateFocusedPanel(),
     });
   }
+  const tray = document.getElementById('component-tray');
+  if (tray) initTray(tray, () => editorView);
   // The parser resets its store on every keystroke. The engine keeps its
   // own, so a half-typed score can't change the patch a loop is playing
   const engine = initializeAudioEngine(audioContext, new InstanceStore());
@@ -115,32 +124,17 @@ function initializeNewArchitecture() {
 // DOCUMENT PERSISTENCE
 // ============================================================================
 
-const DOC_STORAGE_KEY = 'clarity.doc';
+const library = createLibrary();
+let warnedAboutAutosave = false;
 
-// Autosave is best-effort; the text itself is the source of truth, so a
-// restored document with errors is shown with inline markers, never discarded
 function autosaveDocument(text) {
-  try {
-    localStorage.setItem(DOC_STORAGE_KEY, JSON.stringify({
-      version: 1,
-      text,
-      savedAt: Date.now(),
-    }));
-  } catch (e) {
-    // Storage full or denied — keep playing without persistence
+  const saved = library.autosave(text);
+  if (saved) warnedAboutAutosave = false;
+  else if (!warnedAboutAutosave && text.trim() && !replaceableTexts().includes(text)) {
+    flashStatus('autosave unavailable · use Save to File', 6000);
+    warnedAboutAutosave = true;
   }
-}
-
-function loadSavedDocument() {
-  try {
-    const raw = localStorage.getItem(DOC_STORAGE_KEY);
-    if (!raw) return null;
-    const saved = JSON.parse(raw);
-    return typeof saved.text === 'string' ? saved.text : null;
-  } catch (e) {
-    console.warn('Saved document unreadable, starting from seed:', e);
-    return null;
-  }
+  return saved;
 }
 
 // Shared instruments travel in the URL fragment (#doc=..., src/share.js)
@@ -148,10 +142,15 @@ async function copyShareLink() {
   const url = `${location.origin}${location.pathname}#doc=${await encodeShare(getDocumentText())}`;
   try {
     await navigator.clipboard.writeText(url);
-    showNotice('Share link copied.', { timeout: 3000 });
+    flashStatus('link copied');
   } catch (e) {
-    // Clipboard denied — show the link so it can be copied manually
-    window.prompt('Copy this share link:', url);
+    // Clipboard denied: show the link, selected, so it can be copied by hand
+    askInPalette({
+      prompt: 'Copy this share link',
+      value: url,
+      hint: 'Cmd/Ctrl-C copies it · Esc closes',
+      onSubmit: () => {},
+    });
   }
 }
 
@@ -308,6 +307,7 @@ function applyParseResult(result, { rebuildUI = true } = {}) {
   if (rebuildUI) {
     updateFocusedPanel();
   }
+  refreshController();
 }
 
 // Sync just the store and audio engine from text (no panel rebuild)
@@ -552,6 +552,7 @@ function syncKeyboardTarget() {
 // keeps the instrument it started with, and isn't written into the score
 function startNote(inputId, midiNote, { velocity = 127, touch, keyScope = currentModifierScope(), revoice = false, instrument, source } = {}) {
   if (!audioEngine) return;
+  const chordScopes = [...activeModifierScopes];
   if (!revoice) {
     flushSync();
     const target = sequencer?.hasLoop ? sequencer.keyInstrument : keyboardTarget();
@@ -560,11 +561,15 @@ function startNote(inputId, midiNote, { velocity = 127, touch, keyScope = curren
     if (Number.isFinite(touch) && instrument?.store.getInstrumentVoice(instrument.scopeKey)?.model === 'wire') {
       velocity = keyVelocity(touch);
     }
+    stopNote(inputId);
   }
-  stopNote(inputId);
+  // Keep the original instrument and source as chord keys change a held note.
+  const from = revoice ? noteHandles.get(inputId) : null;
   heldNotes.set(inputId, { midiNote, velocity, instrument, source });
-  noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope, instrument, source }));
-  if (!revoice && !playSurface?.active) sequencer?.record(midiNote, keyScope);
+  noteHandles.set(inputId, audioEngine.noteOn(midiNote, {
+    velocity, keyScope, chordScopes, instrument, source, from,
+  }));
+  if (!revoice && !playSurface?.active) sequencer?.record(midiNote, keyScope, chordScopes);
   updateNoteDisplay();
 }
 
@@ -588,7 +593,9 @@ function stopAllNotes() {
   controlLinks.reset();
   midiControls.reset();
   midiKeys.clear();
+  audioEngine?.setPressure(0);
   activeModifierScopes.clear();
+  lockedPointers.clear();
   heldKeys.clear();
   sequencer?.stop();
   if (audioEngine) audioEngine.allOff();
@@ -632,7 +639,7 @@ function updateNoteDisplay() {
 // ============================================================================
 
 // Everything a controller like the Arturia MiniLab sends:
-//   keys       note on/off with velocity
+//   keys       note on/off with velocity; aftertouch (channel or poly pressure)
 //   pads       notes on channel 10, numbered from 1 (MiniLab: notes 36-51);
 //              a `pad N` section makes a pad act like a held chord key
 //   knobs      CC, routed by `cc <number>` sections to a variable
@@ -646,19 +653,13 @@ const PAD_BASE_NOTE = 36; // pad 1
 const midiKeys = createMidiKeys({
   start: startNote,
   stop: stopNote,
-  padFor: padScope,
+  padFor: (channel, pitch) => padScope(channel, pitch) || midiKeyScope(pitch),
   setBend: value => audioEngine?.setBend(value),
   cutSource: source => audioEngine?.cutSource(source),
   holdPad(scope) {
-    const wasChord = isChordScope(scope);
-    activeModifierScopes.add(scope);
-    if (wasChord) revoiceHeldNotes();
+    holdModifier(scope, true);
     showMIDIActivity(scope.replace('_', ' '));
-    return ({ reset }) => {
-      activeModifierScopes.delete(scope);
-      // An edit can remove the chord while it still shapes held keys.
-      if (!reset && (wasChord || isChordScope(scope))) revoiceHeldNotes();
-    };
+    return () => holdModifier(scope, false);
   },
 });
 
@@ -667,6 +668,7 @@ const midiKeys = createMidiKeys({
 // like any panel edit
 function handleMIDIControlChange(port, channel, ccNumber, ccValue) {
   if (midiKeys.channelMode(port, channel, ccNumber)) {
+    if (ccNumber === 121) audioEngine?.setPressure(0);
     midiControls.reset(port, channel);
     return;
   }
@@ -727,6 +729,24 @@ function padScope(channel, note) {
   return instanceStore.components.triggers[scope] ? scope : null;
 }
 
+// A `key c1` section turns that MIDI key into a chord key
+function midiKeyScope(note) {
+  const scope = `key_${midiName(note)}`;
+  return instanceStore.components.triggers[scope] ? scope : null;
+}
+
+// Press or lift a modifier (a chord key, pad or button). Pressing a chord
+// changes the chord of held notes; lifting leaves it: a chord, once it has
+// sounded, lasts as long as its note
+function holdModifier(scope, down) {
+  if (down) {
+    activeModifierScopes.add(scope);
+    if (isChordScope(scope)) revoiceHeldNotes();
+  } else {
+    activeModifierScopes.delete(scope);
+  }
+}
+
 function isChordScope(scope) {
   const chord = instanceStore.getTriggerAttribute(scope, 'chord');
   return !!((chord && chord !== 'none') || instanceStore.getTriggerAttribute(scope, 'mode'));
@@ -736,17 +756,33 @@ function handleMIDIMessage(port, data) {
   // The page releases its gates on hide. Ignore further input until the
   // player returns, including CC writes to the background document.
   if (document.hidden) return;
+  controllerMIDI(data);
   const [status, data1 = 0, data2 = 0] = data;
   const kind = status & 0xf0;
   const channel = status & 0x0f;
 
   if (kind === 0x90 || kind === 0x80) {
-    // Note-on with zero velocity is also a release. Ignore note-off velocity.
-    if (channel === PAD_CHANNEL && kind === 0x90 && data2) flushSync();
-    midiKeys.note(port, channel, data1, kind === 0x90 ? data2 : 0);
+    const velocity = kind === 0x90 ? data2 : 0;
+    if (velocity) {
+      flushSync();
+      if (!audioAllowed() && !padScope(channel, data1) && !midiKeyScope(data1)) {
+        askForClick();
+        return;
+      }
+    }
+    midiKeys.note(port, channel, data1, velocity);
   } else if (kind === 0xb0) {
+    const scope = `cc_${data1}`;
+    midiKeys.button(port, channel, data1, isChordScope(scope) && data2 >= 64 ? scope : null);
     handleMIDIControlChange(port, channel, data1, data2);
     showMIDIActivity(`cc ${data1} · ${data2}`);
+  } else if (kind === 0xd0 || kind === 0xa0) {
+    // Aftertouch: channel pressure moves every note, poly pressure one key's
+    // (`modulation pressure`)
+    const poly = kind === 0xa0;
+    const value = poly ? data2 : data1;
+    if (audioEngine) audioEngine.setPressure(value / 127, poly ? data1 : null);
+    showMIDIActivity(`pressure ${value}`);
   } else if (kind === 0xe0) {
     const raw = ((data2 << 7) | data1) - 8192;
     midiKeys.bend(port, channel, raw / (raw < 0 ? 8192 : 8191));
@@ -781,29 +817,72 @@ function bindMIDIInputs(midiAccess) {
   midiDeviceLabel = names.length ? names.join(', ') : '';
   if (!names.length) midiActivity = '';
   renderMIDIStatus();
+  controllerDevices(names);
 }
 
-if (navigator.requestMIDIAccess) {
-  navigator.requestMIDIAccess()
-    .then((midiAccess) => {
-      bindMIDIInputs(midiAccess);
+// MIDI asks the browser's permission only when someone chooses "Connect
+// MIDI" in the palette. If it was granted on an earlier visit, it connects
+// on its own, silently.
+let midiAccess = null;
+
+async function connectMIDI({ quiet = false } = {}) {
+  if (!navigator.requestMIDIAccess) {
+    if (!quiet) flashStatus('no MIDI in this browser (Chrome, Edge and Firefox have it)', 4000);
+    return;
+  }
+  try {
+    if (!midiAccess) {
+      midiAccess = await navigator.requestMIDIAccess();
       midiAccess.onstatechange = (event) => {
         const port = event && event.port;
         if (port?.type === 'input' && port.state === 'disconnected') {
           port.onmidimessage = null;
           midiKeys.disconnect(port.id);
+          audioEngine?.setPressure(0);
           midiControls.reset(port.id);
         }
         bindMIDIInputs(midiAccess);
         controlLinks.inputsChanged(port?.state === 'disconnected' ? port.id : null);
       };
-    })
-    // Refused or unavailable MIDI (the usual case without a controller, or
-    // with permission declined) is not a failure: the keyboard still plays
-    .catch((err) => {
-      if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError' || err.name === 'NotSupportedError')) return;
-      console.error('MIDI access failed:', err);
-    });
+    }
+    bindMIDIInputs(midiAccess);
+    if (!quiet) flashStatus(midiDeviceLabel ? `MIDI: ${midiDeviceLabel}` : 'MIDI on, no device plugged in', 3500);
+  } catch (err) {
+    // Refused or unavailable MIDI is not a failure: the keyboard still plays
+    if (!quiet) flashStatus('MIDI not allowed', 3500);
+    if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError' || err.name === 'NotSupportedError')) return;
+    console.error('MIDI access failed:', err);
+  }
+}
+
+async function connectMIDIIfAllowed() {
+  try {
+    const status = await navigator.permissions?.query({ name: 'midi' });
+    if (status?.state === 'granted') connectMIDI({ quiet: true });
+  } catch (e) {
+    // The browser can't say (or has no MIDI permission): wait to be asked
+  }
+}
+
+// Notes from a controller before the page has had a click can't sound
+// (the browser holds audio back until then). Rather than let them pile
+// up and all play at once on the first click, drop them and say so.
+let soundHintShown = false;
+function audioAllowed() {
+  return !audioContext || audioContext.state === 'running';
+}
+function askForClick() {
+  audioContext?.resume?.().catch(() => {});
+  flashStatus('click to turn sound on', 4000);
+  if (soundHintShown) return;
+  soundHintShown = true;
+  const turnOn = () => {
+    window.removeEventListener('pointerdown', turnOn, true);
+    window.removeEventListener('keydown', turnOn, true);
+    audioContext?.resume?.().then(() => flashStatus('sound on')).catch(() => {});
+  };
+  window.addEventListener('pointerdown', turnOn, true);
+  window.addEventListener('keydown', turnOn, true);
 }
 
 // ============================================================================
@@ -838,7 +917,7 @@ function markDefinedKeys() {
     el.toggleAttribute('data-modifier', defined && (isChordScope(scope) || instanceStore.collectActions(scope).length > 0));
     if (tag) el.dataset.chord = tag;
     else delete el.dataset.chord;
-    const midi = keyToNote[el.dataset.key];
+    const midi = noteForKey(el.dataset.key);
     if (midi !== undefined) el.dataset.note = midiName(midi);
     el.title = chord ? `chord ${chord}` : (mode ? `mode ${mode}` : '');
   }
@@ -856,8 +935,9 @@ function currentModifierScope() {
 }
 
 // A chord key (key scope with chord or play) changes what held notes sound:
-// re-voice them so pressing or releasing it acts immediately, like a chord
-// instrument where one hand picks the chord and the other the root
+// re-voice them so pressing it acts immediately, like a chord instrument
+// where one hand picks the chord and the other the root. Lifting it
+// changes nothing: the chord latches for the life of the note
 function isChordKey(key) {
   return isChordScope(`key_${key}`);
 }
@@ -867,6 +947,35 @@ function revoiceHeldNotes() {
     startNote(inputId, midiNote, { ...options, revoice: true });
   }
 }
+
+// Octave shift for the computer keyboard (and the phone's one octave):
+// - and = (or the ‹ › on the strip) move every key by an octave. Notes
+// already held keep their pitch; their key-up still releases them.
+let octaveShift = 0;
+function noteForKey(key) {
+  return shiftedNote(keyToNote[key], octaveShift);
+}
+function shiftOctave(delta) {
+  const next = stepOctave(octaveShift, delta);
+  if (next === octaveShift) return false;
+  octaveShift = next;
+  showOctave();
+  markDefinedKeys();
+  return true;
+}
+function showOctave() {
+  const value = document.getElementById('octave-value');
+  if (value) value.textContent = octaveLabel(octaveShift);
+  const down = document.getElementById('octave-down');
+  const up = document.getElementById('octave-up');
+  if (down) down.disabled = stepOctave(octaveShift, -1) === octaveShift;
+  if (up) up.disabled = stepOctave(octaveShift, 1) === octaveShift;
+}
+document.addEventListener('click', (e) => {
+  const button = e.target.closest?.('#octave-down, #octave-up');
+  if (button) shiftOctave(button.id === 'octave-up' ? 1 : -1);
+});
+window.clarityOctave = { shift: shiftOctave, get: () => octaveShift }; // e2e handle
 
 document.addEventListener('click', (e) => {
   if (e.target.id === 'virtual-keyboard' || e.target.closest('#virtual-keyboard')) {
@@ -878,7 +987,7 @@ document.addEventListener('click', (e) => {
 // Shared by physical keys and pointer taps on the on-screen keys
 function pressKey(key, touch) {
   if (!audioEngine) return false;
-  const midiNote = keyToNote[key];
+  const midiNote = noteForKey(key);
   if (midiNote === undefined) return false;
 
   const keyElement = document.querySelector(`.key-label[data-key="${key}"]`);
@@ -889,8 +998,7 @@ function pressKey(key, touch) {
   const keyScope = `key_${key}`;
   const isModifier = instanceStore.collectActions(keyScope).length > 0 || isChordKey(key);
   if (isModifier) {
-    activeModifierScopes.add(keyScope);
-    if (isChordKey(key)) revoiceHeldNotes();
+    holdModifier(keyScope, true);
     return true;
   }
 
@@ -905,8 +1013,7 @@ function releaseKey(key) {
   if (keyElement) keyElement.classList.remove('active');
 
   if (activeModifierScopes.has(`key_${key}`)) {
-    activeModifierScopes.delete(`key_${key}`);
-    if (isChordKey(key)) revoiceHeldNotes();
+    holdModifier(`key_${key}`, false);
     return;
   }
 
@@ -915,7 +1022,7 @@ function releaseKey(key) {
 
 // Keys are tracked by physical key (e.code): with Shift held, or Shift
 // released before the letter, the key-up still matches its key-down
-const CODE_KEYS = { Comma: ',', Period: '.', Slash: '/', Semicolon: ';' };
+const CODE_KEYS = { Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Minus: '-', Equal: '=' };
 function keyOfEvent(e) {
   const code = e.code || '';
   if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
@@ -924,10 +1031,18 @@ function keyOfEvent(e) {
   return (e.key || '').toLowerCase();
 }
 
+// A fresh tab has nothing focused: a playing key there goes to the
+// keyboard, so the first sound is one key press away
 document.addEventListener('keydown', (e) => {
   // macOS can swallow a held key's release during a Command shortcut.
   if (e.key === 'Meta') heldKeys.clearPhysical();
-  if (e.target.id !== 'virtual-keyboard') return;
+  if (e.target !== document.body || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (keyToNote[keyOfEvent(e)] === undefined) return;
+  document.getElementById('virtual-keyboard')?.focus();
+}, true);
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.id !== 'virtual-keyboard' && !(e.target === document.body && document.activeElement?.id === 'virtual-keyboard')) return;
   // Esc leaves the keyboard for the editor (blurring stops held notes)
   if (e.key === 'Escape' && !e.repeat) {
     e.preventDefault();
@@ -939,6 +1054,13 @@ document.addEventListener('keydown', (e) => {
   // Browser shortcuts (Cmd+R, Ctrl+S...) are not notes: a Mac sends no
   // key-up while Cmd is held, so the note would stick
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const octave = OCTAVE_KEYS[keyOfEvent(e)];
+  if (octave) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) shiftOctave(octave);
+    return;
+  }
   const key = keyOfEvent(e);
   if (heldKeys.down(e.code || key, key)) {
     e.preventDefault();
@@ -961,7 +1083,8 @@ document.addEventListener('pointerdown', (e) => {
   if (keyboard) keyboard.focus();
   if (e.pointerType === 'mouse' && e.isTrusted) keyElement.setPointerCapture(e.pointerId);
   const rect = keyElement.getBoundingClientRect();
-  heldKeys.down(e.pointerId, keyElement.dataset.key, (e.clientY - rect.top) / rect.height);
+  const started = heldKeys.down(e.pointerId, keyElement.dataset.key, (e.clientY - rect.top) / rect.height);
+  if (started && !audioAllowed()) lockedPointers.add(e.pointerId);
 });
 
 // Brush across the piano in Try to pick successive strings. Hit-test
@@ -989,8 +1112,18 @@ document.addEventListener('pointerdown', e => {
   touchingSlider = e.target.matches('input[type=range]');
 }, true);
 
+// A first tap may be released before WebKit permits playback. Move its
+// ownership to a temporary key so a reused pointer ID cannot lose a note.
+const lockedPointers = new Set();
 function liftPointer(e) {
   touchingSlider = false;
+  const key = heldKeys.keyOf(e.pointerId);
+  if (lockedPointers.delete(e.pointerId) && key && e.type === 'pointerup') {
+    audioEngine.recovery.retry();
+    const delayed = Symbol('first tap');
+    heldKeys.down(delayed, key);
+    setTimeout(() => heldKeys.up(delayed), 350);
+  }
   heldKeys.up(e.pointerId);
 }
 document.addEventListener('pointerup', liftPointer);
@@ -998,6 +1131,7 @@ document.addEventListener('pointercancel', liftPointer);
 
 function releasePlayingKeys() {
   touchingSlider = false;
+  lockedPointers.clear();
   heldKeys.clear();
 }
 document.addEventListener('blur', e => {
@@ -1023,6 +1157,7 @@ function onDocChanged(update) {
   // Reload should restore the player's edited score, never the original preset.
   clearStarterLink();
   sequencer?.changed();
+  scheduleStatus();
   const fromPanel = update.transactions.some(tr => tr.annotation(uiEditAnnotation));
   if (fromPanel) {
     // Value edit from a panel control: update store + audio immediately,
@@ -1063,12 +1198,32 @@ function focusVirtualKeyboard() {
 // Instrument: <name>" switches. Switching away saves the current named
 // instrument first, so flipping between instruments never loses edits.
 
-const library = createLibrary();
 let paletteCommands = null; // the palette's live list; instrument entries are refreshed in place
 
+// A file opened from disk shows its name until it is saved under one
+let fileName = null;
+
 function showInstrumentName() {
-  const name = library.current();
+  const name = library.current() || fileName;
   document.title = name ? `${name} · Clarity` : 'Clarity';
+  refreshStatus();
+}
+
+// Unsaved: a named instrument whose text differs from its saved copy, or
+// unnamed work that isn't just the seed or a starter
+function refreshStatus() {
+  const name = library.current();
+  const text = getDocumentText();
+  const dirty = name && library.has(name)
+    ? library.get(name) !== text
+    : text.trim() !== '' && !replaceableTexts().includes(text);
+  setInstrumentStatus(name || fileName, dirty);
+}
+
+let statusTimer = null;
+function scheduleStatus() {
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(refreshStatus, 200);
 }
 
 // Replacing the document starts a fresh undo history: the change isn't
@@ -1076,46 +1231,63 @@ function showInstrumentName() {
 // document replacement. (Otherwise Cmd-Z after a switch brings back the
 // last instrument's text under the new one's name.)
 function replaceDocument(view, text) {
+  markStarter(PRESETS.find(p => p.doc === text)?.name);
   stopAllNotes();
   sequencer?.reset();
   keySound.replaceChildren();
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: text },
+    // A selection inside the old score can map to an inverted range
+    // across a full replacement. Start at a valid caret in the new score.
+    selection: { anchor: 0 },
     annotations: Transaction.addToHistory.of(false),
   });
 }
 
 function saveInstrument(view, { askName = false } = {}) {
-  let name = library.current();
-  if (askName || !name) {
-    name = window.prompt('Save instrument as:', name || '');
-    if (!name || !name.trim()) return true;
-    name = name.trim();
+  const current = library.current();
+  if (!askName && current) {
+    storeInstrument(view, current);
+    return true;
   }
+  // Naming happens in the palette. A name that's already taken (by
+  // another instrument) asks once more before it is replaced.
+  let replacing = null;
+  askInPalette({
+    prompt: askName ? 'Save a copy as' : 'Save instrument as',
+    value: current || fileName || '',
+    placeholder: 'a name for this instrument',
+    hint: 'Enter saves · Esc cancels',
+    onSubmit: (text) => {
+      const name = text.trim();
+      if (!name) return 'Type a name first.';
+      if (library.has(name) && name !== current && replacing !== name) {
+        replacing = name;
+        return `"${name}" is already saved. Enter again to replace it.`;
+      }
+      storeInstrument(view, name);
+    },
+  });
+  return true;
+}
+
+function storeInstrument(view, name) {
   if (!library.save(name, view.state.doc.toString())) {
     showNotice(`Couldn't save "${name}": the browser's storage refused it.`);
-    return true;
+    return;
   }
   clearStarterLink();
   library.setCurrent(name);
+  autosaveDocument(view.state.doc.toString());
+  fileName = null;
   showInstrumentName();
   refreshInstrumentCommands();
-  return true;
+  flashStatus('saved');
 }
 
 // Text that is never worth keeping: it can be opened again any time
 const guideScores = new Set();
 const replaceableTexts = () => [SEED_DOCUMENT, ...PRESETS.map(p => p.doc), ...guideScores];
-
-// A failed save must leave the editor and its undo history intact,
-// including when "go back" would otherwise discard a modified starter.
-function keepBeforeSwitch(name, text) {
-  const kept = library.keepCurrent(name, text, replaceableTexts());
-  if (kept?.failed) {
-    showNotice("Couldn't save this instrument in the browser. Your work is still here. Copy the text before switching.");
-  }
-  return kept;
-}
 
 /**
  * Put another document in the editor without losing the one there: a
@@ -1124,17 +1296,33 @@ function keepBeforeSwitch(name, text) {
  * `name` is the instrument being opened (null for a share link, starter or
  * the seed). `opened` describes it for the notice.
  */
-function switchTo(view, name, text, { opened = null } = {}) {
-  playSurface?.close();
+function switchTo(view, name, text, { opened = null, file = null } = {}) {
+  if (text === null) {
+    showNotice("That instrument isn't available. Your work is still here.");
+    return false;
+  }
   const prevName = library.current();
   const prevText = view.state.doc.toString();
-  if (prevText === text && prevName === name) return true;
+  if (prevName === name && (name !== null || prevText === text)) {
+    // A file may have the same contents as the editor under a new name.
+    fileName = file;
+    showInstrumentName();
+    return true;
+  }
 
-  const kept = keepBeforeSwitch(prevName, prevText);
-  if (kept?.failed) return true;
+  const kept = library.keepCurrent(prevText, replaceableTexts());
+  if (kept?.failed) {
+    showNotice("Couldn't keep your edits in the browser. Your work is still here. Use Save to File or copy the text.");
+    return false;
+  }
 
+  playSurface?.close();
+  clearStarterLink();
+  const previousFile = fileName;
   library.setCurrent(name);
+  fileName = file;
   replaceDocument(view, text);
+  autosaveDocument(text);
   showInstrumentName();
   refreshInstrumentCommands();
 
@@ -1142,31 +1330,35 @@ function switchTo(view, name, text, { opened = null } = {}) {
   if (opened) parts.push(`Opened ${opened}.`);
   if (kept && !kept.named) parts.push(`Yours is kept as "${kept.name}".`);
   if (parts.length && kept) {
-    showNotice(parts.join(' '), { actions: [{ label: 'go back', run: () => goBack(view, kept, text) }] });
+    const back = () => goBack(view, kept, text, previousFile);
+    showNotice(parts.join(' '), { actions: [{ label: 'go back', run: back }] });
   } else if (parts.length) {
-    showNotice(parts.join(' '), { timeout: 4000 });
+    hideNotice();
+    flashStatus(`opened ${opened}`, 3000);
   } else {
     hideNotice();
   }
   return true;
 }
 
-// One click back to the work a switch replaced. The document it replaced
-// is kept in turn only if it was changed since it was opened.
-function goBack(view, kept, openedText) {
+// One click back to the work a switch replaced. Keep the current document
+// in turn if it changed. Leave the original backup in place on failure.
+function goBack(view, kept, openedText, previousFile) {
   const text = library.get(kept.name);
-  if (text === null) return;
+  if (text === null || library.current() === kept.name) return;
   const nowText = view.state.doc.toString();
-  const nowName = library.current();
-  if (nowText !== openedText && keepBeforeSwitch(nowName, nowText)?.failed) return;
-
-  if (kept.named) {
-    library.setCurrent(kept.name);
-  } else {
-    library.setCurrent(null);
-    if (kept.created) library.remove(kept.name); // back to exactly where it was
+  const needsSave = library.current() !== null || nowText !== openedText;
+  if (needsSave && library.keepCurrent(nowText, replaceableTexts())?.failed) {
+    showNotice("Couldn't keep your edits. Your work is still here. Use Save to File or try again.", {
+      actions: [{ label: 'try again', run: () => goBack(view, kept, openedText, previousFile) }],
+    });
+    return;
   }
+
+  library.setCurrent(kept.named ? kept.name : null);
+  fileName = previousFile;
   replaceDocument(view, text);
+  if (autosaveDocument(text) && kept.created) library.remove(kept.name);
   showInstrumentName();
   refreshInstrumentCommands();
 }
@@ -1180,26 +1372,26 @@ function clearStarterLink() {
 // A starter is a public preset name, so keep its link copyable until
 // the first edit. A private #doc payload is still removed immediately.
 function openStarter(view, preset) {
-  switchTo(view, null, preset.doc, { opened: `the ${preset.name} starter` });
+  const opened = switchTo(view, null, preset.doc, { opened: `the ${preset.name} starter` });
   // A failed save may have kept the previous instrument open.
-  if (view.state.doc.toString() !== preset.doc || library.current()) {
+  if (!opened) {
     clearStarterLink();
   } else {
+    markStarter(preset.name);
     const hash = new URLSearchParams({ starter: preset.name.toLowerCase() });
     history.replaceState(history.state, '', '#' + hash);
   }
-  return true;
+  return opened;
 }
 
 async function openShareLink(view, initialDoc, preview) {
   const name = starterName(location.hash, initialDoc, preview);
   if (name) {
     const preset = PRESETS.find(p => p.name.toLowerCase() === name.toLowerCase());
-    if (preset) openStarter(view, preset);
-    return;
+    return preset ? openStarter(view, preset) : false;
   }
   const payload = sharePayload(location.hash);
-  if (payload === null) return;
+  if (payload === null) return true;
   history.replaceState(null, '', location.pathname + location.search);
   let text = null;
   try {
@@ -1209,9 +1401,9 @@ async function openShareLink(view, initialDoc, preview) {
   }
   if (!text || !text.trim()) {
     showNotice('That share link couldn\'t be read (it may have been cut short). Your work is unchanged.');
-    return;
+    return false;
   }
-  switchTo(view, null, text, { opened: 'a shared instrument' });
+  return switchTo(view, null, text, { opened: 'a shared instrument' });
 }
 
 function refreshInstrumentCommands() {
@@ -1224,21 +1416,93 @@ function refreshInstrumentCommands() {
       instrument: true,
       name: `Open Instrument: ${name}`,
       description: 'Switch to this saved instrument (the current one is saved first)',
-      run: (view) => switchTo(view, name, library.get(name) ?? ''),
+      run: (view) => switchTo(view, name, library.get(name)),
     });
     paletteCommands.push({
       instrument: true,
       name: `Delete Instrument: ${name}`,
       description: 'Remove this instrument from the library (the open document stays)',
-      run: () => {
-        if (window.confirm(`Delete the saved instrument "${name}"?`)) {
-          library.remove(name);
-          showInstrumentName();
-          refreshInstrumentCommands();
-        }
-      },
+      run: () => chooseInPalette(`Delete "${name}"?`, [
+        {
+          name: `Delete "${name}"`,
+          description: 'Remove it from your library (this can\'t be undone)',
+          run: () => {
+            if (!library.remove(name)) {
+              showNotice("Couldn't delete this instrument from the browser.");
+              return;
+            }
+            autosaveDocument(getDocumentText());
+            showInstrumentName();
+            refreshInstrumentCommands();
+            flashStatus('deleted');
+          },
+        },
+        { name: 'Keep it', description: 'Leave the library as it is', run: () => {} },
+      ]),
     });
   }
+}
+
+// ============================================================================
+// FILES (save to and open from a .clarity file; src/instrument-file.js)
+// ============================================================================
+
+function saveToFile(view) {
+  const name = library.current() || fileName;
+  const file = fileNameFor(name);
+  downloadBlob(new Blob([view.state.doc.toString()], { type: 'text/plain' }), file);
+  flashStatus(`downloaded ${file}`);
+  return true;
+}
+
+async function openFile(file) {
+  if (!editorView || !file) return;
+  const result = await readInstrumentFile(file);
+  if (result.error) {
+    flashStatus(result.error, 4000);
+    return;
+  }
+  switchTo(editorView, null, result.text, { opened: `"${file.name}"`, file: nameFromFileName(file.name) });
+}
+
+function chooseFile() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = `${CLARITY_FILE_EXTENSION},.txt,text/plain`;
+  input.addEventListener('change', () => openFile(input.files?.[0]));
+  input.click();
+}
+
+// Drop a file anywhere on the page to open it (capture: the editor would
+// otherwise paste its text in at the drop point)
+function wireFileDrop() {
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  let depth = 0;
+  const root = document.documentElement;
+  window.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) return;
+    depth++;
+    root.classList.add('file-over');
+  }, true);
+  window.addEventListener('dragleave', (e) => {
+    if (!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if (!depth) root.classList.remove('file-over');
+  }, true);
+  window.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+  }, true);
+  window.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    depth = 0;
+    root.classList.remove('file-over');
+    openFile(e.dataTransfer.files?.[0]);
+  }, true);
 }
 
 function libraryCommands() {
@@ -1252,6 +1516,16 @@ function libraryCommands() {
       name: 'Save Instrument As…',
       description: 'Save a copy under a new name',
       run: (view) => saveInstrument(view, { askName: true }),
+    },
+    {
+      name: 'Save to File',
+      description: `Download this instrument as a ${CLARITY_FILE_EXTENSION} file (plain text)`,
+      run: (view) => saveToFile(view),
+    },
+    {
+      name: 'Open File…',
+      description: `Open a ${CLARITY_FILE_EXTENSION} file (or drop one on the page)`,
+      run: () => chooseFile(),
     },
     ...PRESETS.map(preset => ({
       name: `Open Starter: ${preset.name}`,
@@ -1333,6 +1607,7 @@ function wireTopBar() {
     loop: () => sequencer.open(),
     share: () => copyShareLink(),
     starters: () => openPalette('Open Starter'),
+    commands: () => openPalette(),
     themes: () => openPalette('Theme:'),
     help: () => toggleHelp(),
     claude: () => document.getElementById('claude-fab')?.click(),
@@ -1387,15 +1662,8 @@ function createAppEditor(initialDoc) {
     },
     {
       name: 'Reset to Seed Document',
-      description: 'Discard the saved document and restore the built-in example',
-      run: (view) => {
-        try {
-          localStorage.removeItem(DOC_STORAGE_KEY);
-        } catch (e) {
-          // Storage denied — still rebuild from seed
-        }
-        switchTo(view, null, SEED_DOCUMENT, { opened: 'the seed document' });
-      },
+      description: 'Keep your work and restore the built-in example',
+      run: (view) => switchTo(view, null, SEED_DOCUMENT, { opened: 'the seed document' }),
     },
     {
       name: 'Format Document',
@@ -1408,19 +1676,34 @@ function createAppEditor(initialDoc) {
       run: () => copyShareLink(),
     },
     {
+      name: 'Controller',
+      description: 'Draw your MIDI controller; click a knob, pad or key to map it',
+      run: () => toggleController(),
+    },
+    {
       name: 'Syntax Cheatsheet',
       description: 'Show the language reference (generated from the schemas)',
       run: () => toggleCheatsheet(),
     },
     {
       name: 'Start Recording',
-      description: 'Record the master output',
+      description: 'Record what you play (the top bar shows the time; stop to download)',
       run: () => takes.start(),
     },
     {
       name: 'Stop Recording & Download',
-      description: 'Finish recording and download the audio file',
+      description: 'Finish recording and download a compressed audio file',
       run: () => takes.stop(true),
+    },
+    {
+      name: 'Stop Recording & Download WAV',
+      description: 'Finish recording and download full-quality WAV',
+      run: () => takes.stop(true, 'wav'),
+    },
+    {
+      name: 'Connect MIDI',
+      description: 'Play from a MIDI keyboard or controller (the browser asks first)',
+      run: () => connectMIDI(),
     },
     {
       name: 'Increase Text Size',
@@ -1503,7 +1786,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // The saved document, else the seed. A share link then opens over it
     // as its own instrument, keeping the saved work in the library
-    const saved = loadSavedDocument();
+    const saved = library.loadDraft();
     createAppEditor(saved !== null ? saved : SEED_DOCUMENT);
     sequencer = createSequencer({
       engine: audioEngine, view: editorView, flush: flushSync, updateDisplay: updateNoteDisplay,
@@ -1520,9 +1803,19 @@ document.addEventListener('DOMContentLoaded', () => {
       updateDisplay: updateNoteDisplay,
     });
     window.clarityEditor = editorView; // debug/e2e handle
+    // e2e handle: feed MIDI bytes and devices as a controller would
+    window.clarityMIDI = { message: (data) => handleMIDIMessage('test', data), bind: bindMIDIInputs };
+    setupController({
+      getView: () => editorView,
+      getStore: () => instanceStore,
+      getSourceMap: () => lastParseResult?.sourceMap || null,
+      getColors: () => currentSectionColors,
+    });
 
-    // First parse + panel + audio configuration
-    syncUIFromText();
+    // First parse + panel + audio configuration. An unreadable draft
+    // must not be overwritten with the seed just by opening the page.
+    applyParseResult(parser.parse(getDocumentText()));
+    refreshStatus();
 
     document.getElementById('help-trigger')?.addEventListener('click', toggleHelp);
     setGuideExampleHandler(text => {
@@ -1532,16 +1825,32 @@ document.addEventListener('DOMContentLoaded', () => {
       document.querySelector('.container').scrollTop = 0;
     });
     wireTopBar();
+    wireFileDrop();
+    // A reload can beat the typing debounce.
+    window.addEventListener('pagehide', () => {
+      if (syncTimer !== null) autosaveDocument(getDocumentText());
+    });
+    connectMIDIIfAllowed();
+    initLayout({
+      starters: PRESETS.map(preset => ({
+        name: preset.name,
+        description: preset.description,
+        run: () => openStarter(editorView, preset),
+      })),
+    });
+    showOctave();
 
     initClaudePanel({ getDoc: getDocumentText, setDoc: setDocumentText });
 
     // A link pasted into a tab that already has Clarity open
     async function openLocation(initialDoc, starter) {
-      await openShareLink(editorView, initialDoc, starter);
-      if (new URLSearchParams(location.search).get('view') === 'fourths') playSurface.open({ focus: false, mode: 'fourths' });
+      const ok = await openShareLink(editorView, initialDoc, starter);
+      if (ok && new URLSearchParams(location.search).get('view') === 'fourths') playSurface.open({ focus: false, mode: 'fourths' });
     }
-    openLocation(saved, import.meta.env.VITE_CLARITY_STARTER);
-    window.addEventListener('hashchange', () => openLocation());
+    // Only a genuinely empty storage slot should trigger a suggested
+    // starter. Opening one over an unreadable record would replace it.
+    openLocation(saved, library.hasDraftRecord() ? undefined : import.meta.env.VITE_CLARITY_STARTER);
+    window.addEventListener('hashchange', () => openShareLink(editorView));
   } catch (error) {
     console.error('Error during initialization:', error);
   }

@@ -36,8 +36,24 @@ export function createMidiKeys({ start, stop, padFor, holdPad, setBend, cutSourc
     if (key) release(id, key); // retrigger, including a note held by the pedal
     keys.set(id, { port, channel, scope });
     if (!scope) return start(id, pitch, { velocity, source });
+    hold(scope);
+  }
+
+  function hold(scope) {
     if (!pads.has(scope)) pads.set(scope, { count: 0, lift: holdPad(scope) });
     pads.get(scope).count++;
+  }
+
+  // A CC chord button uses the same last-owner release as a note pad,
+  // with an independent ID even if the controller number matches a pitch.
+  function button(port, channel, cc, scope) {
+    const id = inputSource(port, channel) + '-cc-' + cc;
+    const key = keys.get(id);
+    if (key?.scope === scope) return;
+    if (key) release(id, key);
+    if (!scope) return;
+    keys.set(id, { port, channel, scope });
+    hold(scope);
   }
 
   function sustain(port, channel, down) {
@@ -95,5 +111,5 @@ export function createMidiKeys({ start, stop, padFor, holdPad, setBend, cutSourc
     if (wheel) bend(wheel.port, wheel.channel, 0);
   }
 
-  return { note, sustain, bend, channelMode, disconnect, clear };
+  return { note, button, sustain, bend, channelMode, disconnect, clear };
 }

@@ -51,6 +51,8 @@ export function visualizerPalette(display = {}) {
     // Coloured slices, in the order they are handed out; empty when plain
     slices,
     trace: spot,
+    // How the second ink prints over the first (multiply on light paper)
+    blend: token('--spot-blend') || 'source-over',
   };
 }
 

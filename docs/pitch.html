@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Volume, octave and pitch · Clarity docs</title>
+  <meta name="description" content="How loud each oscillator is, and how far it sits from the note you play.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>Volume, octave and pitch</h1>
+
+  <h2 id="volume">Volume</h2>
+  <p>An oscillator's <code>volume</code> runs from 0 to 100. The default is 50. <code>master</code> <code>volume</code> sets the level of the whole instrument; its default is 80.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave square
+  volume 30
+
+oscillator under
+  wave sine
+  volume 60
+
+master
+  volume 70
+</pre>
+
+  <h3 id="balance">Balance and the limiter</h3>
+  <p>A five-note chord is louder than one note. With <code>balance on</code>, the default, Clarity turns bigger chords down so they don't swamp single notes. <code>balance off</code> plays every note at full level. <code>limiter on</code> catches peaks before they clip.</p>
+
+  <pre class="clarity">
+oscillator pad
+  wave sawtooth
+  volume 40
+
+master
+  chord major7
+  balance on
+  limiter on
+</pre>
+
+  <h2 id="octave">Octave</h2>
+  <p><code>octave</code> moves an oscillator whole octaves from the note you play, from -2 to 2.</p>
+
+  <pre class="clarity">
+oscillator low
+  wave sawtooth
+  octave -1
+  volume 40
+
+oscillator high
+  wave triangle
+  octave 1
+  volume 20
+</pre>
+
+  <h2 id="pitch">Pitch and detune</h2>
+  <p><code>pitch</code> moves an oscillator in cents, from -1200 to 1200. 100 cents is a semitone, so <code>pitch 700</code> plays a fifth above. <code>detune</code> does the same within a semitone, from -100 to 100, for thickness.</p>
+  <p><code>pitch</code> is where vibrato goes: an lfo under it moves it up and down. See <a href="./modulation.html">modulation</a>.</p>
+
+  <pre class="clarity">
+oscillator root
+  wave sawtooth
+  volume 35
+
+oscillator fifth
+  wave sawtooth
+  pitch 700
+  detune 5
+  volume 25
+</pre>
+
+  <h2 id="bend">Pitch bend</h2>
+  <p>A MIDI controller's wheel or strip bends every note. <code>master</code> <code>bend</code> sets how far, in semitones each way. The default is 2. See <a href="./midi.html#bend">MIDI</a>.</p>
+</main>
+</body>
+</html>

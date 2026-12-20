@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="riso">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sections and indentation · Clarity docs</title>
+  <meta name="description" content="How a Clarity document is laid out: sections at the margin, attributes two spaces in, modulation four.">
+  <meta name="theme-color" content="#F3F1EC">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./docs.css">
+  <script type="module" src="./docs.js"></script>
+</head>
+<body class="docs">
+<main class="docs-main">
+  <h1>Sections and indentation</h1>
+
+  <p class="lede">A Clarity document is a list of sections. Each section starts at the left margin. Its settings sit under it, indented two spaces.</p>
+
+  <pre class="clarity">
+oscillator lead
+  wave square
+  volume 40
+
+master
+  attack 20
+  release 800
+</pre>
+
+  <p>This document has two sections. <code>oscillator lead</code> makes a sound and calls it <code>lead</code>. <code>master</code> sets things for the whole instrument. The order of sections does not matter.</p>
+
+  <h2 id="lines">Three kinds of line</h2>
+  <ul>
+    <li><strong>A section</strong> at the left margin: a word, and usually a name. <code>oscillator lead</code>, <code>lfo vibrato</code>, <code>key 1</code>, <code>master</code>.</li>
+    <li><strong>An attribute</strong>, two spaces in: a word and a value. <code>wave square</code>, <code>volume 40</code>.</li>
+    <li><strong>A modulation</strong>, four spaces in, under the attribute it moves. <code>modulation vibrato</code>. See <a href="./modulation.html">LFOs and modulation</a>.</li>
+  </ul>
+
+  <h2 id="components-and-sections">Components and sections</h2>
+  <p><strong>Components</strong> make or shape sound: <code>oscillator</code>, <code>lfo</code>, <code>envelope</code>, <code>noise</code>, the filters and the effects. You name each one, and each name is used once in the document.</p>
+  <p><strong>Sections</strong> set up how the instrument plays. <code>master</code>, <code>play</code>, <code>bass</code> and <code>display</code> appear once (<code>play</code> can also have <a href="./arpeggios.html#named-plays">named copies</a>). <code>key</code>, <code>note</code>, <code>pad</code> and <code>cc</code> are named after the key, note, pad or knob they set up. <code>instrument</code> defines a sound for a loop's track.</p>
+  <p>Names are one word of letters, digits and <code>_</code>, and don't start with a digit.</p>
+
+  <h2 id="values">Values</h2>
+  <p>Numbers are written alone, without units: <code>attack 100</code>, not <code>attack 100ms</code>. Each attribute has a unit and a range, listed in <a href="./reference.html">the reference</a>. A number can also be a <a href="./variables.html">variable</a> or a sum such as <code>cutoff * 2</code>.</p>
+  <p>Leave an attribute out and it takes its default, or for an oscillator's envelope, master's value. See <a href="./envelopes.html">envelopes and inheritance</a>.</p>
+
+  <h2 id="comments">Comments</h2>
+  <p><code>#</code> starts a comment. It can sit on its own line or after a value.</p>
+
+  <pre class="clarity">
+# a soft square lead
+oscillator lead
+  wave square
+  volume 35   # quieter than the default 50
+</pre>
+
+  <h2 id="mistakes">Mistakes</h2>
+  <p>An unknown word, a missing name or a bad value is underlined, with the reason under the editor. A number outside its range is clamped and marked with a warning. The rest of the instrument keeps playing.</p>
+  <p><strong>Format Document</strong> in the command palette, or <kbd>Shift + Alt + F</kbd>, tidies indents and blank lines. It never changes what the document means: a line it doesn't recognise, such as a misspelled section, stays where it is so its error stays in view.</p>
+
+  <h3>Adding a component</h3>
+  <p>The row of pieces at the top of the panel holds every kind of component. Drag one into the text and a line shows where it will land, always between sections. Drop it on <code>master</code> to attach a filter or effect to master instead. Click or tap a piece to add it at the end. Each one arrives with a fresh name and its usual starting lines.</p>
+
+  <h2 id="colours">Section colours</h2>
+  <p>Every section has a colour. It marks the section's heading in the editor, its part of the panel and the keys it defines on the strip. Sections are coloured in turn. To pin one, write <code>color</code> with a palette name (<code>yellow</code>, <code>blue</code>, <code>green</code>, <code>red</code>, <code>pink</code>, <code>orange</code>) or any CSS colour.</p>
+
+  <pre class="clarity">
+oscillator lead
+  color pink
+  wave sawtooth
+  volume 40
+</pre>
+</main>
+</body>
+</html>

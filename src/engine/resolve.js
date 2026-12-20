@@ -4,12 +4,42 @@
  */
 import { VOICE_SCHEMAS } from '../dsl/schemas.js';
 import { ExpressionEvaluator } from '../dsl/expression.js';
+import { syncedNumber } from '../dsl/tempo-sync.js';
+
+const DEFAULT_TEMPO = 100;
+
+/** Master tempo as written (a number or a variable), in bpm */
+export function tempoOf(store) {
+  const raw = store.getTriggerAttribute ? store.getTriggerAttribute('master', 'tempo') : null;
+  const tempo = resolveNumeric(store, raw, null, DEFAULT_TEMPO);
+  return tempo > 0 ? tempo : DEFAULT_TEMPO;
+}
+
+/** A number read through variables stays inside its attribute's range */
+function clampTo(range, n) {
+  if (!range || typeof n !== 'number' || !Number.isFinite(n)) return n;
+  return Math.max(range.min, Math.min(range.max, n));
+}
 
 function resolveSingle(store, value, scopeKey) {
   if (value === null || value === undefined) return null;
+  if (typeof value === 'object' && value.range) {
+    const raw = resolveUnclamped(store, value, scopeKey);
+    if (raw && typeof raw === 'object' && 'value' in raw) return clampTo(value.range, Number(raw.value));
+    return typeof raw === 'number' ? clampTo(value.range, raw) : raw;
+  }
+  return resolveUnclamped(store, value, scopeKey);
+}
+
+function resolveUnclamped(store, value, scopeKey) {
 
   if (typeof value === 'object' && value.type === 'variable_ref') {
     return store.resolveVariable(value.value, scopeKey);
+  }
+
+  // `1/8 bar`: a length that follows master tempo
+  if (typeof value === 'object' && value.type === 'expression' && value.sync) {
+    return syncedNumber(value.sync, tempoOf(store));
   }
 
   if (typeof value === 'object' && value.type === 'expression') {

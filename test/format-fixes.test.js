@@ -34,8 +34,8 @@ describe('Format Document: comments before a dedent', () => {
 });
 
 describe('Format Document: margin modulation under a header', () => {
-  it('formats the same way twice', () => {
-    expect(twice('oscillator a\nmodulation v\n')).toBe('oscillator a\n  modulation v\n');
+  it('leaves one with no setting above it at the margin, the same way twice', () => {
+    expect(twice('oscillator a\nmodulation v\n')).toBe('oscillator a\n\nmodulation v\n');
   });
 
   it('still nests a margin modulation under the attribute above', () => {

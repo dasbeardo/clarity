@@ -519,12 +519,11 @@ function initOffline() {
         <button class="claude-icon-btn" id="claude-close" title="Close">×</button>
       </div>
       <div class="claude-offline help-body">
-        <p>Run Clarity on your own computer and this button opens a chat with Claude Code that edits your
-        instrument live. Ask for "a warmer pad", "add a slow filter sweep" or "make the bass punchier",
-        and the text and sound change as it works.</p>
+        <p>Claude edits your instrument with you, live. Ask for "a warmer pad", "add a slow filter sweep"
+        or "make the bass punchier", and the text and sound change as it works.</p>
         <p>Paste screenshots, run several chats side by side in tabs, and pick the model per chat.
         It uses your own Claude Code sign-in; nothing goes through this website.</p>
-        <p>It isn't available here because a web page can't reach Claude Code on your machine. To get it:</p>
+        <p>It runs with Clarity on your own computer, where it can reach Claude Code. To set it up:</p>
         ${LOCAL_SETUP_HTML}
       </div>
     </div>`;
