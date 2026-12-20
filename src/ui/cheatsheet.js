@@ -64,7 +64,7 @@ export const KEYS = [
   ['Cmd/Ctrl + S', 'save instrument'],
   ['Cmd/Ctrl + /', 'comment a line in or out'],
   ['Cmd/Ctrl-click, F12', "go to a variable's definition"],
-  ['Shift + Alt + F', 'format document: tidy indents and spacing'],
+  ['Shift + Alt + F', 'format document: tidy indents and spacing (lines it does not know stay put)'],
   ['Cmd/Ctrl + = / −', 'text size'],
   ['Cmd/Ctrl + ] / [', 'line spacing'],
   ['Cmd/Ctrl + J', 'Claude panel (when running on your computer)'],

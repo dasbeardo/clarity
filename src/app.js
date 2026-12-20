@@ -44,6 +44,7 @@ import { mountWordmarks } from './ui/wordmark.js';
 import { sectionColors } from './ui/section-colors.js';
 import { sectionColorHighlight, refreshSectionColors } from './editor/section-colors.js';
 import { initFilter, applyFilter } from './ui/filter.js';
+import { initTray } from './ui/tray.js';
 import { variableLinks, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
 import { createSequencer } from './ui/sequencer.js';
 import { setupController, toggleController, refreshController, controllerMIDI, controllerDevices } from './ui/controller-view.js';
@@ -71,6 +72,8 @@ function initializeNewArchitecture() {
       onChange: () => updateFocusedPanel(),
     });
   }
+  const tray = document.getElementById('component-tray');
+  if (tray) initTray(tray, () => editorView);
   // The parser resets its store on every keystroke. The engine keeps its
   // own, so a half-typed score can't change the patch a loop is playing
   const engine = initializeAudioEngine(audioContext, new InstanceStore());

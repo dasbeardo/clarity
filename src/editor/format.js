@@ -2,9 +2,13 @@
  * Format Document: tidy indentation, spacing and blank lines without
  * changing what the document means.
  *
- *  - Indentation is rebuilt from the nesting the parser sees (a line is a
- *    child of the nearest less-indented line above it), at two spaces per
- *    level. Tabs, three-space indents and ragged dedents all come out even.
+ *  - Indentation is rebuilt at two spaces per level from the indents as
+ *    typed, so the parser reads the result exactly as it read the input,
+ *    broken lines included: format tidies, it never repairs. Tabs and
+ *    four-space indents come out even; a block that mixes tabs and spaces
+ *    is aligned by what each row is.
+ *  - A margin line is indented only when its first word is a known setting
+ *    of the section above; anything unknown stays put, error and all.
  *  - Runs of spaces inside a line become one; variable ranges read [a, b].
  *  - Blank lines: none inside a section; at most one between sections; one
  *    added between sections of different kinds (and between components),
@@ -43,86 +47,177 @@ function kindOf(content) {
 export function formatDocument(text) {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
 
-  // 1. Levels from relative indentation, like the parser's scope stack
-  const stack = [0];
-  const entries = []; // { kind: 'blank' | 'comment' | 'code', level, content }
+  // 1. Levels from relative indentation, like the parser's scope stack.
+  //    Each stack entry keeps the line's raw indent and the level it was
+  //    given, so a line nested under a line that moved moves with it.
+  const entries = []; // { kind: 'blank' | 'comment' | 'code', raw, content }
   for (const line of lines) {
     const content = line.trim();
     if (content === '') { entries.push({ kind: 'blank' }); continue; }
-    const r = rawIndent(line);
-    if (content.startsWith('#')) {
-      // The level its own indentation gives it, without opening a scope
-      let depth = stack.length;
-      while (depth > 1 && stack[depth - 1] > r) depth--;
-      const own = r > stack[depth - 1] ? depth : depth - 1;
-      entries.push({ kind: 'comment', content, own });
-      continue;
-    }
-    while (stack.length > 1 && stack.at(-1) > r) stack.pop();
-    if (r > stack.at(-1)) stack.push(r);
-    entries.push({ kind: 'code', level: stack.length - 1, pad: line.match(/^[ \t]*/)[0], content: tidyCode(content) });
+    const raw = rawIndent(line);
+    if (content.startsWith('#')) entries.push({ kind: 'comment', raw, content });
+    else entries.push({ kind: 'code', raw, pad: line.match(/^[ \t]*/)[0], content: tidyCode(content) });
   }
 
-  // A line at the left edge that can't start a section (an attribute like
-  // `chord minor`, or a `modulation` line) was meant to be indented: put
-  // it under the section above, and a modulation under its attribute
+  // Format only tidies; it never repairs. A line keeps the nesting its
+  // indentation gives it, as the parser reads it, with two exceptions:
+  //  - a line at the left margin that can't start a section is indented
+  //    under the section above only when its first word is a known
+  //    attribute there (`chord minor` under `pad 2`, `modulation vib`
+  //    under `pitch 0`). Anything else stays exactly where it is, so a
+  //    misspelled `oscilator b` keeps its error and its own lines.
+  //  - in a ragged block (tabs mixed with spaces, or an odd number of
+  //    spaces) rows are placed by what they
+  //    are: tracks and notes in a loop, sections in a song, settings one
+  //    level in, a component's settings two.
   const headers = new Set([
     'variable', 'loop', 'song',
     ...SchemaUtils.getAllComponentTypes(),
     ...SchemaUtils.getAllTriggerTypes(),
   ]);
-  // (one level below the line above, so a second run reads it the same way)
   const componentTypes = new Set(SchemaUtils.getAllComponentTypes());
-  let inSong = false, inInstrument = false, componentPad = null;
-  // Event rows sit inside the loop, a track, or a phrase within a track.
-  let eventLevel = 0;
-  let prevCode = null;
-  for (const e of entries) {
-    if (e.kind === 'comment') {
-      // Deepest level an indented comment can keep: inside the block above
-      e.maxOwn = prevCode ? prevCode.level + 1 : 0;
-      continue;
+  const isAttributeOf = (type, word) => (componentTypes.has(type)
+    ? !!SchemaUtils.getAttributeSchema(type, word)
+    : !!SchemaUtils.getTriggerAttributeSchema(type, word));
+
+  // Mark the code lines of each ragged block
+  {
+    let block = [];
+    const close = () => {
+      const pads = block.map(e => e.pad).filter(Boolean);
+      const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+      const unit = pads.reduce((u, p) => gcd(u, rawIndent(p)), 0);
+      const ragged = new Set(pads.join('')).size > 1 || unit % 2 === 1;
+      // In an even block each distinct indent becomes one level, so every
+      // line stays shallower, level with or deeper than every other line
+      // exactly as it was: the parser reads it the same
+      const ranks = [...new Set([0, ...block.map(e => e.raw)])].sort((a, b) => a - b);
+      for (const e of block) { e.ragged = ragged; e.rank = ranks.indexOf(e.raw); }
+      block = [];
+    };
+    for (const e of entries) {
+      if (e.kind !== 'code') continue;
+      if (e.raw === 0) close();
+      block.push(e);
     }
+    close();
+  }
+
+  let section = null;   // the level-0 header above: { kind }, or null
+  let component = null; // a component inside a section: { type, pad }
+  let eventLevel = 0;   // inside a loop: where event rows sit
+  let stack = [];       // open lines: { raw, level }
+  let prevCode = null;
+  let base = 0;         // level of the margin line that opened this block
+
+  for (const e of entries) {
     if (e.kind !== 'code') continue;
     const kind = kindOf(e.content);
-    if (e.level === 0 && headers.has(kind)) {
-      // Only an indented instrument or note can belong to a track.
-      eventLevel = kind === 'loop' ? 1 : 0;
-      inSong = kind === 'song';
-      inInstrument = kind === 'instrument';
-      componentPad = null;
-    } else if (inSong && /^\d+$/.test(kind)) {
-      e.level = 1;
-    } else if (inInstrument) {
-      // Component headers are siblings. A dedented envelope setting
-      // belongs to the whole instrument, even after an oscillator.
-      if (componentTypes.has(kind)) {
-        componentPad = e.pad;
-        e.level = 1;
-      } else if (kind === 'modulation') {
-        e.level = componentPad ? 3 : 2;
+    if (e.raw === 0) stack = [];
+    while (stack.length && stack.at(-1).raw >= e.raw) stack.pop();
+    // (an indented line with nothing above it to belong to stays indented)
+    let level = stack.length ? stack.at(-1).level + 1 : Math.min(e.raw, 1);
+    e.role = 'attribute';
+
+    if (e.raw === 0) {
+      if (headers.has(kind)) {
+        section = { kind };
+        component = null;
+        eventLevel = kind === 'loop' ? 1 : 0;
+        if (kind !== 'variable') e.role = 'header';
       } else {
-        if (kind === 'variable' ||
-            (componentPad?.startsWith(e.pad) && SchemaUtils.getTriggerAttributeSchema('instrument', kind))) {
-          componentPad = null;
-        }
-        e.level = componentPad ? 2 : 1;
+        // (not one with lines of its own below it, other than modulation:
+        // that is a section with a word the parser doesn't know)
+        const ownLines = entries.slice(entries.indexOf(e) + 1)
+          .filter(x => x.kind === 'code');
+        const end = ownLines.findIndex(x => x.raw === 0);
+        const hasBody = ownLines.slice(0, end < 0 ? undefined : end)
+          .some(x => kindOf(x.content) !== 'modulation');
+        const tucked = section && !hasBody && tuck(kind);
+        if (tucked) level = tucked;
+        else { section = null; component = null; eventLevel = 0; e.role = 'stray'; }
       }
-    } else if (eventLevel && kind === 'track') {
-      e.level = 1;
-      eventLevel = 2;
-    } else if (eventLevel >= 2 && kind === 'phrase') {
-      e.level = 2;
-      eventLevel = 3;
-    } else if (eventLevel && ['step', 'volume', 'instrument'].includes(kind)) {
-      e.level = Math.min(eventLevel, 2);
-    } else if (eventLevel && ['note', 'rest', 'chord'].includes(kind)) {
-      // Only chord changes nest inside a note, even after ragged typing.
-      e.level = kind === 'chord' ? eventLevel + 1 : eventLevel;
-    } else if (e.level === 0 && prevCode) {
-      e.level = kind === 'modulation' ? prevCode.level + 1 : 1;
+    } else {
+      // Where the row goes by what it is (applied in a ragged block only)
+      let guess = null;
+      if (section?.kind === 'song' && /^\d+$/.test(kind)) {
+        guess = 1;
+      } else if (eventLevel) {
+        guess = loopLevel(kind);
+      } else if (section && kind === 'modulation') {
+        if (prevCode.role === 'attribute') {
+          guess = kindOf(prevCode.content) === 'modulation' ? prevCode.level : prevCode.level + 1;
+        }
+      } else if (section && kind !== 'variable' && section.kind !== 'variable') {
+        const holder = SchemaUtils.getTriggerSchema(section.kind)?.canContainComponents;
+        if (holder && componentTypes.has(kind) && !isAttributeOf(section.kind, kind)) {
+          component = { type: kind, pad: e.pad };
+          e.role = 'header';
+          guess = 1;
+        } else if (component && e.ragged) {
+          // Typed with the same (or less) indentation as the component
+          // header, only the component's own setting stays under it
+          const own = isAttributeOf(component.type, kind) && !isAttributeOf(section.kind, kind);
+          guess = component.pad.startsWith(e.pad) && !own ? 1 : 2;
+        } else {
+          guess = 1;
+        }
+      }
+      if (!e.ragged) level = base + e.rank;
+      else if (guess != null) level = guess;
+      if (component && e.role !== 'header' && level <= 1) component = null;
     }
+    e.level = level;
+    if (e.raw === 0) base = level;
+    // (a tucked margin line opens for every indented line below it, as
+    // the next run will read them once it is indented)
+    stack.push({ raw: e.raw === 0 && level > 0 ? -1 : e.raw, level });
     prevCode = e;
+
+    // Where a margin line goes, or null to leave it at the margin
+    function tuck(word) {
+      if (section.kind === 'song') return /^\d+$/.test(word) ? 1 : null;
+      if (eventLevel) return loopLevel(word);
+      if (word === 'modulation') {
+        // Under the setting or variable directly above, unless that
+        // already has a modulation (which this one would replace)
+        return prevCode && prevCode.role === 'attribute' && kindOf(prevCode.content) !== 'modulation'
+          ? prevCode.level + 1 : null;
+      }
+      if (isAttributeOf(section.kind, word)) { component = null; return 1; }
+      if (component && isAttributeOf(component.type, word)) return 2;
+      return null;
+    }
+    function loopLevel(word) {
+      if (word === 'track') { eventLevel = 2; return 1; }
+      if (word === 'phrase') {
+        if (eventLevel < 2) return null;
+        eventLevel = 3;
+        return 2;
+      }
+      if (['step', 'volume', 'instrument'].includes(word)) return Math.min(eventLevel, 2);
+      if (word === 'note' || word === 'rest') return eventLevel;
+      if (word === 'chord') return eventLevel + 1;
+      return null;
+    }
+  }
+
+  // Deepest level an indented comment can keep: inside the block above
+  {
+    const open = [];
+    let prev = null;
+    for (const e of entries) {
+      if (e.kind === 'code') {
+        while (open.length && open.at(-1).raw >= e.raw) open.pop();
+        open.push(e);
+        prev = e;
+      } else if (e.kind === 'comment') {
+        // The level its own indentation gives it, without opening a scope
+        const inside = open.filter(o => o.raw < e.raw);
+        e.own = e.raw === 0 ? 0 : (inside.length ? inside.at(-1).level + 1 : 0);
+        e.maxOwn = prev ? prev.level + 1 : 0;
+      }
+    }
   }
 
   // A comment takes the level of the code line below it (or 0 at the end),

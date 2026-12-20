@@ -46,7 +46,8 @@ export function content() {
     <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere, for every command:
     new sections, starters, saving (to the browser or a <code>.clarity</code> file), share links, recording.
     The top bar has the common ones, and beside the wordmark it shows the instrument's name, with a dot when it has unsaved changes.
-    Drop a <code>.clarity</code> file on the page to open it.</p>
+    Drop a <code>.clarity</code> file on the page to open it. To add a component, drag one from the row at the top of the panel
+    into the text (onto master to attach a filter or effect), or click it to add it at the end.</p>
 
     <p class="help-more"><a href="./docs/" target="_blank" rel="noopener">The docs: a guide, every attribute, every command</a>
     · <button class="help-link" data-action="syntax">Syntax reference and shortcuts</button>
