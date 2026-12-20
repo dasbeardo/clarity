@@ -773,7 +773,8 @@ const TRIGGER_SCHEMAS = {
       filter: {
         type: AttributeType.COMPONENT_REF,
         acceptsComponents: ['lowpass', 'highpass', 'bandpass', 'notch'],
-        description: 'Master filter'
+        list: true,
+        description: 'Master filters, in the order they are heard: several names on one line (filter warm thin), or one filter line each'
       },
       compressor: {
         type: AttributeType.COMPONENT_REF,

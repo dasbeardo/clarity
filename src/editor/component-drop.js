@@ -81,8 +81,8 @@ export function masterBlock(lines) {
 /**
  * Drop a new component on master: its block goes right after master, and
  * master's slot for it (filter, compressor or effect) names it. A filter or
- * compressor replaces whatever its slot named before; an effect goes on
- * after the ones already there, on a line of its own. Returns { changes, caret, slot, name }
+ * an effect goes on after the ones already there, on a line of its own; a
+ * compressor replaces the one its slot named before. Returns { changes, caret, slot, name }
  * for one transaction, or null when there is no master or no slot for
  * this kind.
  */

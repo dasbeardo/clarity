@@ -693,7 +693,7 @@ class UIGenerator {
 
     const label = document.createElement('label');
     label.textContent = opts.label || attrSchema.ui?.label || attrName;
-    // (several of them: "effects")
+    // (several of them: "filters", "effects")
     if (attrSchema.list && Array.isArray(this._unwrap(attrValue))) label.textContent += 's';
 
     // Resolve current value: an inherited attribute left unset shows the

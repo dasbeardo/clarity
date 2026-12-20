@@ -11,7 +11,7 @@
  * note can no longer strand voices.
  *
  * Node topology:
- *   voices -> busIn -> [compressor?] -> [filter?] -> [effects, in order] -> [limiter?]
+ *   voices -> busIn -> [compressor?] -> [filters, in order] -> [effects, in order] -> [limiter?]
  *          -> [tremolo?] -> chainOut -> masterGain -> destination
  * busIn and masterGain are permanent (voices connect to busIn; the
  * visualizer taps masterGain). When the chain's structure changes (a
@@ -256,13 +256,13 @@ export class AudioEngine {
       return typeof value === 'string' && this.store.getComponent(value) ? value : null;
     };
     const ref = (attr) => one(this.store.getTriggerAttribute('master', attr));
-    // Effects: one name, or several in the order they are heard
+    // Filters and effects: one name, or several in the order they are heard
     const list = (attr) => {
       const value = this.store.getTriggerAttribute('master', attr);
       return (Array.isArray(value) ? value : [value]).map(one).filter(Boolean);
     };
     return {
-      filter: ref('filter'),
+      filters: list('filter'),
       compressor: ref('compressor'),
       effects: list('effect'),
     };
@@ -283,7 +283,7 @@ export class AudioEngine {
   _chainSignature() {
     const refs = this._masterRefs();
     const parts = [];
-    for (const name of [refs.compressor, refs.filter, ...refs.effects]) {
+    for (const name of [refs.compressor, ...refs.filters, ...refs.effects]) {
       const component = name && this.store.getComponent(name);
       if (component && roleOf(component.type) === ComponentRole.PROCESSOR) parts.push(processorSignature(component, this.store, this.audioContext));
     }
@@ -298,14 +298,14 @@ export class AudioEngine {
     const refs = this._masterRefs();
     const chain = { processors: [], modulators: [], signature: this._chainSignature() };
 
-    // busIn -> [compressor] -> [filter] -> [effects…] -> [limiter] -> [tremolo] -> out
+    // busIn -> [compressor] -> [filters…] -> [effects…] -> [limiter] -> [tremolo] -> out
     let tail = this.busIn;
     const append = (name, processor) => {
       tail.connect(processor.input);
       tail = processor.output;
       chain.processors.push({ name, processor });
     };
-    for (const name of [refs.compressor, refs.filter, ...refs.effects]) {
+    for (const name of [refs.compressor, ...refs.filters, ...refs.effects]) {
       if (!name) continue;
       const component = this.store.getComponent(name);
       if (!component || roleOf(component.type) !== ComponentRole.PROCESSOR) continue;

@@ -1,4 +1,4 @@
-// Master takes several effects, in the order they're heard: names on one
+// Master takes several filters and effects, in the order they're heard: names on one
 // line, or one `effect` line each (Nick, Dec 20)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { EditorState } from '@codemirror/state';
@@ -74,10 +74,19 @@ describe('Several effects on master', () => {
     expect(out).toBe('master\n  volume 80\n  effect echo\n  effect hall\n\nreverb hall\n  mix 30\n');
   });
 
-  it('a filter dropped on master still replaces the one there', () => {
+  it('filters chain the same way, before the effects', () => {
+    const text = ['lowpass warm', '  frequency 900', 'highpass thin', '  frequency 200', ...EFFECTS,
+      'oscillator a', '  wave sine', 'master', '  filter warm thin', '  effect echo room grit'].join('\n');
+    const { result, engine } = setup(text);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    expect(chainNames(engine)).toEqual(['warm', 'thin', 'echo', 'room', 'grit']);
+  });
+
+  it('a filter dropped on master goes after the ones there', () => {
     const text = 'master\n  filter tone\n';
     const r = attachToMaster(text, ['highpass thin'], 'highpass');
     const out = EditorState.create({ doc: text }).update({ changes: r.changes }).state.doc.toString();
-    expect(out.split('\n').filter(l => l.trim().startsWith('filter'))).toEqual(['  filter thin']);
+    expect(out.split('\n').filter(l => l.trim().startsWith('filter'))).toEqual(['  filter tone', '  filter thin']);
   });
 });

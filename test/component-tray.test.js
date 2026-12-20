@@ -72,11 +72,19 @@ describe('Component tray: dropped on master', () => {
     expect(out.slice(r.caret - 'reverb hall'.length, r.caret)).toBe('reverb hall');
   });
 
-  it('replaces the filter master names, keeping its comment', () => {
+  it('replaces the compressor master names, keeping its comment', () => {
+    const doc = DOC.replace('  filter tone', '  filter tone\n  compressor old # gentle');
+    const r = attachToMaster(doc, ['compressor glue', '  ratio 3'], 'compressor');
+    const out = apply(doc, r.changes);
+    expect(out).toContain('  compressor glue # gentle\n\ncompressor glue\n  ratio 3\n\nlowpass tone');
+    expect(out.slice(r.caret - 'compressor glue'.length, r.caret)).toBe('compressor glue');
+  });
+
+  it('adds a filter after the one master names', () => {
     const doc = DOC.replace('  filter tone', '  filter tone # warm');
     const r = attachToMaster(doc, ['highpass thin', '  frequency 200'], 'highpass');
     const out = apply(doc, r.changes);
-    expect(out).toContain('  filter thin # warm\n\nhighpass thin\n  frequency 200\n\nlowpass tone');
+    expect(out).toContain('  filter tone # warm\n  filter thin\n\nhighpass thin\n  frequency 200\n\nlowpass tone');
     expect(out.slice(r.caret - 'highpass thin'.length, r.caret)).toBe('highpass thin');
   });
 
