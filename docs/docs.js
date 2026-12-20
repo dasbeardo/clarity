@@ -196,6 +196,9 @@ async function generate() {
     } else if (el.dataset.generate === 'chords') {
       const { chordsHTML } = await import('./reference.js');
       el.innerHTML = chordsHTML();
+    } else if (el.dataset.generate === 'controllers') {
+      const { controllersHTML } = await import('./commands.js');
+      el.innerHTML = controllersHTML();
     } else if (el.dataset.generate === 'keys') {
       const { keyboardHTML } = await import('./commands.js');
       el.innerHTML = keyboardHTML();

@@ -8,6 +8,7 @@
 import { buildCommands } from '../src/editor/palette.js';
 import { PRESETS } from '../src/presets.js';
 import { KEYS } from '../src/ui/cheatsheet.js';
+import { CONTROLLERS } from '../src/controllers/index.js';
 
 // Every command src/app.js adds to the palette, by group, as named there
 export const APP_COMMANDS = [
@@ -30,6 +31,7 @@ export const APP_COMMANDS = [
   ]],
   ['playing', [
     ['Connect MIDI', 'Play from a MIDI keyboard or controller. The browser asks first.'],
+    ['Controller', 'Draw your MIDI controller. Click a knob, pad or key to map it.'],
   ]],
   ['the editor', [
     ['Format Document', 'Tidy indents, spacing and blank lines. Shift + Alt + F.'],
@@ -100,4 +102,10 @@ export function commandsHTML() {
     ${inserts}
     <h2 id="shortcuts">Keyboard shortcuts</h2>
     ${shortcutsHTML()}`;
+}
+
+/** The controllers Clarity can draw (src/controllers/index.js) */
+export function controllersHTML() {
+  return `<ul>${CONTROLLERS.map((c) => `<li><strong>${esc(c.maker)} ${esc(c.name)}</strong></li>`).join('')}
+    <li>Any other device: a plain view with 25 keys, plus a knob or pad for each one you move.</li></ul>`;
 }

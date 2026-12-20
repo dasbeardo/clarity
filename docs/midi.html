@@ -107,14 +107,29 @@ pad 9
 
   <p>The <strong>MIDI Controller</strong> starter, in <strong>starters</strong>, sets up chords on pads, knobs on four variables and vibrato on the mod wheel. Change its <code>cc</code> numbers to match your controller.</p>
 
-  <h2 id="controllers">Controllers</h2>
-  <!-- CONTROLLERS: the controller drawings (one data module per device) and
-       their contributor spec are being built separately. When they land,
-       fold a short "pick your controller" section in here and link the spec
-       at its real path. -->
-  <div class="docs-slot">
-    <p>Drawings of specific controllers, with their knobs and pads labelled for Clarity, are on the way. Each one is a small data file, so anyone can add their device. How to write one is in the <a href="https://github.com/npyati/clarity/tree/main/src/controllers">controllers folder on GitHub</a>.</p>
-  </div>
+  <h2 id="controllers">Controller drawings</h2>
+  <p>Choose <strong>Controller</strong> in the commands, or the <strong>controller</strong> link under <strong>playing</strong> once a device is connected. Clarity draws your controller. Click a part of the drawing to choose what it drives, and Clarity writes it into the text:</p>
+  <ul>
+    <li>a knob, fader, strip or pedal writes a <code>cc</code> section with <code>controls</code>, ready for you to name a variable;</li>
+    <li>a pad writes a <code>pad</code> section;</li>
+    <li>a key writes a <code>note</code> section, such as <code>note c4</code>;</li>
+    <li>the pitch strip or wheel sets master's <code>bend</code>.</li>
+  </ul>
+  <p>Moving a control on the hardware lights it in the drawing. If it sends a different number from the factory one, Clarity learns the new number for this browser.</p>
+  <p>Drawn so far:</p>
+  <div data-generate="controllers"><p>The list of controllers loads with the page.</p></div>
+
+  <h3 id="add-a-controller">Add your controller</h3>
+  <p>Each controller is one small data file: its size, and a box for each part with what it sends. There is no drawing code to write. The steps:</p>
+  <ol>
+    <li>Copy an existing file in <code>src/controllers/</code> to <code>maker-model.js</code>.</li>
+    <li>Measure the top face in millimetres, and place each knob, pad, strip and key range in it. They need to look right, not be exact.</li>
+    <li>Write down what each part sends. Connect the controller, move each part and read the number under <strong>playing</strong>.</li>
+    <li>Add one line to <code>src/controllers/index.js</code>.</li>
+    <li>Run <code>npm test</code>. It checks the file and says what is wrong in plain words.</li>
+    <li>Open a pull request.</li>
+  </ol>
+  <p>The full spec, with every field, is <a href="https://github.com/npyati/clarity/blob/main/src/controllers/README.md">src/controllers/README.md</a> on GitHub.</p>
 </main>
 </body>
 </html>

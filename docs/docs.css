@@ -287,8 +287,6 @@ body.docs {
 .kb-key kbd { border: 0 !important; padding: 0 !important; font-weight: 700; }
 .kb-key small { font-family: var(--docs-code); color: var(--text-muted); }
 
-/* A spot left for another part of the docs to fold in */
-.docs-slot { border-top: 1px dashed var(--border-strong); border-bottom: 1px dashed var(--border-strong); padding: var(--space-3) 0; }
 
 /* Previous and next */
 .docs-pager {
