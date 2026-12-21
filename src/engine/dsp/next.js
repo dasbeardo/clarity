@@ -1,5 +1,5 @@
 /**
- * The new engine's switch. Clarity's own processing (./worklet.js) runs on
+ * The new engine's switch. HOT MIX's own processing (./worklet.js) runs on
  * the audio thread; the classic engine uses the browser's built-in nodes.
  * Everything above the processors (notes, chords, envelopes, modulation,
  * the sequencer) is shared, so the two differ only in how they sound.
@@ -8,7 +8,7 @@
  * is missing, the classic processors are used, so sound never waits on it.
  */
 
-const STORAGE_KEY = 'clarity.engine';
+const STORAGE_KEY = 'hotmix.engine';
 // 'synth' (the default since Dec 20) is the new engine with its notes played
 // by the Rust synth in one node (../synth-host.js) instead of a graph of
 // nodes per note; 'new' (?engine=new) keeps the graph, for comparison

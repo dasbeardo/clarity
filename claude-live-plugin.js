@@ -2,12 +2,12 @@
  * Vite dev-server middleware: the Claude panel's backend.
  *
  * POST /api/claude/chat writes the current document into a sandboxed
- * per-chat workspace (.claude-live/<chat id>/instrument.clarity +
+ * per-chat workspace (.claude-live/<chat id>/instrument.mix +
  * SYNTAX.md — one folder per panel tab, so parallel chats never share
  * files, and the CLI's --resume sessions stay keyed to that folder), spawns the
  * local `claude` CLI headless with file tools confined to that folder,
  * and streams its stream-json output back as NDJSON. While the turn
- * runs, the workspace is watched: every change to instrument.clarity is
+ * runs, the workspace is watched: every change to instrument.mix is
  * pushed into the stream as a {type:'doc_update', text} event so the
  * editor updates live mid-turn.
  *
@@ -32,7 +32,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 
 const WORKSPACE_ROOT = path.resolve('.claude-live');
-const UPLOADS = path.join(os.tmpdir(), 'clarity-claude-uploads');
+const UPLOADS = path.join(os.tmpdir(), 'hotmix-claude-uploads');
 const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 const MAX_UPLOAD = 10 * 1024 * 1024;
 const MODELS = new Set(['haiku', 'sonnet', 'opus']);
@@ -72,7 +72,7 @@ function hostname(hostHeader) {
 }
 
 /**
- * Is this request from Clarity's own page? Pure, for tests.
+ * Is this request from HOT MIX's own page? Pure, for tests.
  * @param {{method?: string, headers: object, socket?: {remoteAddress?: string}}} req
  *   Node-style request (lowercase headers)
  * @returns {{ok: true} | {ok: false, status: number, reason: string}}
@@ -117,9 +117,9 @@ export function guardRequest(req) {
   return { ok: true };
 }
 
-const SYSTEM_NOTE = `You are the assistant embedded in Clarity, a text-based synthesizer, replying inside a small chat panel in its web UI.
+const SYSTEM_NOTE = `You are the assistant embedded in HOT MIX, a text-based synthesizer, replying inside a small chat panel in its web UI.
 Your working directory holds exactly two files:
-- instrument.clarity — the user's live instrument document. This is the ONLY file you should change. The UI applies your edits to the running synth immediately after every Write/Edit, so prefer small targeted edits over full rewrites.
+- instrument.mix — the user's live instrument document. This is the ONLY file you should change. The UI applies your edits to the running synth immediately after every Write/Edit, so prefer small targeted edits over full rewrites.
 - SYNTAX.md — the complete language reference, generated from the app's schemas. Read it before your first edit; only syntax it documents will parse.
 The user may attach screenshots as "[Attached image: <path>]" — Read that path to see it.
 Ground rules: keep the document parseable at every step (2-space indent for attributes, 4-space for modulation lines); component names must be unique; be conservative with volumes (keep master volume <= 80). After editing, confirm what changed in one short sentence — long answers do not fit the panel.`;
@@ -165,7 +165,7 @@ function readBody(req) {
 
 export function claudeLivePlugin() {
   return {
-    name: 'clarity-claude-live',
+    name: 'hotmix-claude-live',
     configureServer(server) {
       server.middlewares.use('/api/claude', (req, res, next) => {
         const verdict = guardRequest(req);
@@ -263,7 +263,7 @@ export function claudeLivePlugin() {
         // One folder per chat tab; fresh document state for this turn
         const chatId = String(payload.chat_id || 'default').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'default';
         const WORKSPACE = path.join(WORKSPACE_ROOT, chatId);
-        const DOC_FILE = path.join(WORKSPACE, 'instrument.clarity');
+        const DOC_FILE = path.join(WORKSPACE, 'instrument.mix');
         const SYNTAX_FILE = path.join(WORKSPACE, 'SYNTAX.md');
         fs.mkdirSync(WORKSPACE, { recursive: true });
         fs.mkdirSync(UPLOADS, { recursive: true });
@@ -303,7 +303,7 @@ export function claudeLivePlugin() {
           'Cache-Control': 'no-cache',
         });
 
-        // Live document mirror: any change to instrument.clarity flows
+        // Live document mirror: any change to instrument.mix flows
         // into the stream immediately
         let lastSent = payload.doc || '';
         const pushDoc = () => {

@@ -1,5 +1,5 @@
 /**
- * About Clarity: what it is, how to make a sound, where the commands are.
+ * About HOT MIX: what it is, how to make a sound, where the commands are.
  * Opened from the wordmark, the top bar's "help" and the palette ("Help").
  * Everything else is a link away: the syntax and shortcuts live in the
  * schema-generated cheatsheet, the rest in the README.
@@ -17,9 +17,9 @@ const REPO_URL = 'https://github.com/npyati/hotmix';
 export const LOCAL_SETUP_HTML = `
   <ol class="help-steps">
     <li>Install <a href="https://claude.com/claude-code" target="_blank" rel="noopener">Claude Code</a> and sign in once by running <code>claude</code> in a terminal.</li>
-    <li>Get Clarity and start it:
+    <li>Get HOT MIX and start it:
       <pre>git clone ${REPO_URL}
-cd clarity
+cd hotmix
 npm ci
 npm run dev</pre>
     </li>
@@ -28,7 +28,7 @@ npm run dev</pre>
 
 export function content() {
   return `
-    <p class="help-lede">Clarity is a synthesizer you write. The text on the left is the instrument:
+    <p class="help-lede">HOT MIX is a synthesizer you write. The text on the left is the instrument:
     change a line and you hear it. The panel beside it shows a control for each number, and moving one rewrites the text.</p>
 
     <h3>make a sound</h3>
@@ -93,9 +93,9 @@ export function toggleHelp() {
   dialog.id = 'help';
   dialog.className = 'overlay-dialog';
   dialog.setAttribute('role', 'dialog');
-  dialog.setAttribute('aria-label', 'About Clarity');
+  dialog.setAttribute('aria-label', 'About HOT MIX');
   dialog.innerHTML = `
-    <div class="cheat-header">clarity<button class="cheat-close" aria-label="Close help">✕</button></div>
+    <div class="cheat-header">HOT MIX<button class="cheat-close" aria-label="Close help">✕</button></div>
     <div class="cheat-body help-body">${content()}</div>`;
 
   dialog.querySelector('.cheat-close').addEventListener('click', closeHelp);

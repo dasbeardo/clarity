@@ -1,19 +1,20 @@
 /**
- * The drawn wordmark (src/ui/wordmark.svg, built from design/wordmark.svg
- * by scripts/build-wordmark.mjs). Faces and outline are
- * classed wm-face and wm-outline, so style.css prints them in paper and
- * ink; the shadows keep their drawn colours.
+ * The HOT MIX logo wherever the page marks a spot with data-wordmark (the
+ * looks other than ruled, which puts the logo in its own cell). The logo
+ * is public/hotmix-line-level-flat.svg, the same file the ruled top bar
+ * and the docs use.
  */
-import wordmarkSvg from './wordmark.svg?raw';
+const LOGO_SRC = './hotmix-line-level-flat.svg';
 
 export function mountWordmarks() {
-  let n = 0;
   for (const el of document.querySelectorAll('[data-wordmark]')) {
-    // Each copy needs its own ids (shapes, mask, filter)
-    const k = n++;
-    el.innerHTML = wordmarkSvg.replace(/(id="|href="#|url\(#)wm-/g, `$1wm${k}-`);
+    const img = document.createElement('img');
+    img.src = LOGO_SRC;
+    img.alt = 'HOT MIX';
+    img.width = 518;
+    img.height = 102;
+    el.replaceChildren(img);
     el.classList.remove('overprint');
     el.removeAttribute('data-t');
-    el.setAttribute('aria-label', 'clarity');
   }
 }

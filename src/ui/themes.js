@@ -13,7 +13,7 @@
  * one visit (handy for share links and screenshots).
  */
 
-const STORAGE_KEY = 'clarity.theme';
+const STORAGE_KEY = 'hotmix.theme';
 export const DEFAULT_THEME = 'ruled';
 
 // Themes are mothballed for now: colour comes from the sections (each has
@@ -338,7 +338,7 @@ export function themeCommands() {
     description: theme.ruled ? 'Black hairlines on white; cyan, magenta and yellow for what is playing'
       : theme.paper
       ? `${theme.ink.toLowerCase()} + ${theme.spot.toLowerCase()} on ${theme.paper.toLowerCase()}`
-      : 'The original Clarity colours, in JetBrains Mono',
+      : 'The original HOT MIX colours, in JetBrains Mono',
     preview: theme.ruled
       ? { paper: '#ffffff', ink: '#000000', spot: '#ec008c', blend: 'multiply', riso: false }
       : theme.paper

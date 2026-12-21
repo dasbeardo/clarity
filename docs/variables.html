@@ -17,7 +17,7 @@
 
   <p class="lede">A variable names a value. Use the name wherever a number goes, and change it in one place.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 variable level = 40
 
 oscillator left
@@ -34,7 +34,7 @@ oscillator right
   <h2 id="ranges">Ranges become controls</h2>
   <p>Give a variable a range in square brackets, <code>[min, max]</code>. It gets a slider in the panel across that range. Moving the slider rewrites the value in the text and keeps the range.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 variable cutoff = 2000 [200, 8000]
 
 oscillator lead
@@ -53,7 +53,7 @@ lowpass tone
   <h2 id="math">Math</h2>
   <p>Numbers can be sums of variables and numbers, with <code>+ - * /</code> and parentheses.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 variable vibrato_rate = 5 [0, 12]
 
 oscillator lead
@@ -69,7 +69,7 @@ lfo vibrato
   <h2 id="modulated">A variable that moves</h2>
   <p>Put a modulation under a variable and everything that uses it moves together, each in its own unit.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 variable cutoff = 800 [200, 4000]
   modulation sweep
 

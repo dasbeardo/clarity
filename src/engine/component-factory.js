@@ -419,7 +419,7 @@ export function createModulatorFor(ctx, store, name, scopeKey, env = {}, seen = 
 // A builder returns { input, output, nodes, params, paramScale?, update?,
 // tail? }. createProcessor wraps it with modulation, refresh and teardown.
 
-/** One of Clarity's own processors (./dsp/worklet.js), told to stop with its node */
+/** One of HOT MIX's own processors (./dsp/worklet.js), told to stop with its node */
 function workletNode(ctx, name, options) {
   const node = new AudioWorkletNode(ctx, name, { numberOfInputs: 1, numberOfOutputs: 1, ...options });
   node.stopProcessing = () => { try { node.port.postMessage({ stop: true }); } catch (e) { /* fine */ } };
@@ -432,7 +432,7 @@ function buildFilter(ctx, store, component, scopeKey) {
   if (usesNewEngine(ctx)) {
     // The new engine's state-variable filter: same cutoff and resonance,
     // smoother sweeps and a resonance that rounds off instead of whistling
-    const filter = workletNode(ctx, 'clarity-filter', {
+    const filter = workletNode(ctx, 'hotmix-filter', {
       processorOptions: { mode: component.type },
       parameterData: { frequency: num('frequency'), resonance: num('resonance') },
     });
@@ -469,7 +469,7 @@ function buildBand(ctx, store, component, num) {
   let node, frequency, q, dispose;
   if (usesNewEngine(ctx)) {
     // (a band's resonance, in the new engine's filter, is its Q)
-    node = workletNode(ctx, 'clarity-filter', {
+    node = workletNode(ctx, 'hotmix-filter', {
       processorOptions: { mode: component.type },
       parameterData: { frequency: start.frequency, resonance: start.q },
     });
@@ -719,7 +719,7 @@ function buildRoom(ctx, store, component, scopeKey) {
   const num = reader(store, component, scopeKey);
   const decayOf = () => Math.max(0.05, num('decay') / 1000);
   const shell = wetDryShell(ctx, num('mix'));
-  const room = workletNode(ctx, 'clarity-reverb', {
+  const room = workletNode(ctx, 'hotmix-reverb', {
     outputChannelCount: [2],
     parameterData: { decay: decayOf() },
   });
@@ -798,7 +798,7 @@ function buildDistortion(ctx, store, component, scopeKey) {
   if (usesNewEngine(ctx)) {
     // The same curve, run at four times the sample rate: heavy settings
     // stay free of the harsh aliasing a plain waveshaper adds
-    const shaper = workletNode(ctx, 'clarity-drive', { parameterData: { amount } });
+    const shaper = workletNode(ctx, 'hotmix-drive', { parameterData: { amount } });
     driveGain.connect(shaper);
     shaper.connect(shell.wet);
     const amountParam = shaper.parameters.get('amount');

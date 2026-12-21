@@ -7,7 +7,7 @@
  * Knob CCs are the factory "User" preset as Arturia's MIDI Control Center
  * ships it. Knobs 1 and 9 are endless encoders that Arturia sets to
  * relative CCs 112 and 114 for its own software; if yours send something
- * else, open the drawing and move them: Clarity learns the number.
+ * else, open the drawing and move them: HOT MIX learns the number.
  */
 const KNOB_CCS = [
   // knob: 1    2   3   4   5   6   7   8

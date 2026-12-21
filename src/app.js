@@ -1,5 +1,5 @@
 /**
- * Clarity — application shell.
+ * HOT MIX — application shell.
  *
  * Wires the CodeMirror editor (src/editor/), the DSL pipeline (src/dsl/),
  * the audio engine (src/engine/), and the generated instrument panel
@@ -33,7 +33,7 @@ import { setInstrumentStatus, flashStatus, holdStatus, clearHeldStatus, formatEl
 import { recordingExtension, encodeWav, startPcmCapture, downloadBlob, recordingStem } from './recording.js';
 import { MIX_FILE_EXTENSION, OLD_FILE_EXTENSION, fileNameFor, nameFromFileName, readInstrumentFile } from './instrument-file.js';
 import { formatDocumentCommand } from './editor/format.js';
-import { clarityDiagnostics } from './editor/diagnostics.js';
+import { hotmixDiagnostics } from './editor/diagnostics.js';
 import { changeFontSize, changeLineHeight } from './editor/appearance.js';
 import { toggleCheatsheet } from './ui/cheatsheet.js';
 import { toggleHelp } from './ui/help.js';
@@ -90,7 +90,7 @@ function initializeNewArchitecture() {
 // DOCUMENT PERSISTENCE
 // ============================================================================
 
-const DOC_STORAGE_KEY = 'clarity.doc';
+const DOC_STORAGE_KEY = 'hotmix.doc';
 
 // Autosave is best-effort; the text itself is the source of truth, so a
 // restored document with errors is shown with inline markers, never discarded
@@ -865,7 +865,7 @@ document.addEventListener('click', (e) => {
   const button = e.target.closest?.('#octave-down, #octave-up');
   if (button) shiftOctave(button.id === 'octave-up' ? 1 : -1);
 });
-window.clarityOctave = { shift: shiftOctave, get: () => octaveShift }; // e2e handle
+window.hotmixOctave = { shift: shiftOctave, get: () => octaveShift }; // e2e handle
 
 document.addEventListener('click', (e) => {
   if (e.target.id === 'virtual-keyboard' || e.target.closest('#virtual-keyboard')) {
@@ -1469,7 +1469,7 @@ function libraryCommands() {
 // LAYOUT PREFERENCES (top bar on/off, open sheet vs ruled panes)
 // ============================================================================
 
-const LAYOUT_KEY = 'clarity.layout';
+const LAYOUT_KEY = 'hotmix.layout';
 const layout = { topbar: true, sheet: 'open' };
 
 function loadLayout() {
@@ -1552,7 +1552,7 @@ function createAppEditor(initialDoc) {
     },
     {
       name: 'Help',
-      description: 'Readme: what Clarity is, how it works, shortcuts',
+      description: 'Readme: what HOT MIX is, how it works, shortcuts',
       run: () => toggleHelp(),
     },
     {
@@ -1642,7 +1642,7 @@ function createAppEditor(initialDoc) {
     onCursorLine,
     dark: themeIsDark(currentTheme()),
     extensions: [
-      clarityDiagnostics(() => lastParseResult),
+      hotmixDiagnostics(() => lastParseResult),
       sectionColorHighlight(() => lastParseResult, () => currentSectionColors),
       variableLinks,
     ],
@@ -1679,7 +1679,7 @@ document.addEventListener('DOMContentLoaded', () => {
     audioContext = new (window.AudioContext || window.webkitAudioContext)();
 
     initializeNewArchitecture();
-    // Clarity's own processing loads alongside; until it's in (or where the
+    // HOT MIX's own processing loads alongside; until it's in (or where the
     // browser can't run it) the classic engine plays
     loadNewEngine(audioContext, workletUrl);
     wireEngineSwitch();
@@ -1694,9 +1694,9 @@ document.addEventListener('DOMContentLoaded', () => {
     sequencer = createSequencer({
       engine: audioEngine, view: editorView, flush: flushSync, updateDisplay: updateNoteDisplay,
     });
-    window.clarityEditor = editorView; // debug/e2e handle
+    window.hotmixEditor = editorView; // debug/e2e handle
     // e2e handle: feed MIDI bytes and devices as a controller would
-    window.clarityMIDI = { message: (data) => handleMIDIMessage({ data }), bind: bindMIDIInputs };
+    window.hotmixMIDI = { message: (data) => handleMIDIMessage({ data }), bind: bindMIDIInputs };
     setupController({
       getView: () => editorView,
       getStore: () => instanceStore,
@@ -1724,7 +1724,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     initClaudePanel({ getDoc: getDocumentText, setDoc: setDocumentText });
 
-    // A link pasted into a tab that already has Clarity open
+    // A link pasted into a tab that already has HOT MIX open
     openShareLink(editorView);
     window.addEventListener('hashchange', () => openShareLink(editorView));
   } catch (error) {

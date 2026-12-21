@@ -8,7 +8,7 @@ import { visualizerPalette, onThemeChange } from './theme.js';
 import { SignalAnalysis } from './signal-analysis.js';
 import { displays } from './scope-displays.js';
 
-const STORAGE_KEY = 'clarity.visualizer';
+const STORAGE_KEY = 'hotmix.visualizer';
 const FPS = 30;
 // Terrain reaches back 48 rows; the newest row is the live frame.
 const HISTORY_ROWS = 49;

@@ -104,11 +104,11 @@ describe('the worklet processors', () => {
   const block = (fill) => new Float32Array(128).fill(fill);
 
   it('registers the filter, the room, the drive and the synth', () => {
-    expect(Object.keys(registered).sort()).toEqual(['clarity-drive', 'clarity-filter', 'clarity-reverb', 'clarity-synth']);
+    expect(Object.keys(registered).sort()).toEqual(['hotmix-drive', 'hotmix-filter', 'hotmix-reverb', 'hotmix-synth']);
   });
 
   it('the filter passes DC on both channels, idles without input, and ends when told to stop', () => {
-    const p = new registered['clarity-filter']({ processorOptions: { mode: 'lowpass' } });
+    const p = new registered['hotmix-filter']({ processorOptions: { mode: 'lowpass' } });
     const out = [[block(0), block(0)]];
     let alive;
     for (let i = 0; i < 40; i++) {
@@ -125,7 +125,7 @@ describe('the worklet processors', () => {
   });
 
   it('a mode message changes the filter', () => {
-    const p = new registered['clarity-filter']({ processorOptions: { mode: 'lowpass' } });
+    const p = new registered['hotmix-filter']({ processorOptions: { mode: 'lowpass' } });
     p.port.onmessage({ data: { mode: 'highpass' } });
     const out = [[block(0)]];
     for (let i = 0; i < 40; i++) p.process([[block(0.5)]], out, { frequency: new Float32Array([1000]), resonance: new Float32Array([0]) });
@@ -133,7 +133,7 @@ describe('the worklet processors', () => {
   });
 
   it('the room answers an impulse in stereo, waits through silence, and ends when told to stop', () => {
-    const p = new registered['clarity-reverb']();
+    const p = new registered['hotmix-reverb']();
     const impulse = block(0); impulse[0] = 1;
     const out = [[block(0), block(0)]];
     p.process([[impulse]], out, { decay: [0.2] });
@@ -152,7 +152,7 @@ describe('the worklet processors', () => {
   });
 
   it('the drive shapes and stops', () => {
-    const p = new registered['clarity-drive']();
+    const p = new registered['hotmix-drive']();
     const out = [[block(0)]];
     for (let i = 0; i < 4; i++) p.process([[block(0.3)]], out, { amount: [50] });
     expect(out[0][0][127]).toBeGreaterThan(0.3);

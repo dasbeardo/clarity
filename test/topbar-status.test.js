@@ -50,7 +50,7 @@ describe('recording files', () => {
     expect([...r]).toEqual([3, 4, 6]);
   });
   it('stamps recordings with local date and time', () => {
-    expect(recordingStem(new Date(2026, 11, 20, 9, 5, 3))).toBe('clarity-2026-12-20-09-05-03');
+    expect(recordingStem(new Date(2026, 11, 20, 9, 5, 3))).toBe('hotmix-2026-12-20-09-05-03');
   });
 });
 

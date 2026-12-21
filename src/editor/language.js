@@ -1,5 +1,5 @@
 /**
- * CodeMirror language support for the Clarity DSL.
+ * CodeMirror language support for the HOT MIX DSL.
  *
  * The grammar is strictly line-shaped (indentation defines scope), so a
  * StreamLanguage is enough: the first word of a line decides its role,
@@ -19,7 +19,7 @@ function matchWord(stream, word) {
   return stream.match(new RegExp(`^${word}(?=\\s|$)`));
 }
 
-export const clarityLanguage = StreamLanguage.define({
+export const hotmixLanguage = StreamLanguage.define({
   startState: () => ({
     role: null, inLoop: false, loopIndent: 0, inTrack: false, trackBody: 0,
     inPhrase: false, phraseBody: 0,
@@ -175,7 +175,7 @@ export const clarityLanguage = StreamLanguage.define({
 // Colors come from the design tokens in style.css (CSS variables resolve
 // live inside CodeMirror's generated rules, so theme changes apply
 // without re-configuring the editor)
-export const clarityHighlightStyle = HighlightStyle.define([
+export const hotmixHighlightStyle = HighlightStyle.define([
   // Riso themes set --kw-weight (bold); --kw-line can underline in spot ink
   {
     tag: t.keyword,

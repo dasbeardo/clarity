@@ -1,5 +1,5 @@
 /**
- * CodeMirror 6 editor for the Clarity document.
+ * CodeMirror 6 editor for the HOT MIX document.
  *
  * Replaces the hand-rolled block/contenteditable editor: undo/redo, IME,
  * multi-line selection, paste, and caret behavior are native here.
@@ -8,7 +8,7 @@ import { EditorView, keymap, drawSelection, Decoration } from '@codemirror/view'
 import { EditorState, Annotation, Compartment, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { syntaxHighlighting, indentUnit, indentOnInput } from '@codemirror/language';
-import { clarityLanguage, clarityHighlightStyle } from './language.js';
+import { hotmixLanguage, hotmixHighlightStyle } from './language.js';
 import { appearanceExtension } from './appearance.js';
 
 // Marks transactions that originate from the instrument panel, so the sync
@@ -54,7 +54,7 @@ export function markLoopLine(view, line, section = null) {
   });
 }
 
-const clarityTheme = EditorView.theme({
+const hotmixTheme = EditorView.theme({
   '&': {
     height: '100%',
     backgroundColor: 'transparent',
@@ -159,14 +159,14 @@ export function createEditor({ parent, doc, extraKeymap = [], extensions = [], o
   const state = EditorState.create({
     doc,
     extensions: [
-      clarityLanguage,
-      syntaxHighlighting(clarityHighlightStyle),
+      hotmixLanguage,
+      syntaxHighlighting(hotmixHighlightStyle),
       history(),
       drawSelection(),
       indentUnit.of('  '),
       indentOnInput(),
       loopLineExtension,
-      clarityTheme,
+      hotmixTheme,
       // Long lines (mostly comments) wrap instead of running off the pane
       EditorView.lineWrapping,
       darkCompartment.of(darkFlag(dark)),

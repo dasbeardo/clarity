@@ -1,8 +1,8 @@
 # Controller drawings
 
-Clarity can draw your MIDI controller and let you click a part of it (a
+HOT MIX can draw your MIDI controller and let you click a part of it (a
 knob, a pad, a key, a strip) to choose what it drives. The choice is
-written into the document as ordinary Clarity text (`cc 74`, `pad 3`,
+written into the document as ordinary HOT MIX text (`cc 74`, `pad 3`,
 `note c4`, master `bend`), so the text stays the instrument.
 
 Each controller is one file in this folder: plain data, no drawing code.
@@ -22,7 +22,7 @@ pad for each one you move.
    ruler, or read the size from the maker's spec sheet and place the parts
    by eye from a photo; they need to look right, not be exact.
 3. Write down what each part sends. The maker's manual or editor app lists
-   it; or open Clarity, connect the controller, move each part and read the
+   it; or open HOT MIX, connect the controller, move each part and read the
    number under *playing* (`cc 74 · 90`, `pad 3`).
 4. Add one line to `index.js`: import your file and put it in `CONTROLLERS`.
 5. Run `npm test`. The test in `test/controllers.test.js` checks every file
@@ -109,5 +109,5 @@ How a part maps into the document:
 
 Controllers can be set up differently from the factory. Open the drawing,
 click the part, and move it on the controller: if it sends a different
-`cc`, Clarity learns the new number for this browser. If the factory
+`cc`, HOT MIX learns the new number for this browser. If the factory
 number in a file is wrong, fix it in the file and open a pull request.

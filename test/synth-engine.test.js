@@ -1,6 +1,6 @@
 /**
  * The synth engine (?engine=synth): notes become commands to one
- * 'clarity-synth' node instead of a graph of browser nodes per note.
+ * 'hotmix-synth' node instead of a graph of browser nodes per note.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
@@ -50,7 +50,7 @@ function setup(doc, { engine = 'synth', loaded = true } = {}) {
   return { ctx, engine: audio, store, result, reparse };
 }
 
-const synthNodes = (ctx) => ctx.nodesOf('worklet:clarity-synth');
+const synthNodes = (ctx) => ctx.nodesOf('worklet:hotmix-synth');
 /** Every command posted to the synth so far (flushing what's queued) */
 function commands(engine) {
   const host = engine._synthHost;

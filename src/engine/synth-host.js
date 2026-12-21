@@ -1,5 +1,5 @@
 /**
- * The synth engine's page side: one 'clarity-synth' node (dsp/worklet.js)
+ * The synth engine's page side: one 'hotmix-synth' node (dsp/worklet.js)
  * that plays every note the engine gives it, in place of a graph of
  * browser nodes per note.
  *
@@ -23,7 +23,7 @@ function samePatch(a, b) {
 export class SynthHost {
   constructor(ctx, destination) {
     this.ctx = ctx;
-    this.node = new AudioWorkletNode(ctx, 'clarity-synth', {
+    this.node = new AudioWorkletNode(ctx, 'hotmix-synth', {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [2],

@@ -18,7 +18,7 @@
   <h2 id="volume">Volume</h2>
   <p>An oscillator's <code>volume</code> runs from 0 to 100. The default is 50. <code>master</code> <code>volume</code> sets the level of the whole instrument; its default is 80.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave square
   volume 30
@@ -34,7 +34,7 @@ master
   <h3 id="balance">Balance and the limiter</h3>
   <p>A five-note chord is louder than one note. With <code>balance on</code>, the default, HOT MIX turns bigger chords down so they don't swamp single notes. <code>balance off</code> plays every note at full level. <code>limiter on</code> catches peaks before they clip.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator pad
   wave sawtooth
   volume 40
@@ -48,7 +48,7 @@ master
   <h2 id="octave">Octave</h2>
   <p><code>octave</code> moves an oscillator whole octaves from the note you play, from -2 to 2.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator low
   wave sawtooth
   octave -1
@@ -64,7 +64,7 @@ oscillator high
   <p><code>pitch</code> moves an oscillator in cents, from -1200 to 1200. 100 cents is a semitone, so <code>pitch 700</code> plays a fifth above. <code>detune</code> does the same within a semitone, from -100 to 100, for thickness.</p>
   <p><code>pitch</code> is where vibrato goes: an lfo under it moves it up and down. See <a href="./modulation.html">modulation</a>.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator root
   wave sawtooth
   volume 35

@@ -352,8 +352,8 @@ export function setupPalette(getView, commands) {
         tile.style.setProperty('--tile-blend', blend);
         const mark = document.createElement('span');
         mark.className = 'theme-tile-mark';
-        mark.dataset.t = 'clarity';
-        mark.textContent = 'clarity';
+        mark.dataset.t = 'HOT MIX';
+        mark.textContent = 'HOT MIX';
         tile.appendChild(mark);
         const text = document.createElement('div');
         text.className = 'command-text';

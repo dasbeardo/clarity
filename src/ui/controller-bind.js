@@ -14,7 +14,7 @@ import { valueSpan, formatWriteBackValue } from './write-back.js';
 
 const NAMES = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
 
-/** MIDI note number as Clarity writes it: 60 -> c4 */
+/** MIDI note number as HOT MIX writes it: 60 -> c4 */
 export function noteName(midi) {
   return `${NAMES[midi % 12]}${Math.floor(midi / 12) - 1}`;
 }

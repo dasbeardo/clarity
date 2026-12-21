@@ -1,7 +1,7 @@
 /**
  * Controller drawings (src/controllers/): every module passes the spec,
  * every module file is listed, and binding a part writes the language
- * Clarity already reads.
+ * HOT MIX already reads.
  */
 import { describe, it, expect } from 'vitest';
 import { readdirSync } from 'node:fs';

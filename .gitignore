@@ -3,7 +3,7 @@
 
 # Exclude system files
 .DS_Store
-clarity.code-workspace
+*.code-workspace
 
 # Build/deps
 node_modules/

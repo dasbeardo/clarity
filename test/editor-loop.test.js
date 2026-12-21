@@ -4,14 +4,14 @@ import { EditorView } from '@codemirror/view';
 import { history, insertNewlineAndIndent, undoDepth } from '@codemirror/commands';
 import { indentOnInput, indentUnit, syntaxTree } from '@codemirror/language';
 import { classHighlighter, highlightTree } from '@lezer/highlight';
-import { clarityLanguage } from '../src/editor/language.js';
+import { hotmixLanguage } from '../src/editor/language.js';
 import { loopLineExtension, markLoopLine } from '../src/editor/editor.js';
 import { formatDocument } from '../src/editor/format.js';
 
 function editor(doc) {
   let state = EditorState.create({
     doc, selection: { anchor: doc.length },
-    extensions: [clarityLanguage, indentUnit.of('  '), indentOnInput(), history(), loopLineExtension],
+    extensions: [hotmixLanguage, indentUnit.of('  '), indentOnInput(), history(), loopLineExtension],
   });
   return {
     get state() { return state; },

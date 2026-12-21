@@ -8,7 +8,7 @@ import { resolveNumeric } from '../src/engine/resolve.js';
 schemas.initializeChordValues();
 
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
-const examples = [...readme.matchAll(/^```(?:clarity)?\r?\n([\s\S]*?)^```\r?$/gm)]
+const examples = [...readme.matchAll(/^```(?:hotmix)?\r?\n([\s\S]*?)^```\r?$/gm)]
   .map(match => ({
     line: readme.slice(0, match.index).split('\n').length + 1,
     doc: match[1],

@@ -17,14 +17,14 @@
  *
  * Dev-server only: probes /api/claude/ping. Without it (the hosted site)
  * the button opens an explainer of what the panel does and how to run
- * Clarity locally to get it.
+ * HOT MIX locally to get it.
  * Chats live in this browser's localStorage; pasted images live in the
  * OS temp dir — neither is ever inside the repo.
  */
 import { syntaxMarkdown } from './cheatsheet.js';
 import { LOCAL_SETUP_HTML } from './help.js';
 
-const CHAT_KEY = 'clarity.claude-chats';
+const CHAT_KEY = 'hotmix.claude-chats';
 const CHAT_MODELS = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus']];
 const QUICK_PROMPTS = [
   ['explain', 'Explain how this instrument works, in a few lines.'],
@@ -48,7 +48,7 @@ let state = (() => {
     if (saved && Array.isArray(saved.chats) && saved.chats.length) return saved;
   } catch (e) { /* fresh state */ }
   try { // migrate the single-chat store so the running conversation survives
-    const v1 = JSON.parse(localStorage.getItem('clarity.claude-chat'));
+    const v1 = JSON.parse(localStorage.getItem('hotmix.claude-chat'));
     if (v1 && Array.isArray(v1.messages)) {
       const first = Object.assign(chatBlank(v1.model), { sessionId: v1.sessionId, messages: v1.messages });
       return { open: !!v1.open, pos: v1.pos || null, size: v1.size || null, activeId: first.id, chats: [first] };
@@ -80,7 +80,7 @@ function save() {
         messages: c.messages.slice(-100),
       })),
     }));
-    localStorage.removeItem('clarity.claude-chat');
+    localStorage.removeItem('hotmix.claude-chat');
   } catch (e) { /* best-effort */ }
 }
 
@@ -507,7 +507,7 @@ async function run(c, text, asst, allowRetry) {
 }
 
 // Hosted site: same button and frame, but the panel explains what it does
-// when Clarity runs locally instead of chatting
+// when HOT MIX runs locally instead of chatting
 function initOffline() {
   const root = document.createElement('div');
   root.id = 'claude-root';
@@ -523,7 +523,7 @@ function initOffline() {
         or "make the bass punchier", and the text and sound change as it works.</p>
         <p>Paste screenshots, run several chats side by side in tabs, and pick the model per chat.
         It uses your own Claude Code sign-in; nothing goes through this website.</p>
-        <p>It runs with Clarity on your own computer, where it can reach Claude Code. To set it up:</p>
+        <p>It runs with HOT MIX on your own computer, where it can reach Claude Code. To set it up:</p>
         ${LOCAL_SETUP_HTML}
       </div>
     </div>`;

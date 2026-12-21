@@ -1,5 +1,5 @@
 /**
- * Starter instruments: plain Clarity documents, the same text users edit.
+ * Starter instruments: plain HOT MIX documents, the same text users edit.
  * Each one sounds good straight away and shows off one idea. They open
  * from the "/" palette ("Open Starter: ...") and are parsed in CI, so a
  * DSL change that breaks one fails the tests.

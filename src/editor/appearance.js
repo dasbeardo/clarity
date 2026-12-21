@@ -5,7 +5,7 @@
 import { Compartment } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
-const STORAGE_KEY = 'clarity.appearance';
+const STORAGE_KEY = 'hotmix.appearance';
 const compartment = new Compartment();
 
 const state = {

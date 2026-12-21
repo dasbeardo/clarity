@@ -1,5 +1,5 @@
 /**
- * Every controller Clarity can draw. To add one, write its module (see
+ * Every controller HOT MIX can draw. To add one, write its module (see
  * src/controllers/README.md) and add one line to the list below.
  */
 import arturiaMiniLabMk2 from './arturia-minilab-mk2.js';
@@ -48,7 +48,7 @@ export function genericController({ ccs = [], pads = [] } = {}) {
   return {
     id: GENERIC_ID,
     name: 'any controller',
-    maker: 'Clarity',
+    maker: 'HOT MIX',
     match: ['generic'],
     width: 355,
     height: y,

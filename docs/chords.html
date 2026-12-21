@@ -20,7 +20,7 @@
   <h2 id="every-note">Every note: master</h2>
   <p><code>chord</code> under <code>master</code> turns every note into that chord, built on the note you play.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator keys
   wave triangle
   volume 40
@@ -36,7 +36,7 @@ master
   <h2 id="chord-keys">Chord keys</h2>
   <p>A <code>key</code> section turns a computer key into a chord key. Hold it with one hand and play roots with the other, like the buttons of an accordion. A chord key plays no note of its own. The starting document puts chords on <kbd>1</kbd> to <kbd>8</kbd>.</p>
 
-  <pre class="clarity" data-hold="key_1">
+  <pre class="hotmix" data-hold="key_1">
 oscillator keys
   wave triangle
   volume 40
@@ -55,7 +55,7 @@ key 3
   <h3 id="combining">Two chord keys at once</h3>
   <p>Hold two chord keys and they make one chord. <code>minor</code> with <code>dominant7</code> plays <code>minor7</code>: the third from one, the seventh from the other.</p>
 
-  <pre class="clarity" data-noplay>
+  <pre class="hotmix" data-noplay>
 oscillator keys
   wave triangle
   volume 40
@@ -73,7 +73,7 @@ key 2
     <li><code>volume</code>: play the notes softer, 0 to 100.</li>
   </ul>
 
-  <pre class="clarity" data-hold="key_f">
+  <pre class="hotmix" data-hold="key_f">
 oscillator lead
   wave sawtooth
   volume 40
@@ -87,7 +87,7 @@ key f
   <h2 id="note-sections">One note: note sections</h2>
   <p>A <code>note</code> section at the left margin sets the chord for one note. <code>note c4</code> is middle C only. <code>note c</code> without an octave is every C. Note names are lower case with sharps: <code>c</code>, <code>f#</code>, <code>a#3</code>.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator keys
   wave triangle
   volume 40
@@ -104,7 +104,7 @@ note e
 
   <p>A note section can also hold components and variables of its own. They sound on that note only: on every C for <code>note c</code>. Here every C adds an oscillator an octave down and plays the lead quieter. Where <code>note c</code> and <code>note c4</code> both set something, <code>note c4</code> wins on middle C.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 variable level = 50
 
 oscillator lead
@@ -129,7 +129,7 @@ note c
     <li><code>register c4</code>: keeps chords near that note, whatever key you play.</li>
   </ul>
 
-  <pre class="clarity" data-hold="key_2">
+  <pre class="hotmix" data-hold="key_2">
 oscillator keys
   wave sawtooth
   volume 30

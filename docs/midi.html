@@ -31,7 +31,7 @@
   <p>The pitch wheel or strip bends every note. <code>master</code> <code>bend</code> sets the range in semitones each way. The default is 2; 48 suits MPE controllers.</p>
   <p>The wheel is also a modulation source, <code>bend</code>, from -1 to 1. Here it opens a filter instead of bending.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sawtooth
   filter tone
@@ -47,7 +47,7 @@ master
   <h2 id="aftertouch">Aftertouch</h2>
   <p>Many keyboards send pressure as you press down on a key you already hold. In HOT MIX it is the modulation source <code>pressure</code>, from 0 to 1. A keyboard that sends pressure for each key moves only that key's notes; one that sends it for the whole keyboard moves them all.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sawtooth
   filter tone
@@ -62,7 +62,7 @@ lowpass tone
   <h2 id="knobs">Knobs: cc</h2>
   <p>A <code>cc</code> section maps a knob or fader to a variable. Turning the knob from one end to the other runs the variable across its <code>[min, max]</code> range. The new value is written into the text as you turn.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 variable cutoff = 2000 [200, 8000]
 variable space = 30 [0, 100]
 
@@ -91,7 +91,7 @@ cc 76
   <h2 id="pads">Pads</h2>
   <p>Drum pads that send on MIDI channel 10 are pads 1 to 16, starting from note 36. A <code>pad</code> section works like a <a href="./chords.html#chord-keys">chord key</a>: hold the pad and play roots on the keys. A pad without a section plays its note.</p>
 
-  <pre class="clarity" data-hold="pad_1">
+  <pre class="hotmix" data-hold="pad_1">
 oscillator keys
   wave triangle
   volume 40
@@ -108,7 +108,7 @@ pad 9
   <h2 id="chord-keys">Chord keys on a controller</h2>
   <p>A MIDI keyboard's own keys can be chord keys. Name the key by its note in a <code>key</code> section: <code>key c1</code> turns the low C into a chord key, so the bottom octave holds chords and the rest plays roots. A button that sends a CC works too: give its <code>cc</code> section a <code>chord</code> or a <code>mode</code>.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator keys
   wave triangle
   volume 40

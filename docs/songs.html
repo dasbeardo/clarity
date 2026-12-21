@@ -20,7 +20,7 @@
   <h2 id="song">A song</h2>
   <p>With named tracks in the loop, choose <strong>+ song</strong> to write a first arrangement. Each row is a length, then the tracks to hear.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 song
   1 bar air
   2 bars air pulse
@@ -54,7 +54,7 @@ oscillator soft
   <h2 id="phrases">Named phrases</h2>
   <p>A track can hold several phrases, such as a verse and a chorus. A label in a song row, such as <code>verse:</code>, picks the phrase of that name on every listed track that has phrases. <code>keys.lift</code> picks one phrase for one track.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 song
   2 bars verse: keys air
   2 bars chorus: keys air
@@ -94,7 +94,7 @@ oscillator soft
   <h2 id="instruments">A sound for each track</h2>
   <p>An <code>instrument</code> section at the left margin defines a sound. A track names the instrument it plays. Tracks without one play the document's own oscillators.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 loop evening
   track bass
     instrument pluck

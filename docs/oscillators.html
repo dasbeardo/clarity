@@ -17,7 +17,7 @@
 
   <p class="lede">An oscillator makes the sound. Every note you play starts each oscillator in the document at that pitch.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sine
 </pre>
@@ -31,7 +31,7 @@ oscillator lead
     <li><code>sawtooth</code> is bright and buzzy, like brass or strings. It is the usual start for a filtered sound.</li>
   </ul>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator buzz
   wave sawtooth
   volume 35
@@ -40,7 +40,7 @@ oscillator buzz
   <h2 id="stacking">Stacking oscillators</h2>
   <p>Add more oscillators and they all play together. Two saws a few cents apart beat against each other and sound wide. That is <code>detune</code>, in cents (a hundredth of a semitone).</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator left
   wave sawtooth
   detune -8
@@ -54,7 +54,7 @@ oscillator right
 
   <p>An oscillator an octave down adds weight. See <a href="./pitch.html">volume, octave and pitch</a>.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator body
   wave square
   volume 35
@@ -68,7 +68,7 @@ oscillator sub
   <h2 id="parts">Chord and bass parts</h2>
   <p>When HOT MIX plays a chord with a bass line under it, <code>plays</code> picks which part an oscillator sounds in: <code>chord</code>, <code>bass</code>, or <code>both</code> (the default). See <a href="./arpeggios.html#bass">bass</a>.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator keys
   wave triangle
   plays chord

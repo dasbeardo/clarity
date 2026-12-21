@@ -1,5 +1,5 @@
 /**
- * The docs describe the Clarity that exists: the README's example plays as
+ * The docs describe the HOT MIX that exists: the README's example plays as
  * written, ARCHITECTURE.md names files that are there, and the About
  * dialog and cheatsheet keep to what they now say.
  */
@@ -37,7 +37,7 @@ function filesUnder(dir) {
 
 describe('README', () => {
   it('its example instrument parses clean', () => {
-    const blocks = [...read('README.md').matchAll(/```clarity\n([\s\S]*?)```/g)].map(m => m[1]);
+    const blocks = [...read('README.md').matchAll(/```hotmix\n([\s\S]*?)```/g)].map(m => m[1]);
     expect(blocks.length).toBeGreaterThan(0);
     for (const block of blocks) {
       const result = parse(block);
@@ -60,7 +60,7 @@ describe('ARCHITECTURE.md', () => {
 describe('About dialog', () => {
   const text = aboutHTML();
 
-  it('says what Clarity is, how to make a sound and where the commands are', () => {
+  it('says what HOT MIX is, how to make a sound and where the commands are', () => {
     expect(text).toMatch(/synthesizer you write/);
     expect(text).toMatch(/<h3>make a sound<\/h3>/);
     expect(text).toMatch(/<h3>commands<\/h3>/);
@@ -89,9 +89,9 @@ const docsPages = readdirSync(DOCS).filter((f) => f.endsWith('.html'));
 const decode = (html) => html
   .replace(/<[^>]+>/g, '')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
-// What docs.js reads from each <pre class="clarity">
+// What docs.js reads from each <pre class="hotmix">
 const docsExamples = docsPages.flatMap((file) =>
-  [...readFileSync(join(DOCS, file), 'utf8').matchAll(/<pre class="clarity"[^>]*>([\s\S]*?)<\/pre>/g)]
+  [...readFileSync(join(DOCS, file), 'utf8').matchAll(/<pre class="hotmix"[^>]*>([\s\S]*?)<\/pre>/g)]
     .map((m) => ({ file, text: decode(m[1]).replace(/^\n/, '').replace(/\s+$/, '') + '\n' })));
 
 describe('Docs site', () => {

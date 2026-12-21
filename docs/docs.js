@@ -1,7 +1,7 @@
 /**
  * Every docs page runs this: the theme the app uses, the top line, the
  * list of pages (a column on wide screens, a menu on phones), and the
- * examples. Each `<pre class="clarity">` becomes an example with a play
+ * examples. Each `<pre class="hotmix">` becomes an example with a play
  * button (HOT MIX's own engine, in the page) and an "open in HOT MIX"
  * link made by the app's share-link encoder.
  *
@@ -96,7 +96,7 @@ export function highlight(text) {
 let playModule = null;
 
 function wireExamples() {
-  for (const pre of document.querySelectorAll('pre.clarity')) {
+  for (const pre of document.querySelectorAll('pre.hotmix')) {
     const text = pre.textContent.replace(/^\n/, '').replace(/\s+$/, '') + '\n';
     pre.innerHTML = highlight(text.replace(/\n$/, ''));
 

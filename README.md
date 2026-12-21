@@ -1,6 +1,6 @@
-# Clarity
+# HOT MIX
 
-Clarity is a synthesizer you play in the browser and build by writing. You
+HOT MIX is a synthesizer you play in the browser and build by writing. You
 type the instrument as a few lines of indented text. Each line becomes
 sound, every number gets a control in the panel beside the text, and a
 keyboard runs along the bottom. Play it with your computer keys or a MIDI
@@ -10,7 +10,7 @@ Try it at **https://play.hotmix.studio/**
 
 ## An instrument
 
-```clarity
+```hotmix
 oscillator lead
   wave sawtooth
   pitch 0
@@ -99,7 +99,7 @@ First Light starters are by Corey (dasbeardo).
 
 Try this two-bar phrase. Watch the last G through the change from a suspended fourth to a dominant seventh. The thick stroke follows the root. The thin strokes below it show the two chords.
 
-```clarity
+```hotmix
 loop dusk
   step 1/8
   note c4 chord major7 for 4
@@ -137,7 +137,7 @@ Open **starters → First Light**. Press **play**, then choose **horizon**. Watc
 
 Try this shorter example. Every track starts together. The high G lasts two bars. The bass plays twice and the three-step pulse walks across the beat.
 
-```clarity
+```hotmix
 loop crossing
   step 1/8
   track horizon
@@ -170,7 +170,7 @@ One document holds one loop with up to eight tracks of 256 steps each. Loop chor
 
 With named tracks in the loop, choose **+ song** to write a first arrangement in the editor. Each row gives a duration followed by the tracks to hear. Read the rows from top to bottom.
 
-```clarity
+```hotmix
 song
   1 bar air
   2 bars air pulse
@@ -203,7 +203,7 @@ The G rings through the first three bars without a new attack. It drops out for 
 
 Open **starters → First Light · Full Song** and select **melody**. Tap the first chorus on the map, then the last. Both rows call for the chorus, but the last one says `melody.lift`. The accompaniment repeats while the lead climbs higher.
 
-```clarity
+```hotmix
 song
   2 bars verse: keys air
   2 bars chorus: keys air
@@ -242,7 +242,7 @@ In **First Light**, select **melody** and play a key. The keyboard and the panel
 
 The track names the instrument it plays. The left margin is where you define that sound. Here the bass uses a short triangle wave while the upper part plays the global sine wave.
 
-```clarity
+```hotmix
 loop evening
   track bass
     instrument pluck

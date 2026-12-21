@@ -20,7 +20,7 @@
   <h2 id="delay">Delay</h2>
   <p>Echoes. <code>time</code> is the gap between echoes in milliseconds, <code>feedback</code> how much of each echo comes back, and <code>mix</code> how much of the echo you hear. Write the time as <code>1/8 bar</code> to keep the echoes in time with the tempo; see <a href="./tempo.html#synced">lengths in bars and beats</a>.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator pluck
   wave square
   volume 35
@@ -40,7 +40,7 @@ master
   <h2 id="reverb">Reverb</h2>
   <p>A room around the sound. <code>decay</code> is how long the room rings, up to 8 seconds, and <code>mix</code> how much of it you hear.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator pad
   wave triangle
   volume 40
@@ -57,7 +57,7 @@ master
   <h2 id="distortion">Distortion</h2>
   <p>Drives the sound harder until it breaks up. <code>amount</code> is the drive, <code>mix</code> the blend with the clean sound.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator grit
   wave sawtooth
   volume 40
@@ -73,7 +73,7 @@ master
   <h2 id="pan">Pan</h2>
   <p>Places the sound left or right. <code>position</code> runs from -100 (left) to 100 (right). An lfo under it makes the sound swing from side to side.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave triangle
   volume 40
@@ -93,7 +93,7 @@ master
   <h2 id="compressor">Compressor</h2>
   <p>Evens out the level: loud passages are turned down past the <code>threshold</code>, by the <code>ratio</code>. Its <code>attack</code> and <code>release</code> are in seconds, not milliseconds. Name it with <code>compressor</code>.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator keys
   wave sawtooth
   volume 45
@@ -111,7 +111,7 @@ master
   <p><strong>notes → compressor → filters → effects → limiter → out</strong></p>
   <p>Master takes one <code>compressor</code>, and as many filters and effects as you like, each heard in the order you write them. Name several on one line, <code>effect grit echo room</code> or <code>filter warm thin</code>, or give each its own line. A component nothing names does nothing, and the editor says so.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sawtooth
   volume 40

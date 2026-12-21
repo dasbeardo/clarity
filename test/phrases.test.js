@@ -8,7 +8,7 @@ import { MAX_LOOP_STEPS } from '../src/dsl/loop.js';
 import { Parser } from '../src/dsl/parser.js';
 import * as schemas from '../src/dsl/schemas.js';
 import { formatDocument } from '../src/editor/format.js';
-import { clarityLanguage } from '../src/editor/language.js';
+import { hotmixLanguage } from '../src/editor/language.js';
 
 schemas.initializeChordValues();
 const parser = new Parser(schemas, new InstanceStore());
@@ -151,7 +151,7 @@ loop dawn
       rest
   track bass
     note c2`;
-    let state = EditorState.create({ extensions: [clarityLanguage, indentUnit.of('  '), indentOnInput()] });
+    let state = EditorState.create({ extensions: [hotmixLanguage, indentUnit.of('  '), indentOnInput()] });
     for (const char of text.replace(/^ +/gm, '')) {
       if (char === '\n') insertNewlineAndIndent({ state, dispatch: tr => { state = tr.state; } });
       else state = state.update(state.replaceSelection(char), { userEvent: 'input.type' }).state;

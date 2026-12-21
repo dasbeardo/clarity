@@ -22,7 +22,7 @@ import { mergeUpdate } from '../editor/doc-merge.js';
 import { holdFocus } from './dialog.js';
 
 const SPEC_URL = 'https://github.com/npyati/hotmix/blob/main/src/controllers/README.md';
-const LEARNED_KEY = 'clarity.controller.learned';
+const LEARNED_KEY = 'hotmix.controller.learned';
 const CHORD_ABBR = {
   major: 'maj', minor: 'min', diminished: 'dim', augmented: 'aug', major7: 'maj7', minor7: 'm7',
   dominant7: '7', minor7b5: 'm7b5', diminished7: 'dim7', sus4: 'sus4', sus2: 'sus2', add9: 'add9',

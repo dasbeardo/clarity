@@ -29,7 +29,7 @@ function toDiagnostics(view, result) {
   return out;
 }
 
-export function clarityDiagnostics(getParseResult) {
+export function hotmixDiagnostics(getParseResult) {
   return [
     linter((view) => toDiagnostics(view, getParseResult()), { delay: 300 }),
     lintGutter(),

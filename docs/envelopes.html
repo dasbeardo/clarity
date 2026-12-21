@@ -27,7 +27,7 @@
   <h2 id="master">Set it once on master</h2>
   <p><code>master</code> holds the envelope for the whole instrument. Here a slow attack and a long release make a pad.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator pad
   wave sawtooth
   volume 35
@@ -41,7 +41,7 @@ master
 
   <p>A short attack, a quick decay and a low sustain make a pluck.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator pluck
   wave square
   volume 40
@@ -58,7 +58,7 @@ master
   <h2 id="inheritance">Elements inherit unless set</h2>
   <p>This is a rule throughout HOT MIX. An oscillator without its own <code>attack</code>, <code>decay</code>, <code>sustain</code> or <code>release</code> uses master's. Set one on the oscillator and only that one changes. With the cursor in the oscillator, the panel shows each value it takes from master, marked <em>from master</em>; moving one writes the line into the oscillator. In the full panel these rows fold into one line.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 master
   attack 10
   release 800
@@ -80,7 +80,7 @@ oscillator pad
   <h2 id="envelope-component">An envelope that moves something else</h2>
   <p>An <code>envelope</code> component has the same four times, plus a <code>depth</code>. Put it under any number as a modulation and it moves that number on each note. Under a filter's frequency, it sweeps the filter every time you press a key.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sawtooth
   filter tone
@@ -98,7 +98,7 @@ envelope sweep
 
   <p>The same envelope on master's filter sweeps once for a phrase: it starts on a note after silence, and legato notes carry on under it.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator a
   wave sawtooth
   volume 40

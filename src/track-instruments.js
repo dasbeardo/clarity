@@ -1,4 +1,4 @@
-// Small, editable Clarity instruments. Choosing a new sound copies its
+// Small, editable HOT MIX instruments. Choosing a new sound copies its
 // definition into the score so the document carries everything it needs.
 export const TRACK_INSTRUMENTS = {
   tines: `instrument tines

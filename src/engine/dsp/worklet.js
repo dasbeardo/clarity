@@ -1,17 +1,17 @@
 /**
- * Clarity's own signal processing on the audio thread, as AudioWorklet
+ * HOT MIX's own signal processing on the audio thread, as AudioWorklet
  * processors (the "new" engine; see ./next.js). The processing itself is
  * the Rust crate in dsp/, run as WebAssembly through ./kernel.js:
  *
- *   clarity-filter  a zero-delay-feedback state-variable filter (lowpass,
+ *   hotmix-filter  a zero-delay-feedback state-variable filter (lowpass,
  *                   highpass, bandpass, notch) with a soft-saturating band
  *                   state: sweeps stay smooth, resonance sings instead of
  *                   whistling, and loud input bends rather than clips
- *   clarity-reverb  an 8-line feedback delay network with input diffusion,
+ *   hotmix-reverb  an 8-line feedback delay network with input diffusion,
  *                   high-frequency damping and slow modulation of the lines
- *   clarity-drive   the distortion curve run at 4x the sample rate, so
+ *   hotmix-drive   the distortion curve run at 4x the sample rate, so
  *                   heavy settings stay free of aliasing
- *   clarity-synth   every note the synth engine plays, in one node: the
+ *   hotmix-synth   every note the synth engine plays, in one node: the
  *                   crate's synth (dsp/src/synth), driven by messages
  *
  * This file is bundled with its imports (Vite in the web app, esbuild in
@@ -177,8 +177,8 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
     }
   }
 
-  registerProcessor('clarity-filter', FilterProcessor);
-  registerProcessor('clarity-reverb', ReverbProcessor);
-  registerProcessor('clarity-drive', DriveProcessor);
-  registerProcessor('clarity-synth', SynthProcessor);
+  registerProcessor('hotmix-filter', FilterProcessor);
+  registerProcessor('hotmix-reverb', ReverbProcessor);
+  registerProcessor('hotmix-drive', DriveProcessor);
+  registerProcessor('hotmix-synth', SynthProcessor);
 }

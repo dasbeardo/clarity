@@ -2060,13 +2060,9 @@ body {
 .pane-header-btn .wordmark-sm { font-size: 15px; }
 :root[data-theme="riso"] .pane-header-btn .wordmark-sm { font-size: 17px; }
 
-/* Drawn wordmark (src/ui/wordmark.js): faces in paper, outline in ink,
-   shadows in the colours they were drawn in. In the top bar it is big and
-   hangs over the bar's rule into the page. */
-[data-wordmark] svg { display: block; height: 54px; width: auto; overflow: visible; }
-[data-wordmark] .wm-face { fill: var(--paper, var(--bg-deep)); }
-[data-wordmark] .wm-outline { fill: var(--ink, var(--text)); }
-.wordmark-sm[data-wordmark] svg { height: 26px; }
+/* The logo in the looks other than ruled (src/ui/wordmark.js) */
+[data-wordmark] img { display: block; height: 54px; width: auto; }
+.wordmark-sm[data-wordmark] img { height: 26px; }
 
 #wordmark[data-wordmark] {
   position: relative;
@@ -2074,7 +2070,7 @@ body {
   align-self: flex-start;
   margin-bottom: -58px; /* hang below the rule without growing the bar */
 }
-#wordmark[data-wordmark] svg { height: 120px; }
+#wordmark[data-wordmark] img { height: 44px; }
 /* The editor starts below the hanging wordmark (it hangs about 48px under
    the bar), so text scrolled up never passes behind it */
 :root:not([data-topbar="off"]) .left-pane { padding-top: 52px; }
@@ -2212,7 +2208,7 @@ body {
   align-self: center;
   margin-bottom: 0;
 }
-:root:not([data-layout="wide"]) #wordmark[data-wordmark] svg { height: 52px; }
+:root:not([data-layout="wide"]) #wordmark[data-wordmark] img { height: 52px; }
 :root:not([data-layout="wide"]):not([data-topbar="off"]) .left-pane { padding-top: 0; }
 :root:not([data-layout="wide"]):not([data-topbar="off"]) #parameters .cm-content { padding-top: var(--space-4); }
 
@@ -2294,7 +2290,7 @@ body {
 :root[data-layout="player"] .topbar-links { gap: 0; }
 :root[data-layout="player"] .topbar-links button,
 :root[data-layout="player"] .topbar-links a { padding-inline: 6px; font-size: var(--text-md); }
-:root[data-layout="player"] #wordmark[data-wordmark] svg { height: 40px; }
+:root[data-layout="player"] #wordmark[data-wordmark] img { height: 40px; }
 
 /* The starters, one tap each, in a row that scrolls sideways */
 .player-starters {
@@ -2698,10 +2694,10 @@ body {
   min-height: 0;
   padding: 4px 16px;
 }
-:root[data-egg="classic"] [data-wordmark] svg { display: none; }
+:root[data-egg="classic"] [data-wordmark] img { display: none; }
 :root[data-egg="classic"] #wordmark[data-wordmark] { position: static; transform: none; margin: 0; }
 :root[data-egg="classic"] [data-wordmark]::before {
-  content: "\25C6  clarity";
+  content: "\25C6  HOT MIX";
   white-space: pre;
   font-family: var(--classic-title) !important;
   font-size: 20px;

@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { insertNewlineAndIndent } from '@codemirror/commands';
 import { indentUnit } from '@codemirror/language';
-import { clarityLanguage } from '../src/editor/language.js';
+import { hotmixLanguage } from '../src/editor/language.js';
 
 function typed(doc, text) {
-  let state = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [clarityLanguage, indentUnit.of('  ')] });
+  let state = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [hotmixLanguage, indentUnit.of('  ')] });
   for (const c of text) {
     if (c === '\n') insertNewlineAndIndent({ state, dispatch: tr => { state = tr.state; } });
     else state = state.update(state.replaceSelection(c), { userEvent: 'input.type' }).state;

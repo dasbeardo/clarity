@@ -28,7 +28,7 @@ describe('Instrument library', () => {
 
   it('survives corrupt storage', () => {
     const storage = memoryStorage();
-    storage.setItem('clarity.instruments', '{not json');
+    storage.setItem('hotmix.instruments', '{not json');
     expect(createLibrary(storage).names()).toEqual([]);
   });
 

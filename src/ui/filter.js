@@ -12,7 +12,7 @@
  * clears it. Cmd/Ctrl-Shift-F, or / outside the editor, jumps to the field.
  */
 
-const RECENT_KEY = 'clarity.filterRecent';
+const RECENT_KEY = 'hotmix.filterRecent';
 const RECENT_MAX = 8;
 
 /** Lower-case terms of a query; empty when there is nothing to filter by */

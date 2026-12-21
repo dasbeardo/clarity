@@ -99,7 +99,7 @@ oscillator lead
     expect([...result.sourceMap.lines.keys()]).toEqual([1, 2, 3, 6, 7, 8]);
   });
 
-  it('accepts every named Clarity chord and keeps repeated root attacks separate', () => {
+  it('accepts every named HOT MIX chord and keeps repeated root attacks separate', () => {
     const names = CHORD_DEFINITIONS.map(c => c.name);
     const result = parser.parse(['loop shapes', ...names.map(name => '  note g3 chord ' + name)].join('\n'));
     expect(result.errors).toEqual([]);

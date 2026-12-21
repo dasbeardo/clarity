@@ -17,7 +17,7 @@
 
   <p class="lede">Almost every number in HOT MIX can move. Write <code>modulation</code> and a source under the number, four spaces in.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sawtooth
   pitch 0
@@ -39,7 +39,7 @@ lfo vibrato
   </ul>
   <p>Under <code>volume</code> an lfo makes tremolo. A square wave jumps between two values.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave triangle
   volume 50
@@ -54,7 +54,7 @@ lfo throb
   <h2 id="noise">Noise</h2>
   <p>A <code>noise</code> source wanders at random. A little of it on pitch makes oscillators drift like an old analogue synth.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator left
   wave sawtooth
   volume 30
@@ -78,7 +78,7 @@ noise drift
   <h2 id="depth">How much: depth</h2>
   <p>Scale a modulation with <code>*</code>. <code>modulation vibrato * 0.5</code> moves half as far. The amount can be a variable, so one slider sets how much.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 variable wobble = 0.5 [0, 1]
 
 oscillator lead
@@ -100,7 +100,7 @@ lfo vibrato
     <li><code>pressure</code>: aftertouch, how hard a held key is pressed down, 0 to 1. Keyboards that send it per key move only that key's notes. See <a href="./midi.html#aftertouch">aftertouch</a>.</li>
   </ul>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sawtooth
   volume 50
@@ -117,7 +117,7 @@ oscillator lead
   <h2 id="modulating-modulators">Modulating a modulator</h2>
   <p>An lfo's <code>rate</code> and <code>depth</code> can move too. Here a slow lfo speeds the vibrato up and down.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sawtooth
   pitch 0

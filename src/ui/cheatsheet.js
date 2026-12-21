@@ -195,9 +195,9 @@ function exampleValue(attrName, attr) {
  */
 export function syntaxMarkdown() {
   const lines = [
-    '# Clarity syntax reference',
+    '# HOT MIX syntax reference',
     '',
-    'A Clarity document is an indented plain-text instrument definition.',
+    'A HOT MIX document is an indented plain-text instrument definition.',
     'Components, sections and variables start at the left margin.',
     'Attributes are indented 2 spaces under their component/section;',
     'modulation lines are indented 4 spaces under the attribute they modulate.',
@@ -298,7 +298,7 @@ export function toggleCheatsheet() {
 
   const header = document.createElement('div');
   header.className = 'cheat-header';
-  header.textContent = 'clarity syntax';
+  header.textContent = 'HOT MIX syntax';
   const close = document.createElement('button');
   close.className = 'cheat-close';
   close.textContent = '✕';

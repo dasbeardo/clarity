@@ -20,7 +20,7 @@
   <h2 id="strum">Strum</h2>
   <p><code>mode strum</code> plays the chord's notes one after another. <code>strum</code> is the gap between them in milliseconds, and <code>direction</code> is <code>up</code>, <code>down</code>, <code>updown</code> or <code>random</code>. A quick tap still plays the whole strum.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator string
   wave triangle
   volume 50
@@ -48,7 +48,7 @@ play
     <li><code>gate</code>: how long each note sounds, as a percent of its step.</li>
   </ul>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator pluck
   wave square
   volume 40
@@ -73,7 +73,7 @@ play
   <p>Arpeggios and bass lines step on one shared grid of <code>master</code> <code>tempo</code>, the same one a loop uses. A key you press starts on the next step, so two hands, a bass line and a loop all stay together. Change chords while an arpeggio runs and it keeps its place in the pattern.</p>
   <p><code>sync off</code>, under <code>play</code> or <code>bass</code>, starts the pattern the moment the key goes down instead, free of the grid.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator pluck
   wave square
   volume 40
@@ -95,7 +95,7 @@ play
   <h2 id="named-plays">Named plays</h2>
   <p>To have one oscillator hold the chord while another arpeggiates it, give the arpeggio a name: <code>play sparkle</code>. An oscillator with <code>play sparkle</code> follows it. The rest follow the main <code>play</code> section. A named play takes anything it leaves out from the main one.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator pad
   wave triangle
   volume 35
@@ -124,7 +124,7 @@ play sparkle
   </ul>
   <p>The bass is played by oscillators with <code>plays bass</code> or <code>plays both</code>. Give the chord and the bass different sounds with <code>plays chord</code> and <code>plays bass</code>.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator keys
   wave triangle
   volume 40
@@ -147,7 +147,7 @@ bass
   octave -2
   rhythm 1/4
 </pre>
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator keys
   wave triangle
   volume 35

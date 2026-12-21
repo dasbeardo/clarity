@@ -17,7 +17,7 @@
 
   <p class="lede">One clock runs everything that keeps time: arpeggios, bass rhythms, loops and songs, and delays and lfos written in bars. Set it with <code>tempo</code> under <code>master</code>, in beats per minute.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator pluck
   wave square
   volume 35
@@ -41,7 +41,7 @@ play
     <li>Tempo can be a <a href="./variables.html">variable</a>, so a slider or a MIDI knob can set it.</li>
   </ul>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 variable speed = 112 [60, 180]
 
 oscillator pluck
@@ -67,7 +67,7 @@ play
   </ul>
   <p>A beat is a quarter of a bar. Change the tempo and these change with it. A plain number keeps its old meaning: <code>time 300</code> is 300 milliseconds and <code>rate 5</code> is 5 hertz. A delay still stops at 2000 ms, however long the length.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator pluck
   wave square
   volume 40

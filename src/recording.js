@@ -70,7 +70,7 @@ export function joinBlocks(blocks, channelCount = 2) {
 }
 
 const WORKLET = `
-class ClarityPcmTap extends AudioWorkletProcessor {
+class HotmixPcmTap extends AudioWorkletProcessor {
   constructor() { super(); this.on = true; this.port.onmessage = () => { this.on = false; }; }
   process(inputs) {
     const input = inputs[0];
@@ -82,7 +82,7 @@ class ClarityPcmTap extends AudioWorkletProcessor {
     return this.on;
   }
 }
-registerProcessor('clarity-pcm-tap', ClarityPcmTap);
+registerProcessor('hotmix-pcm-tap', HotmixPcmTap);
 `;
 
 const tapLoaded = new WeakSet();
@@ -101,7 +101,7 @@ export async function startPcmCapture(ctx, source) {
         try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
         tapLoaded.add(ctx);
       }
-      const node = new AudioWorkletNode(ctx, 'clarity-pcm-tap', {
+      const node = new AudioWorkletNode(ctx, 'hotmix-pcm-tap', {
         numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit',
       });
       node.port.onmessage = (e) => blocks.push(e.data);
@@ -145,8 +145,8 @@ export function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** "clarity-2026-12-20-14-05-09" (local time), the stem of a recording's file name */
+/** "hotmix-2026-12-20-14-05-09" (local time), the stem of a recording's file name */
 export function recordingStem(date = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
-  return `clarity-${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}-${p(date.getHours())}-${p(date.getMinutes())}-${p(date.getSeconds())}`;
+  return `hotmix-${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}-${p(date.getHours())}-${p(date.getMinutes())}-${p(date.getSeconds())}`;
 }

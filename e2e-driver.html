@@ -13,12 +13,12 @@ async function run() {
   const win = frame.contentWindow;
 
   // Wait for app init
-  for (let i = 0; i < 100 && !win.clarityEditor; i++) await sleep(100);
-  if (!win.clarityEditor) { report('boot', false, 'clarityEditor never appeared'); return done(); }
+  for (let i = 0; i < 100 && !win.hotmixEditor; i++) await sleep(100);
+  if (!win.hotmixEditor) { report('boot', false, 'hotmixEditor never appeared'); return done(); }
   report('boot', true);
   await sleep(300);
 
-  const view = win.clarityEditor;
+  const view = win.hotmixEditor;
   const doc = () => view.state.doc.toString();
 
   // A G3 on the computer keyboard and a G3 from another source must
@@ -185,8 +185,8 @@ async function run() {
     const r1 = panel.getBoundingClientRect();
     const movedOk = panel.style.left !== '' &&
       Math.abs(r1.left - (r0.left - 120)) < 5 && Math.abs(r1.top - (r0.top - 50)) < 5;
-    // (chats are stored under clarity.claude-chats since the panel kept several)
-    const persisted = (JSON.parse(win.localStorage.getItem('clarity.claude-chats') || '{}').pos || null) !== null;
+    // (chats are stored under hotmix.claude-chats since the panel kept several)
+    const persisted = (JSON.parse(win.localStorage.getItem('hotmix.claude-chats') || '{}').pos || null) !== null;
     report('claude panel drags + persists', movedOk && persisted,
       `dx=${(r1.left - r0.left).toFixed(0)} dy=${(r1.top - r0.top).toFixed(0)} persisted=${persisted}`);
     fab.click();

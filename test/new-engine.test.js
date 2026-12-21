@@ -56,14 +56,14 @@ const MASTER_FX = lines(
 describe('The new engine', () => {
   it('builds its own filter and reverb on the master chain', () => {
     const { ctx } = setup(MASTER_FX);
-    expect(kinds(ctx)).toContain('worklet:clarity-filter');
-    expect(kinds(ctx)).toContain('worklet:clarity-reverb');
+    expect(kinds(ctx)).toContain('worklet:hotmix-filter');
+    expect(kinds(ctx)).toContain('worklet:hotmix-reverb');
     expect(kinds(ctx)).not.toContain('convolver');
-    const filter = ctx.created.find(n => n.kind === 'worklet:clarity-filter');
+    const filter = ctx.created.find(n => n.kind === 'worklet:hotmix-filter');
     expect(filter.options.processorOptions.mode).toBe('lowpass');
     expect(filter.parameters.get('frequency').value).toBe(1200);
     expect(filter.parameters.get('resonance').value).toBe(6);
-    const room = ctx.created.find(n => n.kind === 'worklet:clarity-reverb');
+    const room = ctx.created.find(n => n.kind === 'worklet:hotmix-reverb');
     expect(room.parameters.get('decay').value).toBe(2.5);
   });
 
@@ -85,8 +85,8 @@ describe('The new engine', () => {
     const before = ctx.created.length;
     parser.parse(MASTER_FX.replace('frequency 1200', 'frequency 800').replace('decay 2500', 'decay 4000'));
     expect(engine.applySnapshot()).toBe(false);
-    const filter = ctx.created.find(n => n.kind === 'worklet:clarity-filter');
-    const room = ctx.created.find(n => n.kind === 'worklet:clarity-reverb');
+    const filter = ctx.created.find(n => n.kind === 'worklet:hotmix-filter');
+    const room = ctx.created.find(n => n.kind === 'worklet:hotmix-reverb');
     expect(filter.parameters.get('frequency').lastTarget).toBe(800);
     expect(room.parameters.get('decay').lastTarget).toBe(4);
     expect(ctx.created.length).toBe(before);
@@ -94,7 +94,7 @@ describe('The new engine', () => {
 
   it('switching engines rebuilds the chain, and the old processors are told to stop', () => {
     const { ctx, engine } = setup(MASTER_FX);
-    const oldFilter = ctx.created.find(n => n.kind === 'worklet:clarity-filter');
+    const oldFilter = ctx.created.find(n => n.kind === 'worklet:hotmix-filter');
     _setChosen('classic');
     vi.useFakeTimers();
     expect(engine.applySnapshot()).toBe(true);
@@ -116,7 +116,7 @@ describe('The new engine', () => {
     );
     const { ctx, engine } = setup(doc);
     const handle = engine.noteOn(60);
-    const filters = ctx.created.filter(n => n.kind === 'worklet:clarity-filter');
+    const filters = ctx.created.filter(n => n.kind === 'worklet:hotmix-filter');
     expect(filters.length).toBe(1);
     engine.noteOff(handle);
     // the browser reports the oscillator ended once the release has run
@@ -134,7 +134,7 @@ describe('The new engine', () => {
       'oscillator tone',
     );
     const { ctx, parser, engine } = setup(doc);
-    const drive = ctx.created.find(n => n.kind === 'worklet:clarity-drive');
+    const drive = ctx.created.find(n => n.kind === 'worklet:hotmix-drive');
     expect(drive.parameters.get('amount').value).toBe(60);
     parser.parse(doc.replace('amount 60', 'amount 90'));
     engine.applySnapshot();

@@ -3,11 +3,11 @@ import { EditorState } from '@codemirror/state';
 import { insertNewlineAndIndent } from '@codemirror/commands';
 import { indentOnInput, indentUnit, syntaxTree } from '@codemirror/language';
 import { classHighlighter, highlightTree } from '@lezer/highlight';
-import { clarityLanguage } from '../src/editor/language.js';
+import { hotmixLanguage } from '../src/editor/language.js';
 import { formatDocument } from '../src/editor/format.js';
 
 function typed(text) {
-  let state = EditorState.create({ extensions: [clarityLanguage, indentUnit.of('  '), indentOnInput()] });
+  let state = EditorState.create({ extensions: [hotmixLanguage, indentUnit.of('  '), indentOnInput()] });
   for (const char of text) {
     if (char === '\n') insertNewlineAndIndent({ state, dispatch: tr => { state = tr.state; } });
     else state = state.update(state.replaceSelection(char), { userEvent: 'input.type' }).state;
@@ -18,7 +18,7 @@ function typed(text) {
 describe('Song notation in CodeMirror', () => {
   it('keeps the count, unit and track references separate, even for a track named beat', () => {
     const doc = 'song # intro\n  2 bars high-light beat\n  1 bar keys\n\n  3 beats high-light # break\n  1 beat beat';
-    const state = EditorState.create({ doc, extensions: [clarityLanguage] });
+    const state = EditorState.create({ doc, extensions: [hotmixLanguage] });
     const tokens = [];
     highlightTree(syntaxTree(state), classHighlighter, (from, to, cls) => {
       tokens.push([state.sliceDoc(from, to), cls]);

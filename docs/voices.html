@@ -22,7 +22,7 @@
     <li><code>width</code>: how far the copies spread left and right, 0 to 100. <code>width 0</code> keeps them in the centre. 100 unless set.</li>
   </ul>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sawtooth
   volume 30
@@ -36,7 +36,7 @@ oscillator lead
   <h2 id="mono">One note at a time</h2>
   <p><code>voices</code> under <code>master</code> is <code>poly</code> by default: every key you hold sounds. <code>voices mono</code> plays one note at a time, the newest key. Play legato, pressing a new key before letting go of the last, and the note moves to the new pitch without starting again. Let go of the new key and it returns to the one still held.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator bass
   wave sawtooth
   volume 40
@@ -49,7 +49,7 @@ master
   <h2 id="glide">Glide</h2>
   <p><code>glide</code> under <code>master</code> is the time, in milliseconds, a new note takes to slide from the pitch of the last one. <code>0</code>, the default, jumps straight there. Glide works in poly too, but it is most at home with <code>voices mono</code>.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave square
   volume 35
@@ -74,7 +74,7 @@ master
     <li><code>full</code>: every note at full velocity, however you play.</li>
   </ul>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator keys
   wave triangle
   volume 45

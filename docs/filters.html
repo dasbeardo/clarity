@@ -28,7 +28,7 @@
   <h2 id="bands">Bands</h2>
   <p>A bandpass or notch can be written by where its band starts and ends, with <code>low</code> and <code>high</code>:</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sawtooth
   volume 40
@@ -43,7 +43,7 @@ master
 
   <p>Or by its centre and how wide it is, with <code>frequency</code> and <code>width</code> in octaves. A modulation on <code>frequency</code> sweeps the whole band and keeps its width. A modulation on <code>width</code>, <code>low</code> or <code>high</code> moves just that: the band breathes wider and narrower, or one edge moves while the other stays.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sawtooth
   volume 40
@@ -66,7 +66,7 @@ master
   <h2 id="master-filter">On the whole instrument</h2>
   <p>A filter does nothing until something names it. Name it under <code>master</code> with <code>filter</code> and everything you play goes through it. Master can take several, heard in the order you write them: <code>filter warm thin</code>, or one <code>filter</code> line each.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sawtooth
   volume 40
@@ -84,7 +84,7 @@ master
   <h2 id="own-filter">On each note</h2>
   <p>Name the filter under an oscillator instead, and each note that oscillator plays gets a filter of its own. An <a href="./envelopes.html#envelope-component">envelope</a> on the frequency then sweeps every key press separately, the classic synth pluck.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sawtooth
   filter tone
@@ -102,7 +102,7 @@ envelope sweep
   <h2 id="key-tracking">Brighter higher up</h2>
   <p>Real instruments get brighter as they go up. The built-in source <code>key</code> is the note's distance from middle C in octaves. Under a per-note filter's frequency, it opens the filter for high notes and closes it for low ones.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 oscillator lead
   wave sawtooth
   filter tone
@@ -115,7 +115,7 @@ lowpass tone
   <h2 id="moving">A filter that moves</h2>
   <p>A slow lfo under the frequency makes the sound breathe on its own. A <a href="./variables.html">variable</a> with a range gives the cutoff a slider and lets a <a href="./midi.html#knobs">MIDI knob</a> drive it.</p>
 
-  <pre class="clarity">
+  <pre class="hotmix">
 variable cutoff = 1200 [200, 6000]
 
 oscillator pad

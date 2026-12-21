@@ -1,5 +1,5 @@
 /**
- * Clarity's DSP, from the Rust crate in dsp/, as WebAssembly. The module's
+ * HOT MIX's DSP, from the Rust crate in dsp/, as WebAssembly. The module's
  * bytes are in ./kernel.wasm.js (built by `npm run build:dsp`), so this
  * loads anywhere without fetching: the AudioWorklet, the iPhone app, the
  * tests.

@@ -17,13 +17,13 @@ const make = (name, mode) => {
   return node;
 };
 const params = {
-  'clarity-filter': { frequency: Float32Array.of(800), resonance: Float32Array.of(1) },
-  'clarity-reverb': { decay: Float32Array.of(1.5) },
-  'clarity-drive': { amount: Float32Array.of(25) },
+  'hotmix-filter': { frequency: Float32Array.of(800), resonance: Float32Array.of(1) },
+  'hotmix-reverb': { decay: Float32Array.of(1.5) },
+  'hotmix-drive': { amount: Float32Array.of(25) },
 };
 
 describe('worklet processors stay alive until told to stop', () => {
-  for (const name of ['clarity-filter', 'clarity-reverb', 'clarity-drive']) {
+  for (const name of ['hotmix-filter', 'hotmix-reverb', 'hotmix-drive']) {
     it(`${name} keeps running through long silence between notes`, () => {
       const node = make(name, 'lowpass');
       const sound = [[block().fill(0.5), block().fill(0.5)]];

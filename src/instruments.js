@@ -1,14 +1,14 @@
 /**
  * Saved instruments: named documents in localStorage, for fast save and
- * switch. The working document still autosaves separately (clarity.doc);
+ * switch. The working document still autosaves separately (hotmix.doc);
  * this is the user's library of named instruments.
  *
  * Work with no name is never thrown away: before a share link, a starter
  * or another instrument replaces it, it is kept here as "untitled, Dec 17"
  * (see keepUnnamed).
  */
-const LIBRARY_KEY = 'clarity.instruments';
-const CURRENT_KEY = 'clarity.currentInstrument';
+const LIBRARY_KEY = 'hotmix.instruments';
+const CURRENT_KEY = 'hotmix.currentInstrument';
 
 // A null-prototype map, so a name like "__proto__" or "constructor" is
 // just a name
