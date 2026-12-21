@@ -41,6 +41,7 @@ export const APP_COMMANDS = [
     ['Decrease Line Spacing', 'Less space between lines. Cmd/Ctrl + [.'],
     ['Toggle Top Bar', 'Show or hide the bar along the top.'],
     ['Toggle Ruled Panes', 'One open sheet, or three panes divided by rules.'],
+    ['Night', 'Light ink on dark paper, or back to day. Also the day/night button in the top bar.'],
   ]],
   ['help', [
     ['Help', 'What HOT MIX is and where to start.'],

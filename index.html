@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="ruled.css">
   <!-- The window-size layout, set before the first paint (see src/ui/layout.js) -->
   <script>document.documentElement.dataset.layout = innerWidth < 600 ? 'player' : innerWidth < 900 ? 'tabs' : 'wide';</script>
+  <script>try { const n = new URLSearchParams(location.search).get('night'), s = localStorage.getItem('hotmix.night'); if (n !== null ? n !== '0' : s ? s === 'on' : matchMedia('(prefers-color-scheme: dark)').matches) { document.documentElement.dataset.night = ''; document.querySelector('meta[name="theme-color"]').content = '#161513'; } } catch {}</script>
   <script>try { document.documentElement.dataset.mode = localStorage.getItem('hotmix.phoneMode') || 'play'; } catch { document.documentElement.dataset.mode = 'play'; }</script>
 </head>
 <body>
@@ -46,6 +47,7 @@
       <button data-action="starters" title="Open a starter instrument">starters</button>
       <button data-action="commands" title="Everything HOT MIX can do (Cmd/Ctrl-P, or / on an empty line)">commands</button>
       <a href="./docs/" target="_blank" rel="noopener" title="Guide and reference, in a new tab">docs</a>
+      <button data-action="night" class="night-toggle" title="Switch between day and night">night</button>
       <button data-action="help" title="About HOT MIX, help and shortcuts">help</button>
       <button data-action="claude" title="Chat with Claude about this instrument">claude</button>
     </nav>

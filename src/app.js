@@ -40,7 +40,7 @@ import { toggleHelp } from './ui/help.js';
 import { initClaudePanel } from './ui/claude-panel.js';
 import { readoutHTML, chordHTML } from './ui/readout.js';
 import { tempoOf } from './engine/resolve.js';
-import { initTheme, themeCommands, themeIsDark, currentTheme, onThemeApplied, setClassicLook } from './ui/themes.js';
+import { initTheme, themeCommands, themeIsDark, currentTheme, onThemeApplied, setClassicLook, nightOn, setNight } from './ui/themes.js';
 import { mountWordmarks } from './ui/wordmark.js';
 import { sectionColors } from './ui/section-colors.js';
 import { sectionColorHighlight, refreshSectionColors } from './editor/section-colors.js';
@@ -1565,7 +1565,13 @@ function wireTopBar() {
     themes: () => openPalette('Theme:'),
     help: () => toggleHelp(),
     claude: () => document.getElementById('claude-fab')?.click(),
+    night: () => setNight(!nightOn()),
   };
+  // The button names where it takes you: "night" by day, "day" by night
+  const nightButton = document.querySelector('.topbar-links [data-action="night"]');
+  const labelNight = () => { if (nightButton) nightButton.textContent = nightOn() ? 'day' : 'night'; };
+  labelNight();
+  onThemeApplied(labelNight);
   document.querySelector('.topbar-links')?.addEventListener('click', (e) => {
     const action = e.target.closest('button')?.dataset.action;
     if (actions[action]) actions[action]();
@@ -1587,6 +1593,11 @@ function createAppEditor(initialDoc) {
       name: 'Play or Stop Loop',
       description: 'Space when the keyboard is focused',
       run: () => sequencer.toggle(),
+    },
+    {
+      name: 'Night',
+      description: 'Switch between day and night (light ink on dark paper)',
+      run: () => setNight(!nightOn()),
     },
     {
       name: 'Help',

@@ -50,6 +50,63 @@ export const RISO_THEMES = [
 // one per sounding voice, and offset copies behind the setting being
 // changed. style.css styles :root[data-theme="ruled"].
 export const RULED_THEME = { id: 'ruled', name: 'Ruled', ruled: true };
+// Night (Nick, Dec 21): the ruled look with the paper and ink swapped:
+// warm near-black paper, warm off-white ink. Only what differs from
+// RULED_TOKENS is here; ruled.css has the same values for first paint.
+// It follows the system until the topbar button picks day or night;
+// ?night=1 or ?night=0 sets it for one visit.
+const NIGHT_KEY = 'hotmix.night';
+export const NIGHT_TOKENS = {
+  '--paper': '#161513',
+  '--ink': '#ece9e2',
+  '--spot-blend': 'screen',
+  '--bg-deep': '#161513',
+  '--bg-surface': '#161513',
+  '--bg-raised': '#161513',
+  '--border': '#ece9e2',
+  '--border-strong': '#ece9e2',
+  '--edge': '#ece9e2',
+  '--text': '#ece9e2',
+  '--text-body': '#c4c0b8',
+  '--text-muted': '#949088',
+  '--text-faint': '#949088',
+  '--text-off': '#6c6862',
+  '--accent': '#ece9e2',
+  '--accent-soft': 'rgba(236, 0, 140, 0.28)',
+  '--accent-warm-soft': 'rgba(236, 0, 140, 0.22)',
+  '--syntax-keyword': '#ece9e2',
+  '--syntax-number': '#c4c0b8',
+  '--syntax-string': '#c4c0b8',
+  '--syntax-name': '#ece9e2',
+  '--syntax-comment': '#949088',
+  '--syntax-link': '#ff4fb0',
+  '--syntax-attr': '#c4c0b8',
+  '--module-source': '#ece9e2',
+  '--module-modulator': '#ece9e2',
+  '--module-processor': '#ece9e2',
+  '--module-trigger': '#ece9e2',
+  '--module-variable': '#949088',
+};
+
+const darkQuery = () => (typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null);
+
+/** Is night on: the saved choice, else the system's. */
+export function nightOn() {
+  const param = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('night') : null;
+  if (param !== null) return param !== '0';
+  let saved = null;
+  try { saved = localStorage.getItem(NIGHT_KEY); } catch (e) { /* best-effort */ }
+  if (saved === 'on') return true;
+  if (saved === 'off') return false;
+  return !!darkQuery()?.matches;
+}
+
+/** Choose day or night and keep the choice. */
+export function setNight(on) {
+  try { localStorage.setItem(NIGHT_KEY, on ? 'on' : 'off'); } catch (e) { /* best-effort */ }
+  applyTheme(current?.id || DEFAULT_THEME, { persist: false });
+}
+
 export const RULED_TOKENS = {
   '--paper': '#f5f3ee',
   '--ink': '#000000',
@@ -222,7 +279,7 @@ const listeners = new Set();
 /** Is this theme a dark one (light text on a dark ground)? */
 export function themeIsDark(theme) {
   if (!theme) return false;
-  if (theme.ruled) return false;
+  if (theme.ruled) return nightOn();
   return theme.paper ? luminance(theme.paper) < 0.2 : theme.id === 'dark';
 }
 
@@ -253,14 +310,19 @@ export function applyTheme(id, { persist = true } = {}) {
 
   if (theme.ruled) {
     root.dataset.theme = 'ruled';
-    for (const [name, value] of Object.entries(RULED_TOKENS)) root.style.setProperty(name, value);
-    root.style.colorScheme = 'light';
+    const night = nightOn();
+    if (night) root.dataset.night = ''; else delete root.dataset.night;
+    const tokens = night ? { ...RULED_TOKENS, ...NIGHT_TOKENS } : RULED_TOKENS;
+    for (const [name, value] of Object.entries(tokens)) root.style.setProperty(name, value);
+    root.style.colorScheme = night ? 'dark' : 'light';
   } else if (theme.paper) {
+    delete root.dataset.night;
     root.dataset.theme = 'riso';
     const tokens = risoTokens(theme);
     for (const [name, value] of Object.entries(tokens)) root.style.setProperty(name, value);
     root.style.colorScheme = themeIsDark(theme) ? 'dark' : 'light';
   } else {
+    delete root.dataset.night;
     root.dataset.theme = theme.id;
     root.style.colorScheme = theme.id;
     loadClassicFont();
@@ -268,7 +330,7 @@ export function applyTheme(id, { persist = true } = {}) {
 
   current = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = (theme.ruled ? RULED_TOKENS['--paper'] : theme.paper) || getComputedStyle(root).getPropertyValue('--bg-deep').trim() || meta.content;
+  if (meta) meta.content = (theme.ruled ? (nightOn() ? NIGHT_TOKENS : RULED_TOKENS)['--paper'] : theme.paper) || getComputedStyle(root).getPropertyValue('--bg-deep').trim() || meta.content;
   if (persist) {
     try { localStorage.setItem(STORAGE_KEY, theme.id); } catch (e) { /* best-effort */ }
   }
@@ -317,6 +379,12 @@ export function setClassicLook(on) {
 
 /** Saved theme, unless ?theme= names one for this visit. */
 export function initTheme() {
+  // With no choice saved, night follows the system as it changes
+  darkQuery()?.addEventListener?.('change', () => {
+    let saved = null;
+    try { saved = localStorage.getItem(NIGHT_KEY); } catch (e) { /* ignore */ }
+    if (!saved && current) applyTheme(current.id, { persist: false });
+  });
   if (!THEMES_ENABLED) return applyTheme(DEFAULT_THEME, { persist: false });
   const param = new URLSearchParams(location.search).get('theme');
   if (param && findTheme(param)) return applyTheme(param, { persist: false });

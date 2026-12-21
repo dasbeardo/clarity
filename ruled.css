@@ -53,6 +53,41 @@
   color-scheme: light;
 }
 
+/* Night: the same look with paper and ink swapped (src/ui/themes.js,
+   NIGHT_TOKENS, sets these inline; here for the first paint) */
+:root[data-theme="ruled"][data-night] {
+  --paper: #161513;
+  --ink: #ece9e2;
+  --spot-blend: screen;
+  --bg-deep: #161513;
+  --bg-surface: #161513;
+  --bg-raised: #161513;
+  --border: #ece9e2;
+  --border-strong: #ece9e2;
+  --edge: #ece9e2;
+  --text: #ece9e2;
+  --text-body: #c4c0b8;
+  --text-muted: #949088;
+  --text-faint: #949088;
+  --text-off: #6c6862;
+  --accent: #ece9e2;
+  --accent-soft: rgba(236, 0, 140, 0.28);
+  --accent-warm-soft: rgba(236, 0, 140, 0.22);
+  --syntax-keyword: #ece9e2;
+  --syntax-number: #c4c0b8;
+  --syntax-string: #c4c0b8;
+  --syntax-name: #ece9e2;
+  --syntax-comment: #949088;
+  --syntax-link: #ff4fb0;
+  --syntax-attr: #c4c0b8;
+  --module-source: #ece9e2;
+  --module-modulator: #ece9e2;
+  --module-processor: #ece9e2;
+  --module-trigger: #ece9e2;
+  --module-variable: #949088;
+  color-scheme: dark;
+}
+
 /* Parts only the ruled look shows */
 :root:not([data-theme="ruled"]) .logo-cell,
 :root:not([data-theme="ruled"]) .topbar-meta,
