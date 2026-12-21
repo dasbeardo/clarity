@@ -277,7 +277,7 @@
 :root[data-theme="ruled"] .note-display {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   grid-template-rows: auto 1fr;
   align-items: start;
   gap: 0 16px;
@@ -331,15 +331,19 @@
 :root[data-theme="ruled"] .midi-status,
 :root[data-theme="ruled"] .controller-open {
   position: static;
-  grid-column: 2;
+  grid-row: 1;
   justify-self: end;
+  margin-right: 0;
   font-family: var(--font-ui);
   font-size: var(--label-size);
   font-weight: 400;
   color: var(--text-muted);
+  white-space: nowrap;
 }
-:root[data-theme="ruled"] .engine-switch { grid-row: 1; }
-:root[data-theme="ruled"] .note-display > :is(.midi-status, .controller-open):not([hidden]) { grid-row: 1; margin-right: 0; }
+/* one column each, so they sit side by side; a long device name is cut short */
+:root[data-theme="ruled"] .midi-status { grid-column: 2; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+:root[data-theme="ruled"] .controller-open { grid-column: 3; }
+:root[data-theme="ruled"] .engine-switch { grid-column: 4; }
 :root[data-theme="ruled"] .engine-switch:hover { color: var(--ink); }
 
 /* --------------------------------------------------------------------------

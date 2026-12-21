@@ -672,7 +672,8 @@ function renderMIDIStatus() {
   const el = document.getElementById('midi-status');
   if (!el) return;
   el.hidden = !midiDeviceLabel;
-  const text = midiActivity ? `${midiDeviceLabel} · ${midiActivity}` : midiDeviceLabel;
+  // What just moved comes first: a narrow pane cuts the end, and the device name can go
+  const text = midiActivity ? `${midiActivity} · ${midiDeviceLabel}` : midiDeviceLabel;
   if (el.textContent !== text) el.textContent = text;
 }
 function showMIDIActivity(text) {
