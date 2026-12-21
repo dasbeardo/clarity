@@ -2980,3 +2980,12 @@ body {
   cursor: pointer;
 }
 .hear-strip.active { background: var(--text); color: var(--bg-deep); }
+
+/* A phone is an instrument here: no double-tap zoom anywhere on the page
+   (between the keys too, where two quick taps zoomed Safari in); pinching
+   still zooms. A long press on a key doesn't select its label. */
+:root[data-layout="player"],
+:root[data-layout="player"] body { touch-action: manipulation; }
+:root[data-layout="player"] .keyboard-strip,
+:root[data-layout="player"] .mode-bar,
+:root[data-layout="player"] .hear-strip { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
