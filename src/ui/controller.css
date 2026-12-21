@@ -107,14 +107,14 @@
 }
 
 .ctl { cursor: pointer; outline: none; }
-.ctl-num { font-size: 4.2px; }
-.ctl-corner { text-anchor: start !important; font-size: 3.4px; }
-.ctl-name { font-size: 3.8px; }
-.ctl-caption { font-size: 3.4px; }
+.ctl-num { font-size: calc(4.2px * var(--ctl-scale, 1)); }
+.ctl-corner { text-anchor: start !important; font-size: calc(3.4px * var(--ctl-scale, 1)); }
+.ctl-name { font-size: calc(3.8px * var(--ctl-scale, 1)); }
+.ctl-caption { font-size: calc(3.4px * var(--ctl-scale, 1)); }
 .ctl-mark { stroke: var(--text-muted); stroke-width: 0.6; }
 
 .ctl-key.black .ctl-hit { fill: var(--text-faint); }
-.ctl-key .ctl-caption { font-size: 3.2px; }
+.ctl-key .ctl-caption { font-size: calc(3.2px * var(--ctl-scale, 1)); }
 
 /* Bound: the section's colour */
 .ctl.bound .ctl-hit {

@@ -157,7 +157,10 @@ function drawKeys(k) {
 
 export function drawingSVG(controller) {
   const shown = controller.controls.filter(k => !k.bank || k.bank === (bank || controller.banks?.[0]?.id));
-  return `<svg class="ctl-svg" viewBox="-2 -2 ${controller.width + 4} ${controller.height + 4}" xmlns="http://www.w3.org/2000/svg">
+  // Lettering is sized in millimetres for a 355 mm controller; a wider one
+  // is drawn smaller, so its lettering grows to stay the same size on screen
+  const scale = Math.max(1, controller.width / 355);
+  return `<svg class="ctl-svg" style="--ctl-scale:${scale.toFixed(2)}" viewBox="-2 -2 ${controller.width + 4} ${controller.height + 4}" xmlns="http://www.w3.org/2000/svg">
     <rect class="ctl-body" x="0" y="0" width="${controller.width}" height="${controller.height}"/>
     ${shown.map(drawControl).join('')}
   </svg>`;

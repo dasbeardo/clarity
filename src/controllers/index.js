@@ -3,9 +3,11 @@
  * src/controllers/README.md) and add one line to the list below.
  */
 import arturiaMiniLabMk2 from './arturia-minilab-mk2.js';
+import mAudioKeystation61es from './m-audio-keystation-61es.js';
 
 export const CONTROLLERS = [
   arturiaMiniLabMk2,
+  mAudioKeystation61es,
 ];
 
 /** The drawing for a MIDI port name, or null when none matches */
