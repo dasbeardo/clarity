@@ -476,6 +476,36 @@ class InstanceStore {
   }
 
   /**
+   * The pads and keys held now, in the order pressed (Nick, Dec 21):
+   * while one is held, a variable its section sets is that value for
+   * everything sounding, and lets go with it. Kept across re-parses: a
+   * pad stays held while the text is edited.
+   */
+  setHeldScopes(scopes) {
+    this._held = [...scopes];
+  }
+
+  /** The value a held pad or key gives the variable (the last pressed wins), else undefined */
+  heldVariable(name) {
+    const held = this._held || [];
+    for (let i = held.length - 1; i >= 0; i--) {
+      const trigger = this.components.triggers[held[i]];
+      if (trigger?.variableOverrides?.hasOwnProperty(name)) return trigger.variableOverrides[name];
+      const own = this.variables.triggers[held[i]];
+      if (own?.hasOwnProperty(name)) return typeof own[name] === 'object' ? own[name].value : own[name];
+    }
+    return undefined;
+  }
+
+  /** Does this section hold settings of its own (variables it sets, or components)? */
+  holdsSettings(scopeKey) {
+    const trigger = this.components.triggers[scopeKey];
+    if (trigger && Object.keys(trigger.variableOverrides || {}).length) return true;
+    if (Object.keys(this.variables.triggers[scopeKey] || {}).length) return true;
+    return Object.values(this.getTriggerScopedComponents(scopeKey)).some(bucket => Object.keys(bucket || {}).length > 0);
+  }
+
+  /**
    * Resolve a variable value with scope chain
    * @param {string} name - Variable name
    * @param {string} scopeKey - Current scope key (null for global)

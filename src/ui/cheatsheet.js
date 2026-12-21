@@ -33,6 +33,7 @@ const GENERAL = [
   ['key 1\n  chord minor\nkey 2\n  chord dominant7', 'hold both for one chord (minor7); a chord lasts as long as its note, and another chord key changes it'],
   ['key c1\n  chord minor', 'a MIDI keyboard key, by its note, held as a chord key'],
   ['cc 20\n  chord minor7', 'a controller button (a CC) held as a chord key'],
+  ['pad 1\n  variable vibrato_depth = 40', 'held, a pad or key sets the variable for everything sounding; let go, it goes back'],
   ['play\n  mode arp\n  sync off', 'arpeggios and bass lines step together on the beat of master tempo, from the next step; sync off starts them at the key press'],
   ['bass\n  mode walk', 'a walking bass through the chord, each fourth step a semitone into the root'],
   ['display\n  front pink\n  slices colors', "Terrain's colours: the front slice's fill, and a palette colour for each slice (or name them: slices pink blue)"],

@@ -82,6 +82,28 @@ key f
   pitch 200
 </pre>
 
+  <h2 id="hold-a-setting">Holding a setting</h2>
+  <p>A key can also switch a setting on while it is held. Set a variable inside its section: while the key is down, everything that uses the variable takes the key's value, notes already sounding included, and it goes back the moment you let go. Here <kbd>f</kbd> is a vibrato button:</p>
+
+  <pre class="hotmix" data-hold="key_f">
+variable vibrato_depth = 0 [0, 60]
+
+oscillator lead
+  wave sawtooth
+  volume 40
+  pitch 0
+    modulation vibrato
+
+lfo vibrato
+  rate 6
+  depth vibrato_depth
+
+key f
+  variable vibrato_depth = 40
+</pre>
+
+  <p>Any setting a variable gives can be held this way: a filter's cutoff, an effect's mix, a volume. With two keys held, the one pressed last wins. A component written inside a key section, such as a <code>delay</code>, goes on the notes you start while the key is held, and stays with them until they end.</p>
+
   <p>The key names are the playing keys: the letters, <kbd>,</kbd> <kbd>.</kbd> <kbd>/</kbd> <kbd>;</kbd> and the digits. See <a href="./keyboard.html">the computer keyboard</a>. MIDI pads work the same way; see <a href="./midi.html#pads">pads</a>. So do a MIDI keyboard's keys, named by note (<code>key c1</code>), and controller buttons (<code>cc 20</code>); see <a href="./midi.html#chord-keys">chord keys on a controller</a>.</p>
 
   <h2 id="note-sections">One note: note sections</h2>

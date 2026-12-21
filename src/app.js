@@ -601,6 +601,9 @@ function holdModifier(scope, down) {
   } else {
     activeModifierScopes.delete(scope);
   }
+  // The variables it sets switch on (or back off) for what is sounding now
+  instanceStore.setHeldScopes(activeModifierScopes);
+  if (instanceStore.holdsSettings(scope)) audioEngine?.applySnapshot();
 }
 
 function isChordScope(scope) {
@@ -914,9 +917,11 @@ function pressKey(key) {
   }
 
   // A key with trigger definitions is a modifier: it plays no note but
-  // its actions apply to notes played while it is held
+  // its actions apply to notes played while it is held, and the variables
+  // it sets apply to everything sounding until it is let go
   const keyScope = `key_${key}`;
-  const isModifier = instanceStore.collectActions(keyScope).length > 0 || isChordKey(key);
+  const isModifier = instanceStore.collectActions(keyScope).length > 0 || isChordKey(key)
+    || instanceStore.holdsSettings(keyScope);
   if (isModifier) {
     holdModifier(keyScope, true);
     return true;

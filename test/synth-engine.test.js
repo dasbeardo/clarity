@@ -343,3 +343,20 @@ describe('The synth engine', () => {
     expect(patch.oscillators[0].filter.resonance).toBeCloseTo(octavesToQ(2), 6);
   });
 });
+
+describe('A held pad on the synth engine', () => {
+  it('sends the sounding notes a new patch while held, and the old one when let go', () => {
+    const doc = lines('variable vib_depth = 0 [0, 60]', 'oscillator a', '  wave sine', '  pitch 0', '    modulation vib',
+      'lfo vib', '  rate 5', '  depth vib_depth', 'pad 1', '  variable vib_depth = 40');
+    const { engine, store } = setup(doc);
+    engine.noteOn(60);
+    const sent = () => ofKind(engine, 'patch').length;
+    const before = sent();
+    store.setHeldScopes(['pad_1']);
+    engine.applySnapshot();
+    expect(sent()).toBe(before + 1);
+    store.setHeldScopes([]);
+    engine.applySnapshot();
+    expect(sent()).toBe(before + 2);
+  });
+});

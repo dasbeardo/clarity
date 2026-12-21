@@ -30,10 +30,17 @@ function resolveSingle(store, value, scopeKey) {
   return resolveUnclamped(store, value, scopeKey);
 }
 
+// A variable as it sounds now: a held pad or key that sets it wins
+// (instance-store.js, heldVariable), else the document's value
+function liveVariable(store, name, scopeKey) {
+  const held = store.heldVariable?.(name);
+  return held !== undefined ? held : store.resolveVariable(name, scopeKey);
+}
+
 function resolveUnclamped(store, value, scopeKey) {
 
   if (typeof value === 'object' && value.type === 'variable_ref') {
-    return store.resolveVariable(value.value, scopeKey);
+    return liveVariable(store, value.value, scopeKey);
   }
 
   // `1/8 bar`: a length that follows master tempo
@@ -43,7 +50,7 @@ function resolveUnclamped(store, value, scopeKey) {
 
   if (typeof value === 'object' && value.type === 'expression') {
     const resolver = (varName) => {
-      const resolved = store.resolveVariable(varName, scopeKey);
+      const resolved = liveVariable(store, varName, scopeKey);
       if (resolved === null || resolved === undefined) return null;
       return (typeof resolved === 'object' && 'value' in resolved) ? resolved.value : resolved;
     };

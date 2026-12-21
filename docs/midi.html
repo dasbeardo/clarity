@@ -89,7 +89,7 @@ cc 76
   <p>To find a knob's number, turn it and read the readout under <strong>playing</strong>: it shows <code>cc 74 · 63</code>, the number and the value. Numbers run from 0 to 127. Many keyboards send <code>cc 1</code> from the mod wheel.</p>
 
   <h2 id="pads">Pads</h2>
-  <p>Drum pads that send on MIDI channel 10 are pads 1 to 16, starting from note 36. A <code>pad</code> section works like a <a href="./chords.html#chord-keys">chord key</a>: hold the pad and play roots on the keys. A pad without a section plays its note.</p>
+  <p>Drum pads that send on MIDI channel 10 are pads 1 to 16, starting from note 36. A <code>pad</code> section works like a <a href="./chords.html#chord-keys">chord key</a>: hold the pad and play roots on the keys. A pad without a section plays its note. A pad can also <a href="./chords.html#hold-a-setting">hold a setting</a>: a variable set in its section takes that value while the pad is down, for every note sounding.</p>
 
   <pre class="hotmix" data-hold="pad_1">
 oscillator keys
@@ -103,6 +103,23 @@ pad 2
 pad 9
   chord major
   mode strum
+</pre>
+
+  <pre class="hotmix" data-hold="pad_1">
+variable vibrato_depth = 0 [0, 60]
+
+oscillator keys
+  wave triangle
+  volume 40
+  pitch 0
+    modulation vibrato
+
+lfo vibrato
+  rate 6
+  depth vibrato_depth
+
+pad 1
+  variable vibrato_depth = 40
 </pre>
 
   <h2 id="chord-keys">Chord keys on a controller</h2>
