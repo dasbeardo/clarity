@@ -48,6 +48,16 @@ export function initLayout({ starters = [], onStop } = {}) {
   const more = document.getElementById('topbar-more');
   const hear = document.getElementById('hear-strip');
 
+  // No zoom on a touch screen: this is an instrument. The viewport tag stops
+  // it on Android and stops Safari zooming into the editor when it's tapped;
+  // Safari ignores the tag for pinches, so its gesture events are cancelled.
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+    document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+  }
+  document.addEventListener('touchmove', (e) => {
+    if (e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+
   function showMode(mode) {
     if (!MODES.includes(mode)) mode = 'play';
     root.dataset.mode = mode;
