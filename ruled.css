@@ -424,7 +424,6 @@
   color: var(--text-muted);
 }
 :root[data-theme="ruled"] .module-card.focus-pulse { animation: none; }
-:root[data-theme="ruled"] .module-card.focus-pulse h2 .module-name { text-shadow: var(--split); }
 
 /* A cell */
 :root[data-theme="ruled"] .slider-container,
