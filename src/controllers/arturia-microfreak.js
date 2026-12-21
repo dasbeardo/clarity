@@ -11,10 +11,11 @@
  * knob sends a different number on yours, open the drawing and move it:
  * the drawing learns it.
  */
-const knob = (id, label, cc, x, y) => ({ id, kind: 'knob', label, cc, x, y, w: 16, h: 16 });
+// Knob centres, read off a photo of the top face (600 px across 311 mm)
+const knob = (id, label, cc, cx, cy) => ({ id, kind: 'knob', label, cc, x: cx - 8, y: cy - 8, w: 16, h: 16 });
 
-const TOP = 34;     // oscillator and filter row
-const BOTTOM = 84;  // cycling envelope, arp, lfo and envelope row
+const MIDDLE = 61;  // glide, oscillator, filter and cycling envelope row
+const LOWER = 96;   // arp, lfo and envelope row
 
 export default {
   id: 'arturia-microfreak',
@@ -24,30 +25,31 @@ export default {
   width: 311,
   height: 233,
   controls: [
-    knob('glide', 'glide', 5, 16, TOP),
-    knob('type', 'type', 9, 128, TOP),
-    knob('wave', 'wave', 10, 158, TOP),
-    knob('timbre', 'timbre', 12, 188, TOP),
-    knob('shape', 'shape', 13, 218, TOP),
-    knob('cutoff', 'cutoff', 23, 253, TOP),
-    knob('resonance', 'reso', 83, 283, TOP),
+    // the top row (matrix, preset, volume) sends nothing
+    knob('glide', 'glide', 5, 22, MIDDLE),
+    knob('type', 'type', 9, 53, MIDDLE),
+    knob('wave', 'wave', 10, 73, MIDDLE),
+    knob('timbre', 'timbre', 12, 93, MIDDLE),
+    knob('shape', 'shape', 13, 115, MIDDLE),
+    knob('cutoff', 'cutoff', 23, 158, MIDDLE),
+    knob('resonance', 'reso', 83, 179, MIDDLE),
+    knob('rise', 'rise', 102, 223, MIDDLE),
+    knob('fall', 'fall', 103, 246, MIDDLE),
+    knob('hold', 'hold', 28, 269, MIDDLE),
+    knob('amount', 'amount', 24, 293, MIDDLE),
 
-    knob('rise', 'rise', 102, 16, BOTTOM),
-    knob('fall', 'fall', 103, 44, BOTTOM),
-    knob('hold', 'hold', 28, 72, BOTTOM),
-    knob('amount', 'amount', 24, 100, BOTTOM),
-    knob('arp-rate', 'arp', 91, 138, BOTTOM),
-    knob('lfo-rate', 'lfo', 93, 168, BOTTOM),
-    knob('attack', 'attack', 105, 203, BOTTOM),
-    knob('decay', 'decay', 106, 230, BOTTOM),
-    knob('sustain', 'sustain', 29, 257, BOTTOM),
-    knob('filter-amount', 'filter', 26, 284, BOTTOM),
+    knob('arp-rate', 'arp', 91, 112, LOWER),
+    knob('lfo-rate', 'lfo', 93, 182, LOWER),
+    knob('attack', 'attack', 105, 228, LOWER),
+    knob('decay', 'decay', 106, 249, LOWER),
+    knob('sustain', 'sustain', 29, 269, LOWER),
+    knob('filter-amount', 'filter', 26, 293, LOWER),
 
-    // the touch strip bends pitch; the keyboard's Hold button sends sustain
-    { id: 'pitch', kind: 'strip', label: 'bend', bend: true, x: 12, y: 126, w: 110, h: 12 },
-    { id: 'hold-button', kind: 'pedal', label: 'hold', cc: 64, x: 134, y: 126, w: 30, h: 12 },
+    // above the keys: Hold at the far left (it sends sustain), the bend strip on the right
+    { id: 'hold-button', kind: 'pedal', label: 'hold', cc: 64, x: 9, y: 122, w: 14, h: 14 },
+    { id: 'pitch', kind: 'strip', label: 'bend', bend: true, x: 166, y: 121, w: 140, h: 15 },
 
     // 25 touch keys, C3 to C5 with the octave buttons centred
-    { id: 'keys', kind: 'keys', from: 48, to: 72, x: 12, y: 150, w: 287, h: 74 },
+    { id: 'keys', kind: 'keys', from: 48, to: 72, x: 5, y: 148, w: 301, h: 80 },
   ],
 };
