@@ -1,0 +1,26 @@
+name: Tests
+
+# Deploys are done by Cloudflare (Workers Builds on the "hotmix" Worker,
+# see wrangler.jsonc), which also runs the tests before each build. This
+# runs them on GitHub too, so a broken push shows here.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
