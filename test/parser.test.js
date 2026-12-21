@@ -245,6 +245,13 @@ describe('Pad scopes', () => {
     const below = parse(['master', '  bend -3']);
     expect(JSON.stringify(below.warnings)).toMatch(/below the range/);
   });
+
+  it('takes envelope times past the slider: the slider ends at 2 or 5 s, a time may be longer', () => {
+    const result = parse(['master', '  attack 3000', '  release 12000']);
+    expect(result.warnings || []).toEqual([]);
+    expect(store.getTriggerAttribute('master', 'attack')).toBe(3000);
+    expect(store.getTriggerAttribute('master', 'release')).toBe(12000);
+  });
 });
 
 describe('Named play sections', () => {

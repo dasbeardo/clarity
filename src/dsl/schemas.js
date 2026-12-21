@@ -203,6 +203,7 @@ const COMPONENT_SCHEMAS = {
         type: AttributeType.TIME_MS,
         min: 0,
         max: 2000,
+        openAbove: true, // the slider's end; any longer time can be written
         step: 10,
         default: undefined,
         inherits: 'master',
@@ -216,6 +217,7 @@ const COMPONENT_SCHEMAS = {
         type: AttributeType.TIME_MS,
         min: 0,
         max: 2000,
+        openAbove: true, // the slider's end; any longer time can be written
         step: 10,
         default: undefined,
         inherits: 'master',
@@ -241,6 +243,7 @@ const COMPONENT_SCHEMAS = {
         type: AttributeType.TIME_MS,
         min: 0,
         max: 5000,
+        openAbove: true, // the slider's end; any longer time can be written
         step: 10,
         default: undefined,
         inherits: 'master',
@@ -454,6 +457,7 @@ const COMPONENT_SCHEMAS = {
         type: AttributeType.TIME_MS,
         min: 0,
         max: 2000,
+        openAbove: true, // the slider's end; any longer time can be written
         step: 10,
         default: 100,
         description: 'Attack time',
@@ -466,6 +470,7 @@ const COMPONENT_SCHEMAS = {
         type: AttributeType.TIME_MS,
         min: 0,
         max: 2000,
+        openAbove: true, // the slider's end; any longer time can be written
         step: 10,
         default: 100,
         description: 'Decay time',
@@ -489,6 +494,7 @@ const COMPONENT_SCHEMAS = {
         type: AttributeType.TIME_MS,
         min: 0,
         max: 5000,
+        openAbove: true, // the slider's end; any longer time can be written
         step: 50,
         default: 500,
         description: 'Release time',
@@ -803,6 +809,7 @@ const TRIGGER_SCHEMAS = {
         type: AttributeType.TIME_MS,
         min: 0,
         max: 2000,
+        openAbove: true, // the slider's end; any longer time can be written
         step: 10,
         default: 100,
         description: 'Master attack time',
@@ -815,6 +822,7 @@ const TRIGGER_SCHEMAS = {
         type: AttributeType.TIME_MS,
         min: 0,
         max: 2000,
+        openAbove: true, // the slider's end; any longer time can be written
         step: 10,
         default: 100,
         description: 'Master decay time',
@@ -838,6 +846,7 @@ const TRIGGER_SCHEMAS = {
         type: AttributeType.TIME_MS,
         min: 0,
         max: 5000,
+        openAbove: true, // the slider's end; any longer time can be written
         step: 10,
         default: 500,
         description: 'Master release time',
