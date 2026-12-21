@@ -785,6 +785,21 @@ const CHORD_ABBR = {
   diminished7: 'dim7', major6: '6', minor6: 'm6', major9: 'maj9', minor9: 'm9',
 };
 
+// On a phone the chord keys share one row of 80 columns: whatever number
+// there are, they fill it edge to edge (style.css reads --chord-col)
+const NUMBER_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+function spreadChordKeys() {
+  const keys = NUMBER_KEYS
+    .map((k) => document.querySelector(`#virtual-keyboard .key-label[data-key="${k}"]`))
+    .filter((el) => el?.classList.contains('has-definition'));
+  NUMBER_KEYS.forEach((k) => document.querySelector(`#virtual-keyboard .key-label[data-key="${k}"]`)?.style.removeProperty('--chord-col'));
+  keys.forEach((el, i) => {
+    const from = Math.round((i * 80) / keys.length) + 1;
+    const to = Math.round(((i + 1) * 80) / keys.length) + 1;
+    el.style.setProperty('--chord-col', `${from} / ${to}`);
+  });
+}
+
 function markDefinedKeys() {
   for (const el of document.querySelectorAll('.key-label[data-key]')) {
     const scope = `key_${el.dataset.key}`;
@@ -803,6 +818,7 @@ function markDefinedKeys() {
     if (midi !== undefined) el.dataset.note = midiName(midi);
     el.title = chord ? `chord ${chord}` : (mode ? `mode ${mode}` : '');
   }
+  spreadChordKeys();
 }
 
 function midiName(midi) {

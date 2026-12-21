@@ -738,12 +738,9 @@
   border: var(--rule);
   font-family: var(--font-ui);
 }
-:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label:is([data-key="f"], [data-key="h"], [data-key="l"], [data-key="q"], [data-key="e"]):not(.active):not(.has-definition) {
-  background: none;
-  border-color: var(--ink);
-  border-width: 1px 1px 4px;
-}
+
 :root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label.active::after { color: var(--ink); }
+:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label.active { color: transparent; }
 :root[data-theme="ruled"][data-layout="player"] .octave-shift button { border: var(--rule); background: none; }
 :root[data-theme="ruled"][data-layout="player"] .keyboard-strip { background: none; border-bottom: var(--rule-bold); }
 /* the phone's header: the logo, then the links on their own row */
@@ -752,13 +749,31 @@
 :root[data-theme="ruled"][data-layout="player"] .topbar-links {
   grid-column: 1 / -1;
   justify-content: space-between;
-  padding: 8px 0 10px;
-  border-top: var(--rule);
+  padding: 0 0 10px;
+  border-top: 0;
   gap: 0;
 }
 :root[data-theme="ruled"][data-layout="player"] .topbar-links button,
 :root[data-theme="ruled"][data-layout="player"] .topbar-links a { padding: 0; font-size: 14px; }
-:root[data-theme="ruled"][data-layout="player"] .player-starters { margin: 0; padding: 0 16px; border-bottom: var(--rule); }
+:root[data-theme="ruled"][data-layout="player"] .player-starters { margin: 0; padding: 0; border-bottom: 0; }
+:root[data-theme="ruled"][data-layout="player"] .player-bar { padding: 4px 0 8px; margin-bottom: 4px; border-bottom: var(--rule); }
+:root[data-theme="ruled"][data-layout="player"] .player-bar .octave-shift { gap: 0; font-size: 13px; color: var(--text-muted); }
+:root[data-theme="ruled"][data-layout="player"] .player-bar .octave-shift button { min-width: 36px; min-height: 36px; font-size: 18px; color: var(--ink); }
+:root[data-theme="ruled"][data-layout="player"] .player-bar #octave-value { padding: 0 8px; font-variant-numeric: tabular-nums; }
+:root[data-theme="ruled"][data-layout="player"] .keyboard-side { display: none; }
+/* the sharps solid, as on a piano */
+:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label:is([data-key="f"], [data-key="h"], [data-key="l"], [data-key="q"], [data-key="e"]):not(.active) {
+  background: var(--ink);
+  border-color: var(--ink);
+  border-width: 1px;
+}
+:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label:is([data-key="f"], [data-key="h"], [data-key="l"], [data-key="q"], [data-key="e"]):not(.active)::after { color: #ffffff; opacity: 0.85; }
+:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label:is([data-key="f"], [data-key="h"], [data-key="l"], [data-key="q"], [data-key="e"]).active { background: var(--magenta); border-color: var(--magenta); }
+/* one margin: the header, the text and the keys start 16px in */
+:root[data-theme="ruled"][data-layout="player"] .keyboard-strip { padding-inline: 16px; }
+:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label:is([data-key="1"], [data-key="d"]) { margin-left: 0; }
+:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label[data-key="t"] { margin-right: 0; }
+:root[data-theme="ruled"][data-layout="player"] #parameters .cm-content { padding-left: 4px; }
 :root[data-theme="ruled"][data-layout="player"] .left-pane { border-left: 0; }
 
 /* --------------------------------------------------------------------------

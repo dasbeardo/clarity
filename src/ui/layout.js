@@ -34,6 +34,9 @@ export function initLayout({ starters = [] } = {}) {
   const root = document.documentElement;
   const tabs = document.querySelector('.pane-tabs');
   const starterRow = document.getElementById('player-starters');
+  const playerBar = document.querySelector('.player-bar');
+  const octave = document.querySelector('.octave-shift');
+  const octaveHome = octave?.parentElement;
 
   function showPane(pane) {
     if (!PANES.includes(pane)) pane = 'text';
@@ -53,6 +56,12 @@ export function initLayout({ starters = [] } = {}) {
     root.dataset.layout = next;
     if (tabs) tabs.hidden = next !== 'tabs';
     if (starterRow) starterRow.hidden = next !== 'player';
+    // On a phone the octave control sits at the end of the starters' row
+    // rather than on a row of its own
+    if (octave && playerBar && octaveHome) {
+      const home = next === 'player' ? playerBar : octaveHome;
+      if (octave.parentElement !== home) home.append(octave);
+    }
     window.dispatchEvent(new Event('resize'));
   }
 

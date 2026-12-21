@@ -2304,6 +2304,19 @@ body {
 }
 .player-starters::-webkit-scrollbar { display: none; }
 .player-starters[hidden] { display: none; }
+/* The row they sit in, with the octave control at its end (phone only) */
+.player-bar { display: none; }
+:root[data-layout="player"] .player-bar { display: flex; align-items: center; gap: var(--space-3); }
+:root[data-layout="player"] .player-bar .player-starters {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  border-bottom: 0;
+  /* a name cut off by the edge fades rather than stopping mid-letter */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+:root[data-layout="player"] .player-bar .octave-shift { flex: none; display: flex; align-items: center; }
 .player-starters button {
   flex: none;
   background: none;
@@ -2369,7 +2382,7 @@ body {
 :root[data-layout="player"] #virtual-keyboard .key-label:is([data-key="1"], [data-key="2"], [data-key="3"], [data-key="4"], [data-key="5"], [data-key="6"], [data-key="7"], [data-key="8"], [data-key="9"], [data-key="0"]) {
   display: flex;
   grid-row: 1;
-  grid-column: span 8;
+  grid-column: var(--chord-col, span 8);
   height: 44px;
 }
 /* a number key with no section is just a high note: not on a phone */

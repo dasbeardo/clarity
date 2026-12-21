@@ -170,7 +170,10 @@
   <!-- Keyboard strip: chord keys first, then every note key low to high.
        On a phone: the starters, the chord keys, then one octave -->
   <footer class="keyboard-strip">
-    <nav id="player-starters" class="player-starters" aria-label="Starters" hidden></nav>
+    <!-- Phone: the starters, and the octave control moved in beside them (src/ui/layout.js) -->
+    <div class="player-bar">
+      <nav id="player-starters" class="player-starters" aria-label="Starters" hidden></nav>
+    </div>
     <div id="virtual-keyboard" tabindex="0" aria-label="Keyboard: play with your computer keys; Escape goes back to the editor">
       <div class="keyboard-side">
         <div class="keyboard-hint" aria-hidden="true"><span class="hint-idle">click,<br>then play</span><span class="hint-playing">playing<br>esc: back</span></div>
