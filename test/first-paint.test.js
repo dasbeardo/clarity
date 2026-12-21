@@ -25,7 +25,7 @@ describe('first paint', () => {
   it('the page starts in the default theme', () => {
     expect(theme.ruled).toBe(true);
     expect(html).toMatch(/<html[^>]*data-theme="ruled"/);
-    expect(html).toContain('<meta name="theme-color" content="#ffffff">');
+    expect(html).toContain('<meta name="theme-color" content="#f5f3ee">');
   });
 
   it("the stylesheet's ruled block is the default theme's tokens", () => {

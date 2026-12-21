@@ -12,7 +12,7 @@
    ========================================================================== */
 
 :root[data-theme="ruled"] {
-  --paper: #ffffff;
+  --paper: #f5f3ee;
   --ink: #000000;
   --spot: #ec008c;
   --spot-blend: multiply;
@@ -20,9 +20,9 @@
   --magenta: #ec008c;
   --yellow: #ffde00;
   --split: -2px -1px 0 #00aeef, 2px 1px 0 #ec008c, 0.5px 2.5px 0 #ffde00;
-  --bg-deep: #ffffff;
-  --bg-surface: #ffffff;
-  --bg-raised: #ffffff;
+  --bg-deep: #f5f3ee;
+  --bg-surface: #f5f3ee;
+  --bg-raised: #f5f3ee;
   --border: #000000;
   --border-strong: #000000;
   --edge: #000000;
@@ -73,7 +73,8 @@
   --chord-size: 88px;
 }
 
-/* Flat: nothing rounded, nothing casts a shadow */
+/* Flat: nothing rounded, nothing casts a shadow (the colour squares,
+   below, keep a corner of --corner) */
 :root[data-theme="ruled"] *,
 :root[data-theme="ruled"] *::before,
 :root[data-theme="ruled"] *::after {
@@ -767,7 +768,7 @@
   border-color: var(--ink);
   border-width: 1px;
 }
-:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label:is([data-key="f"], [data-key="h"], [data-key="l"], [data-key="q"], [data-key="e"]):not(.active)::after { color: #ffffff; opacity: 0.85; }
+:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label:is([data-key="f"], [data-key="h"], [data-key="l"], [data-key="q"], [data-key="e"]):not(.active)::after { color: var(--paper); opacity: 0.85; }
 :root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label:is([data-key="f"], [data-key="h"], [data-key="l"], [data-key="q"], [data-key="e"]).active { background: var(--magenta); border-color: var(--magenta); }
 /* one margin: the header, the text and the keys start 16px in */
 :root[data-theme="ruled"][data-layout="player"] .keyboard-strip { padding-inline: 16px; }
@@ -857,3 +858,10 @@
 :root[data-theme="ruled"][data-layout="player"] .slider-container .choice-words button { min-height: 36px; }
 :root[data-theme="ruled"][data-layout="player"] .envelope-shape svg { margin-top: 0; width: 100%; }
 :root[data-theme="ruled"][data-layout="player"] .container > .right-pane { padding: 0; }
+
+/* The colour squares (a section's label in the text, the panel and the
+   chord keys' list): a discreet corner (Nick, Dec 21) */
+:root[data-theme="ruled"] { --corner: 2px; }
+:root[data-theme="ruled"] #parameters .cm-line.has-section-color::before,
+:root[data-theme="ruled"] .controls-section.has-section-color h2::before,
+:root[data-theme="ruled"] .compact-keys .compact-row.has-section-color label::before { border-radius: var(--corner) !important; }

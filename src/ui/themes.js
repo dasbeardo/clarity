@@ -45,13 +45,13 @@ export const RISO_THEMES = [
   { id: 'riso-mango-coral', name: 'Avion mango + Belari coral',    paper: '#15120D', ink: '#FF9F43', spot: '#FF5340' },
 ];
 
-// Ruled (Nick, Dec 20, board H2): white paper, black ink; structure is
+// Ruled (Nick, Dec 20, board H2): warm off-white paper (Dec 21), black ink; structure is
 // black hairlines only. Cyan, magenta and yellow are the only colours:
 // one per sounding voice, and offset copies behind the setting being
 // changed. style.css styles :root[data-theme="ruled"].
 export const RULED_THEME = { id: 'ruled', name: 'Ruled', ruled: true };
 export const RULED_TOKENS = {
-  '--paper': '#ffffff',
+  '--paper': '#f5f3ee',
   '--ink': '#000000',
   '--spot': '#ec008c',
   '--spot-blend': 'multiply',
@@ -60,9 +60,9 @@ export const RULED_TOKENS = {
   '--yellow': '#ffde00',
   '--split': '-2px -1px 0 #00aeef, 2px 1px 0 #ec008c, 0.5px 2.5px 0 #ffde00',
 
-  '--bg-deep': '#ffffff',
-  '--bg-surface': '#ffffff',
-  '--bg-raised': '#ffffff',
+  '--bg-deep': '#f5f3ee',
+  '--bg-surface': '#f5f3ee',
+  '--bg-raised': '#f5f3ee',
   '--border': '#000000',
   '--border-strong': '#000000',
   '--edge': '#000000',
@@ -340,7 +340,7 @@ export function themeCommands() {
       ? `${theme.ink.toLowerCase()} + ${theme.spot.toLowerCase()} on ${theme.paper.toLowerCase()}`
       : 'The original HOT MIX colours, in JetBrains Mono',
     preview: theme.ruled
-      ? { paper: '#ffffff', ink: '#000000', spot: '#ec008c', blend: 'multiply', riso: false }
+      ? { paper: '#f5f3ee', ink: '#000000', spot: '#ec008c', blend: 'multiply', riso: false }
       : theme.paper
       ? { paper: theme.paper, ink: theme.ink, spot: theme.spot, blend: luminance(theme.paper) < 0.2 ? 'screen' : 'multiply', riso: true }
       : { paper: CLASSIC_SWATCHES[theme.id][0], ink: CLASSIC_SWATCHES[theme.id][1], spot: 'transparent', blend: 'normal', riso: false },
