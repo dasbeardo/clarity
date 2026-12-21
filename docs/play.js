@@ -1,5 +1,5 @@
 /**
- * The docs' play buttons: an example plays through Clarity's own engine,
+ * The docs' play buttons: an example plays through HOT MIX's own engine,
  * in the page. One audio context and one engine serve every example; each
  * press parses that example into the engine's store first, so what you
  * hear is exactly what the text says.

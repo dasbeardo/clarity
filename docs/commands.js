@@ -25,7 +25,7 @@ export const APP_COMMANDS = [
     ['Play or Stop Loop', 'Space does the same with the keyboard focused.'],
   ]],
   ['recording', [
-    ['Start Recording', 'Record everything Clarity plays. The top bar shows the time.'],
+    ['Start Recording', 'Record everything HOT MIX plays. The top bar shows the time.'],
     ['Stop Recording & Download', 'Stop and download a compressed audio file.'],
     ['Stop Recording & Download WAV', 'Stop and download full-quality WAV.'],
   ]],
@@ -43,7 +43,7 @@ export const APP_COMMANDS = [
     ['Toggle Ruled Panes', 'One open sheet, or three panes divided by rules.'],
   ]],
   ['help', [
-    ['Help', 'What Clarity is and where to start.'],
+    ['Help', 'What HOT MIX is and where to start.'],
     ['Syntax Cheatsheet', 'Every component and section on one sheet, with the shortcuts.'],
   ]],
 ];
@@ -104,7 +104,7 @@ export function commandsHTML() {
     ${shortcutsHTML()}`;
 }
 
-/** The controllers Clarity can draw (src/controllers/index.js) */
+/** The controllers HOT MIX can draw (src/controllers/index.js) */
 export function controllersHTML() {
   return `<ul>${CONTROLLERS.map((c) => `<li><strong>${esc(c.maker)} ${esc(c.name)}</strong></li>`).join('')}
     <li>Any other device: a plain view with 25 keys, plus a knob or pad for each one you move.</li></ul>`;

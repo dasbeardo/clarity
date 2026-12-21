@@ -2,7 +2,7 @@
  * Every docs page runs this: the theme the app uses, the top line, the
  * list of pages (a column on wide screens, a menu on phones), and the
  * examples. Each `<pre class="clarity">` becomes an example with a play
- * button (Clarity's own engine, in the page) and an "open in Clarity"
+ * button (HOT MIX's own engine, in the page) and an "open in HOT MIX"
  * link made by the app's share-link encoder.
  *
  * A page that holds `<div data-generate="reference">` or
@@ -19,8 +19,9 @@ import { PAGES, REPO_URL } from './pages.js';
 const GROUPS = { start: 'start', guide: 'the language', playing: 'playing', reference: 'reference' };
 
 function here() {
+  // The host may serve /docs/filters.html as /docs/filters
   const file = location.pathname.split('/').pop() || 'index.html';
-  return file.includes('.') ? file : 'index.html';
+  return file.includes('.') ? file : `${file}.html`;
 }
 
 function escapeHTML(text) {
@@ -32,10 +33,10 @@ function buildChrome() {
   const header = document.createElement('header');
   header.className = 'docs-top';
   header.innerHTML = `
-    <a class="docs-mark" href="./" aria-label="Clarity docs, start"><span class="wordmark wordmark-sm" data-wordmark>clarity</span></a>
+    <a class="docs-mark" href="./" aria-label="HOT MIX docs, start"><img src="../hotmix-line-level-flat.svg" alt="HOT MIX" width="518" height="102"></a>
     <span class="docs-title">docs</span>
     <button class="docs-menu" aria-expanded="false" aria-controls="docs-nav">pages</button>
-    <a class="docs-app" href="../">open clarity</a>`;
+    <a class="docs-app" href="../">open HOT MIX</a>`;
 
   const nav = document.createElement('nav');
   nav.id = 'docs-nav';
@@ -79,7 +80,7 @@ function buildChrome() {
   }
 }
 
-/** Colour a Clarity block the way the editor reads it: section words, comments */
+/** Colour a HOT MIX block the way the editor reads it: section words, comments */
 export function highlight(text) {
   return text.split('\n').map((line) => {
     const hash = line.search(/(^|\s)#/);
@@ -125,7 +126,7 @@ function wireExamples() {
 
     const open = document.createElement('a');
     open.className = 'example-open';
-    open.textContent = 'open in clarity →';
+    open.textContent = 'open in HOT MIX →';
     open.href = '../';
     bar.appendChild(open);
     encodeShare(text).then((payload) => { open.href = `../#doc=${payload}`; });

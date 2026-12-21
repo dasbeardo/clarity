@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="riso">
+<html lang="en" data-theme="ruled">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Source and contributing · Clarity docs</title>
-  <meta name="description" content="Clarity's source on GitHub, how it is built, and how to add to it.">
-  <meta name="theme-color" content="#F3F1EC">
+  <title>Source and contributing · HOT MIX docs</title>
+  <meta name="description" content="HOT MIX's source on GitHub, how it is built, and how to add to it.">
+  <meta name="theme-color" content="#ffffff">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="./docs.css">
@@ -15,10 +15,10 @@
 <main class="docs-main">
   <h1>Source and contributing</h1>
 
-  <p class="lede">Clarity's source is on GitHub at <a href="https://github.com/npyati/hotmix">npyati/hotmix</a>.</p>
+  <p class="lede">HOT MIX's source is on GitHub at <a href="https://github.com/npyati/hotmix">npyati/hotmix</a>.</p>
 
   <h2 id="how-it-is-built">How it is built</h2>
-  <p>Clarity is a static site: Vite, plain JavaScript, CodeMirror for the editor and the Web Audio API for sound. Its filter, reverb and distortion run on the audio thread, written in Rust and compiled to WebAssembly. There is no backend.</p>
+  <p>HOT MIX is a static site: Vite, plain JavaScript, CodeMirror for the editor and the Web Audio API for sound. Its filter, reverb and distortion run on the audio thread, written in Rust and compiled to WebAssembly. There is no backend.</p>
   <p>The rule the code is built around is that the text is the instrument. Every edit parses the whole document again, and the sound, the panel and the editor's colours are all drawn from the result. <a href="https://github.com/npyati/hotmix/blob/main/ARCHITECTURE.md">ARCHITECTURE.md</a> walks through the modules and how a line of text becomes sound.</p>
 
   <h2 id="schemas">One source for the language</h2>

@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="riso">
+<html lang="en" data-theme="ruled">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Envelopes and inheritance · Clarity docs</title>
+  <title>Envelopes and inheritance · HOT MIX docs</title>
   <meta name="description" content="Attack, decay, sustain and release, set once on master and inherited by every oscillator unless it sets its own.">
-  <meta name="theme-color" content="#F3F1EC">
+  <meta name="theme-color" content="#ffffff">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="./docs.css">
@@ -53,8 +53,10 @@ master
   release 200
 </pre>
 
+  <p>The panel draws the shape beside the four numbers: the rise, the fall to the sustain level, the level held while the key is down, and the fade after you let go. It redraws as you change any of them. Sustain is a level, not a time: it lasts as long as you hold the key.</p>
+
   <h2 id="inheritance">Elements inherit unless set</h2>
-  <p>This is a rule throughout Clarity. An oscillator without its own <code>attack</code>, <code>decay</code>, <code>sustain</code> or <code>release</code> uses master's. Set one on the oscillator and only that one changes. With the cursor in the oscillator, the panel shows each value it takes from master, marked <em>from master</em>; moving one writes the line into the oscillator. In the full panel these rows fold into one line.</p>
+  <p>This is a rule throughout HOT MIX. An oscillator without its own <code>attack</code>, <code>decay</code>, <code>sustain</code> or <code>release</code> uses master's. Set one on the oscillator and only that one changes. With the cursor in the oscillator, the panel shows each value it takes from master, marked <em>from master</em>; moving one writes the line into the oscillator. In the full panel these rows fold into one line.</p>
 
   <pre class="clarity">
 master

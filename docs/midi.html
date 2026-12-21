@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="riso">
+<html lang="en" data-theme="ruled">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MIDI and controllers · Clarity docs</title>
-  <meta name="description" content="Play Clarity from a MIDI keyboard, map knobs to variables with cc, and hold pads for chords.">
-  <meta name="theme-color" content="#F3F1EC">
+  <title>MIDI and controllers · HOT MIX docs</title>
+  <meta name="description" content="Play HOT MIX from a MIDI keyboard, map knobs to variables with cc, and hold pads for chords.">
+  <meta name="theme-color" content="#ffffff">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="./docs.css">
@@ -15,9 +15,9 @@
 <main class="docs-main">
   <h1>MIDI and controllers</h1>
 
-  <p class="lede">Plug in a MIDI keyboard, choose <strong>Connect MIDI</strong> in the commands, and play. Clarity listens to every connected device, and picks up a device plugged in later.</p>
+  <p class="lede">Plug in a MIDI keyboard, choose <strong>Connect MIDI</strong> in the commands, and play. HOT MIX listens to every connected device, and picks up a device plugged in later.</p>
 
-  <p>The browser asks for permission the first time. Once you have allowed it, Clarity connects by itself on later visits. MIDI works in Chrome, Edge and Firefox. Safari does not support it.</p>
+  <p>The browser asks for permission the first time. Once you have allowed it, HOT MIX connects by itself on later visits. The browser remembers this per address, so a new address asks once more. MIDI works in Chrome, Edge and Firefox. Safari does not support it.</p>
 
   <h2 id="keys">Keys, velocity and the pedal</h2>
   <ul>
@@ -45,7 +45,7 @@ master
 </pre>
 
   <h2 id="aftertouch">Aftertouch</h2>
-  <p>Many keyboards send pressure as you press down on a key you already hold. In Clarity it is the modulation source <code>pressure</code>, from 0 to 1. A keyboard that sends pressure for each key moves only that key's notes; one that sends it for the whole keyboard moves them all.</p>
+  <p>Many keyboards send pressure as you press down on a key you already hold. In HOT MIX it is the modulation source <code>pressure</code>, from 0 to 1. A keyboard that sends pressure for each key moves only that key's notes; one that sends it for the whole keyboard moves them all.</p>
 
   <pre class="clarity">
 oscillator lead
@@ -125,14 +125,14 @@ cc 20
   <p>The <strong>MIDI Controller</strong> starter, in <strong>starters</strong>, sets up chords on pads, knobs on four variables and vibrato on the mod wheel. Change its <code>cc</code> numbers to match your controller.</p>
 
   <h2 id="controllers">Controller drawings</h2>
-  <p>Choose <strong>Controller</strong> in the commands, or the <strong>controller</strong> link under <strong>playing</strong> once a device is connected. Clarity draws your controller. Click a part of the drawing to choose what it drives, and Clarity writes it into the text:</p>
+  <p>Choose <strong>Controller</strong> in the commands, or the <strong>controller</strong> link under <strong>playing</strong> once a device is connected. HOT MIX draws your controller. Click a part of the drawing to choose what it drives, and HOT MIX writes it into the text:</p>
   <ul>
     <li>a knob, fader, strip or pedal writes a <code>cc</code> section with <code>controls</code>, ready for you to name a variable;</li>
     <li>a pad writes a <code>pad</code> section;</li>
     <li>a key writes a <code>note</code> section, such as <code>note c4</code>;</li>
     <li>the pitch strip or wheel sets master's <code>bend</code>.</li>
   </ul>
-  <p>Moving a control on the hardware lights it in the drawing. If it sends a different number from the factory one, Clarity learns the new number for this browser.</p>
+  <p>Moving a control on the hardware lights it in the drawing. If it sends a different number from the factory one, HOT MIX learns the new number for this browser.</p>
   <p>Drawn so far:</p>
   <div data-generate="controllers"><p>The list of controllers loads with the page.</p></div>
 

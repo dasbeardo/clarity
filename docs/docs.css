@@ -10,12 +10,12 @@ body.docs {
   display: block;
   background: var(--bg-deep);
   color: var(--text);
-  font-family: 'Archivo Variable', var(--font-ui);
+  font-family: var(--font-ui);
   font-size: 17px;
   line-height: 1.6;
   --docs-code: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   --docs-nav-width: 250px;
-  --bubble: var(--spray-yellow);
+  --bubble: var(--yellow, var(--spray-yellow));
 }
 
 /* Top line: the wordmark, "docs", and the way back to the app */
@@ -32,16 +32,17 @@ body.docs {
   border-bottom: 2px solid var(--ink, var(--edge));
 }
 .docs-mark { display: block; color: inherit; text-decoration: none; }
-.docs-mark [data-wordmark] svg { height: 34px; }
+.docs-mark img { display: block; height: 30px; width: auto; }
 .docs-title {
-  font-family: 'Fredoka Variable', var(--font-ui);
-  font-weight: 650;
-  font-size: 24px;
+  font-family: var(--font-ui);
+  font-weight: 400;
+  font-size: 15px;
   line-height: 1;
+  color: var(--text-muted);
 }
 .docs-app,
 .docs-menu {
-  font: 500 var(--text-lg) / 1 'Archivo Variable', var(--font-ui);
+  font: 500 var(--text-lg) / 1 var(--font-ui);
   color: var(--text);
   background: none;
   border: 0;
@@ -75,12 +76,12 @@ body.docs {
   width: var(--docs-nav-width);
   overflow-y: auto;
   padding: var(--space-5) var(--space-5) var(--space-6);
-  border-right: 1px solid var(--border);
+  border-right: 2px solid var(--ink, var(--edge));
   font-size: 15px;
   line-height: 1.35;
 }
 .docs-nav h2 {
-  font: 700 var(--text-lg) / 1.2 'Archivo Variable', var(--font-ui);
+  font: 700 var(--text-lg) / 1.2 var(--font-ui);
   color: var(--text-muted);
   margin: var(--space-5) 0 var(--space-2);
 }
@@ -113,22 +114,16 @@ body.docs {
 }
 
 .docs-main h1 {
-  font-family: 'Fredoka Variable', var(--font-ui);
-  font-weight: 650;
+  font-family: var(--font-ui);
+  font-weight: 600;
   font-size: 44px;
   line-height: 1.1;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.03em;
   margin: var(--space-2) 0 var(--space-5);
   color: var(--ink, var(--text));
-  /* The panel's section titles: a bubble of colour that traces the letters */
-  text-shadow:
-    1.5px 0 0 var(--bg-deep), 1px 1px 0 var(--bg-deep), 0 1.5px 0 var(--bg-deep), -1px 1px 0 var(--bg-deep),
-    -1.5px 0 0 var(--bg-deep), -1px -1px 0 var(--bg-deep), 0 -1.5px 0 var(--bg-deep), 1px -1px 0 var(--bg-deep),
-    5px 0 0 var(--bubble), 4.6px 2px 0 var(--bubble), 3.6px 3.6px 0 var(--bubble), 2px 4.6px 0 var(--bubble),
-    0 5px 0 var(--bubble), -2px 4.6px 0 var(--bubble), 5px -2px 0 var(--bubble), 5.6px 0.8px 0 var(--bubble);
 }
 .docs-main h2 {
-  font-family: 'Fredoka Variable', var(--font-ui);
+  font-family: var(--font-ui);
   font-weight: 600;
   font-size: 28px;
   line-height: 1.2;
@@ -137,7 +132,7 @@ body.docs {
   border-top: 1px solid var(--ink, var(--edge));
 }
 .docs-main h3 {
-  font: 700 20px / 1.3 'Archivo Variable', var(--font-ui);
+  font: 700 20px / 1.3 var(--font-ui);
   margin: var(--space-6) 0 var(--space-2);
 }
 .docs-main p,
@@ -155,7 +150,7 @@ body.docs {
   font-family: var(--docs-code);
   font-size: 0.86em;
 }
-.docs-main code { background: var(--accent-soft); padding: 0 3px; }
+.docs-main code { background: rgba(0, 0, 0, 0.06); padding: 0 3px; }
 .docs-main kbd {
   border: 1px solid var(--border-strong);
   border-bottom-width: 2px;
@@ -190,7 +185,7 @@ body.docs {
 }
 .example-bar a,
 .example-bar button {
-  font: 500 15px / 1 'Archivo Variable', var(--font-ui);
+  font: 500 15px / 1 var(--font-ui);
   color: var(--text);
   background: none;
   border: 0;
@@ -240,7 +235,7 @@ body.docs {
 .ref-group { text-transform: none; }
 .ref-entry { margin: var(--space-6) 0; }
 .ref-entry h3 {
-  font-family: 'Fredoka Variable', var(--font-ui);
+  font-family: var(--font-ui);
   font-weight: 600;
   font-size: 24px;
   display: flex;
@@ -249,7 +244,7 @@ body.docs {
 }
 .ref-entry h3 a,
 .ref-attr h4 a { text-decoration: none; }
-.ref-entry h3 .ref-guide { font: 500 15px 'Archivo Variable', var(--font-ui); text-decoration: underline; text-decoration-color: var(--spot, var(--accent)); }
+.ref-entry h3 .ref-guide { font: 500 15px var(--font-ui); text-decoration: underline; text-decoration-color: var(--spot, var(--accent)); }
 .ref-header code { background: none; padding: 0; font-weight: 700; }
 .ref-attr { padding: var(--space-3) 0; border-top: 1px solid var(--border); }
 .ref-attr h4 { font: 700 17px/1.3 var(--docs-code); margin-bottom: 2px; }
@@ -327,7 +322,7 @@ body.docs {
   .kb-key { width: 31px; }
 }
 
-/* Code that isn't a Clarity example (shell commands) */
+/* Code that isn't a HOT MIX example (shell commands) */
 .docs-main > pre {
   font-family: var(--docs-code);
   font-size: 14px;
