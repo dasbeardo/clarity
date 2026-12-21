@@ -1,0 +1,15 @@
+# Response headers for every page and file, applied by Cloudflare's static
+# assets (wrangler.jsonc). Vite copies this file into dist/ unchanged.
+#
+# - HSTS: browsers use https for a year once they've seen the site. No
+#   includeSubDomains or preload, so the platform at hotmix.studio stays free
+#   to choose its own.
+# - midi=(self) keeps Web MIDI working for controllers; the rest are switched
+#   off because the app never uses them.
+# - The app may be framed only by its own pages (SAMEORIGIN).
+/*
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: midi=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()
