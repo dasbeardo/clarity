@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="author" content="Nick Pyati">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Clarity</title>
-  <meta name="description" content="Clarity is a synthesizer you play in the browser and build by writing: type a few lines and the instrument, its controls and its keyboard appear.">
+  <title>HOT MIX</title>
+  <meta name="description" content="HOT MIX is a synthesizer you play in the browser and build by writing: type a few lines and the instrument, its controls and its keyboard appear.">
   <meta name="theme-color" content="#ffffff">
-  <meta property="og:title" content="Clarity: a synthesizer you write">
+  <meta property="og:title" content="HOT MIX: a synthesizer you write">
   <meta property="og:description" content="Type a few lines and an instrument appears. Play it with your keyboard or a MIDI controller.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://play.hotmix.studio/">
   <meta property="og:image" content="https://play.hotmix.studio/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Clarity: the instrument's text on the left, its controls in the middle, a C major chord playing on the right.">
+  <meta property="og:image:alt" content="HOT MIX: the instrument's text on the left, its controls in the middle, a C major chord playing on the right.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -31,19 +31,19 @@
 <body>
   <header class="topbar">
     <!-- The logo (the ruled look); the drawn wordmark is the older looks' -->
-    <button id="logo" class="logo-cell" title="About Clarity, help and shortcuts"><img src="./hotmix-line-level-flat.svg" alt="Clarity" width="518" height="102"></button>
-    <button id="wordmark" class="wordmark overprint" data-t="clarity" data-wordmark title="About Clarity, help and shortcuts">clarity</button>
+    <button id="logo" class="logo-cell" title="About HOT MIX, help and shortcuts"><img src="./hotmix-line-level-flat.svg" alt="HOT MIX" width="518" height="102"></button>
+    <button id="wordmark" class="wordmark overprint" data-t="clarity" data-wordmark title="About HOT MIX, help and shortcuts">clarity</button>
     <div class="topbar-title">
       <span id="topbar-status" class="topbar-status" role="status" aria-live="polite"></span>
       <span id="topbar-meta" class="topbar-meta"></span>
     </div>
-    <nav class="topbar-links" aria-label="Clarity">
+    <nav class="topbar-links" aria-label="HOT MIX">
       <button data-action="loop" title="Add a loop to this instrument">+ loop</button>
       <button data-action="share" title="Copy a link that opens this exact instrument">share</button>
       <button data-action="starters" title="Open a starter instrument">starters</button>
-      <button data-action="commands" title="Everything Clarity can do (Cmd/Ctrl-P, or / on an empty line)">commands</button>
+      <button data-action="commands" title="Everything HOT MIX can do (Cmd/Ctrl-P, or / on an empty line)">commands</button>
       <a href="./docs/" target="_blank" rel="noopener" title="Guide and reference, in a new tab">docs</a>
-      <button data-action="help" title="About Clarity, help and shortcuts">help</button>
+      <button data-action="help" title="About HOT MIX, help and shortcuts">help</button>
       <button data-action="claude" title="Chat with Claude about this instrument">claude</button>
     </nav>
   </header>
@@ -62,7 +62,7 @@
 
     <!-- Left Pane: Text Editor -->
     <div class="left-pane">
-      <div class="pane-header"><button id="help-trigger" class="pane-header-btn" title="About Clarity, help and shortcuts"><span class="wordmark wordmark-sm overprint" data-t="clarity" data-wordmark>clarity</span></button></div>
+      <div class="pane-header"><button id="help-trigger" class="pane-header-btn" title="About HOT MIX, help and shortcuts"><span class="wordmark wordmark-sm overprint" data-t="clarity" data-wordmark>clarity</span></button></div>
       <div id="parameters"></div>
       <div id="parse-status" class="hidden"></div>
       <div id="doc-notice" role="status" aria-live="polite" hidden></div>
@@ -98,7 +98,7 @@
         <span id="midi-status" class="midi-status" hidden></span>
         <button type="button" id="controller-open" class="controller-open" hidden title="Draw the controller and map its knobs, pads and keys">controller</button>
         <button type="button" id="engine-switch" class="engine-switch" aria-pressed="true"
-          title="Switch between Clarity's sound engine and the classic one">synth engine</button>
+          title="Switch between the new sound engine and the classic one">synth engine</button>
       </div>
 
       <!-- All UI sections are generated dynamically from the document -->

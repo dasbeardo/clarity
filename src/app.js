@@ -1174,7 +1174,7 @@ let fileName = null;
 
 function showInstrumentName() {
   const name = library.current() || fileName;
-  document.title = name ? `${name} · Clarity` : 'Clarity';
+  document.title = name ? `${name} · HOT MIX` : 'HOT MIX';
   refreshStatus();
 }
 
