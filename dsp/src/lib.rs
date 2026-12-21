@@ -1,4 +1,4 @@
-//! Clarity's own signal processing, in one place for every platform.
+//! HOT MIX's own signal processing, in one place for every platform.
 //!
 //! The web app runs it as WebAssembly inside its AudioWorklet
 //! (`src/engine/dsp/worklet.js`); native apps link it as a static library.

@@ -1,8 +1,8 @@
 [package]
-name = "clarity-dsp"
+name = "hotmix-dsp"
 version = "0.1.0"
 edition = "2021"
-description = "Clarity's signal processing: one source for the web (WebAssembly) and native apps"
+description = "HOT MIX's signal processing: one source for the web (WebAssembly) and native apps"
 publish = false
 
 [lib]

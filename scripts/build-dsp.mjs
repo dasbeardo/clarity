@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build Clarity's DSP (the Rust crate in dsp/) to WebAssembly and write it
+ * Build HOT MIX's DSP (the Rust crate in dsp/) to WebAssembly and write it
  * into src/engine/dsp/kernel.wasm.js, which is committed: the site's build
  * doesn't need Rust. Run after changing anything in dsp/:
  *
@@ -21,7 +21,7 @@ const rustup = '/opt/homebrew/opt/rustup/bin';
 const env = { ...process.env, PATH: `${rustup}:${process.env.PATH}` };
 
 execFileSync('cargo', ['build', '--release', '--target', 'wasm32-unknown-unknown'], { cwd: crate, env, stdio: 'inherit' });
-const wasm = readFileSync(join(crate, 'target/wasm32-unknown-unknown/release/clarity_dsp.wasm'));
+const wasm = readFileSync(join(crate, 'target/wasm32-unknown-unknown/release/hotmix_dsp.wasm'));
 const base64 = wasm.toString('base64');
 const lines = base64.match(/.{1,100}/g).map(l => `  '${l}'`).join(',\n');
 

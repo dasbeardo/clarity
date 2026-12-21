@@ -4,7 +4,7 @@
 //! Each processor is made with `*_new`, which returns a pointer the caller
 //! keeps, and must be given back to `*_free` exactly once. Audio buffers
 //! are plain `f32` arrays: in WebAssembly, the caller allocates them inside
-//! the module's memory with `clarity_alloc`. A null input is silence.
+//! the module's memory with `hotmix_alloc`. A null input is silence.
 
 use crate::drive::{drive_curve, Drive};
 use crate::filter::{resonance_to_q, soft_clip, Mode, SvFilter};
@@ -36,16 +36,16 @@ unsafe fn output<'a>(ptr: *mut f32, n: u32) -> Option<&'a mut [f32]> {
 
 /// Room for `n` samples, zeroed
 #[no_mangle]
-pub extern "C" fn clarity_alloc(n: u32) -> *mut f32 {
+pub extern "C" fn hotmix_alloc(n: u32) -> *mut f32 {
     let mut buffer = vec![0.0f32; n as usize].into_boxed_slice();
     let ptr = buffer.as_mut_ptr();
     std::mem::forget(buffer);
     ptr
 }
 
-/// Give back what `clarity_alloc(n)` returned
+/// Give back what `hotmix_alloc(n)` returned
 #[no_mangle]
-pub unsafe extern "C" fn clarity_free(ptr: *mut f32, n: u32) {
+pub unsafe extern "C" fn hotmix_free(ptr: *mut f32, n: u32) {
     if !ptr.is_null() {
         drop(Box::from_raw(slice::from_raw_parts_mut(ptr, n as usize)));
     }
@@ -54,17 +54,17 @@ pub unsafe extern "C" fn clarity_free(ptr: *mut f32, n: u32) {
 // --- Shapes -----------------------------------------------------------------
 
 #[no_mangle]
-pub extern "C" fn clarity_soft_clip(x: f64) -> f64 {
+pub extern "C" fn hotmix_soft_clip(x: f64) -> f64 {
     soft_clip(x)
 }
 
 #[no_mangle]
-pub extern "C" fn clarity_resonance_to_q(mode: u32, resonance: f64) -> f64 {
+pub extern "C" fn hotmix_resonance_to_q(mode: u32, resonance: f64) -> f64 {
     resonance_to_q(Mode::from_u32(mode), resonance)
 }
 
 #[no_mangle]
-pub extern "C" fn clarity_drive_curve(x: f64, amount: f64) -> f64 {
+pub extern "C" fn hotmix_drive_curve(x: f64, amount: f64) -> f64 {
     drive_curve(x, amount)
 }
 

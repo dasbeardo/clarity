@@ -58,7 +58,7 @@ const finalizer = typeof FinalizationRegistry === 'function'
 class Buffer {
   constructor(n) {
     this.n = n;
-    this.ptr = kernel().clarity_alloc(n);
+    this.ptr = kernel().hotmix_alloc(n);
     this._memory = null;
     this._view = null;
   }
@@ -72,7 +72,7 @@ class Buffer {
     return this._view;
   }
   free() {
-    kernel().clarity_free(this.ptr, this.n);
+    kernel().hotmix_free(this.ptr, this.n);
   }
 }
 
@@ -99,17 +99,17 @@ class Native {
 
 /** A filter mode's resonance, as the language writes it, to Q */
 export function resonanceToQ(mode, resonance) {
-  return kernel().clarity_resonance_to_q(MODES[mode] ?? 0, resonance);
+  return kernel().hotmix_resonance_to_q(MODES[mode] ?? 0, resonance);
 }
 
 /** The filter's saturation: tanh-like, clamped at +-3 */
 export function softClip(x) {
-  return kernel().clarity_soft_clip(x);
+  return kernel().hotmix_soft_clip(x);
 }
 
 /** The language's distortion curve, as a function (amount 0..100) */
 export function driveCurve(x, amount) {
-  return kernel().clarity_drive_curve(x, amount);
+  return kernel().hotmix_drive_curve(x, amount);
 }
 
 /** A parameter's values for one piece of a block: one value, or one per sample */
