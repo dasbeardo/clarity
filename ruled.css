@@ -905,3 +905,24 @@
 :root[data-theme="ruled"] #parameters .cm-gutter-lint { display: none !important; } /* CodeMirror sets its gutters to flex !important */
 /* without the gutter, the text keeps room on its left for the colour squares */
 :root[data-theme="ruled"][data-layout="tabs"] #parameters .cm-content { padding-left: 28px; }
+
+/* A number on the panel opens for typing when clicked (src/ui/panel.js,
+   _editableNumber): the field is the number itself, underlined */
+.slider-value.value-editable { cursor: text; }
+.value-input {
+  font: inherit;
+  line-height: 1;
+  vertical-align: baseline;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--ink);
+  padding: 0;
+  margin: 0;
+  outline: none;
+}
+:root[data-theme="ruled"] .slider-container .slider-value:has(.value-input) { overflow: visible; }
+
+/* The envelope drawing is dragged to change it (src/ui/envelope-shape.js) */
+.envelope-shape.envelope-draggable svg { cursor: default; }
+.envelope-shape.is-dragging { user-select: none; -webkit-user-select: none; }

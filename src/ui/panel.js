@@ -224,6 +224,55 @@ class UIGenerator {
     return '';
   }
 
+  /**
+   * A click on a control's number turns it into a text field: Enter or
+   * leaving it writes the number to the text, Escape keeps the old one.
+   * bounds() gives { min, max } to hold a typed number inside (either may
+   * be undefined); locked() is true while the number comes from a
+   * variable or expression, which the text changes instead.
+   */
+  _editableNumber(valueDisplay, { current, commit, bounds = () => ({}), locked = () => false }) {
+    valueDisplay.classList.add('value-editable');
+    valueDisplay.addEventListener('click', (e) => {
+      if (locked() || valueDisplay.querySelector('input')) return;
+      e.stopPropagation();
+      const number = valueDisplay.querySelector('.value-number') || valueDisplay;
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.inputMode = 'decimal';
+      input.className = 'value-input value-number';
+      input.value = String(current());
+      input.setAttribute('aria-label', 'value');
+      const fit = () => { input.style.width = `${Math.max(1, input.value.length) + 0.3}ch`; };
+      fit();
+      const restore = () => { if (input.isConnected) input.replaceWith(number); };
+      let done = false;
+      const finish = (keep) => {
+        if (done) return;
+        done = true;
+        const typed = parseFloat(input.value.replace(/[−–]/g, '-').replace(',', '.'));
+        restore();
+        if (!keep || !Number.isFinite(typed)) return;
+        const { min, max } = bounds();
+        let value = typed;
+        if (min !== undefined && min !== null && value < Number(min)) value = Number(min);
+        if (max !== undefined && max !== null && value > Number(max)) value = Number(max);
+        if (value !== Number(current())) commit(value);
+      };
+      input.addEventListener('keydown', (ev) => {
+        ev.stopPropagation();
+        if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+        if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+      });
+      input.addEventListener('input', fit);
+      input.addEventListener('blur', () => finish(true));
+      input.addEventListener('dblclick', (ev) => ev.stopPropagation());
+      number.replaceWith(input);
+      input.focus();
+      input.select();
+    });
+  }
+
   _formatValue(value, unit) {
     if (value === null || value === undefined) return '';
     if (!unit) return `${value}`;
@@ -401,6 +450,18 @@ class UIGenerator {
     const valueDisplay = document.createElement('span');
     valueDisplay.className = 'slider-value';
     valueDisplay.textContent = value;
+
+    this._editableNumber(valueDisplay, {
+      current: () => slider.value,
+      bounds: () => {
+        const meta = this.store.getVariableMetadata(name);
+        return { min: meta?.min ?? undefined, max: meta?.max ?? undefined };
+      },
+      commit: (newValue) => {
+        valueDisplay.textContent = newValue;
+        this._updateTextFromUI('variable', name, '', newValue);
+      },
+    });
 
     slider.addEventListener('input', () => {
       if (!this.isUpdatingFromText) {
@@ -918,7 +979,9 @@ class UIGenerator {
       const minus = (n) => String(n).replace(/^-/, '−');
       range.textContent = `${minus(control.min)}–${minus(control.max)}`;
 
+      let rawNow = attrValue;
       const render = (raw, resolved) => {
+        rawNow = raw;
         const actual = this._unwrap(raw);
         const shown = resolved !== null && resolved !== undefined ? resolved : (attrSchema.default ?? 0);
         // A number past the slider's end stretches the slider to reach it
@@ -957,9 +1020,39 @@ class UIGenerator {
         });
       }
 
-      // Double-click resets to the schema default
+      // A number given by a variable: typing changes the variable itself
+      const boundVariable = () => {
+        const actual = this._unwrap(rawNow);
+        if (!actual || typeof actual !== 'object' || actual.type !== 'variable_ref') return null;
+        const meta = this.store.getVariableMetadata(actual.value);
+        return meta && typeof meta.value === 'number' ? { name: actual.value, meta } : null;
+      };
+      this._editableNumber(valueDisplay, {
+        current: () => boundVariable()?.meta.value ?? control.value,
+        locked: () => control.disabled && !boundVariable(),
+        bounds: () => {
+          const v = boundVariable();
+          if (v) return { min: v.meta.min ?? attrSchema.min, max: v.meta.max ?? (attrSchema.openAbove ? undefined : attrSchema.max) };
+          return { min: attrSchema.min, max: attrSchema.openAbove ? undefined : attrSchema.max };
+        },
+        commit: (value) => {
+          const v = boundVariable();
+          if (v) { this._updateTextFromUI('variable', v.name, '', value); return; }
+          if (attrSchema.openAbove) control.max = Math.max(attrSchema.max ?? 100, value);
+          control.value = value;
+          showValue(value);
+          this._applySliderFill(control);
+          source.hidden = true;
+          container.classList.remove('inherited');
+          onChange(value);
+        },
+      });
+
+      // Double-click resets to the schema default (not on the number,
+      // which a click opens for typing)
       if (!usesVariable && !usesExpression && attrSchema.default !== undefined) {
-        container.addEventListener('dblclick', () => {
+        container.addEventListener('dblclick', (e) => {
+          if (e.target.closest('.slider-value')) return;
           control.value = attrSchema.default;
           showValue(attrSchema.default);
           this._applySliderFill(control);
@@ -1006,7 +1099,18 @@ class UIGenerator {
   _addEnvelopeShape(section, attributes, read) {
     const stages = ['attack', 'decay', 'sustain', 'release'];
     if (!attributes || !stages.every(st => attributes[st])) return;
-    const shape = envelopeShape();
+    // A drag on the drawing moves the stage's own slider, so the text,
+    // the number and the slider's range all behave as if it were dragged
+    const stageSlider = (st) => section.querySelector(`:scope > .slider-container[data-attr="${st}"] input[type="range"]`);
+    const shape = envelopeShape('shape', {
+      onDrag: (st, value) => {
+        const slider = stageSlider(st);
+        if (!slider || slider.disabled) return;
+        slider.value = value;
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+        refresh();
+      },
+    });
     const refresh = () => {
       const values = {};
       for (const st of stages) {
