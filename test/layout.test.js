@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { layoutFor, TABS_BELOW, PLAYER_BELOW } from '../src/ui/layout.js';
+import { layoutFor, TABS_BELOW, PLAYER_BELOW, MODES } from '../src/ui/layout.js';
 import { stepOctave, shiftedNote, octaveLabel, OCTAVE_RANGE, OCTAVE_KEYS } from '../src/ui/octave.js';
 import { foldLabel } from '../src/ui/panel-layout.js';
 
@@ -32,6 +32,13 @@ describe('layout by window width', () => {
   it('has a tab for each pane and a place for the starters', () => {
     for (const pane of ['text', 'panel', 'scope']) expect(html).toContain(`data-pane="${pane}"`);
     expect(html).toContain('id="player-starters"');
+  });
+
+  it('gives a phone the three modes of the iPhone app, and stop', () => {
+    for (const mode of MODES) expect(html).toContain(`data-mode="${mode}"`);
+    expect(html).toContain('class="mode-stop"');
+    expect(html).toContain('id="hear-strip"');
+    expect(css).toMatch(/data-layout="player"\]\[data-mode="shape"\] \.container > \.middle-pane/);
   });
 
   it('sizes the page to the visible viewport, not 100vh alone', () => {

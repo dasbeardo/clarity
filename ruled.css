@@ -744,7 +744,7 @@
 :root[data-theme="ruled"][data-layout="player"] .octave-shift button { border: var(--rule); background: none; }
 :root[data-theme="ruled"][data-layout="player"] .keyboard-strip { background: none; border-bottom: var(--rule-bold); }
 /* the phone's header: the logo, then the links on their own row */
-:root[data-theme="ruled"][data-layout="player"] .topbar { grid-template-columns: auto 1fr; row-gap: 0; }
+:root[data-theme="ruled"][data-layout="player"] .topbar { grid-template-columns: auto 1fr auto; row-gap: 0; }
 :root[data-theme="ruled"][data-layout="player"] .topbar-title { border-left: 0; }
 :root[data-theme="ruled"][data-layout="player"] .topbar-links {
   grid-column: 1 / -1;
@@ -771,8 +771,6 @@
 :root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label:is([data-key="f"], [data-key="h"], [data-key="l"], [data-key="q"], [data-key="e"]).active { background: var(--magenta); border-color: var(--magenta); }
 /* one margin: the header, the text and the keys start 16px in */
 :root[data-theme="ruled"][data-layout="player"] .keyboard-strip { padding-inline: 16px; }
-:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label:is([data-key="1"], [data-key="d"]) { margin-left: 0; }
-:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label[data-key="t"] { margin-right: 0; }
 :root[data-theme="ruled"][data-layout="player"] #parameters .cm-content { padding-left: 4px; }
 :root[data-theme="ruled"][data-layout="player"] .left-pane { border-left: 0; }
 
@@ -794,3 +792,68 @@
 :root[data-theme="ruled"] .envelope-shape svg { grid-area: value; height: 72px; margin-top: 12px; }
 :root[data-theme="ruled"] .envelope-shape .envelope-line { stroke: var(--ink); }
 :root[data-theme="ruled"] .envelope-shape .envelope-fill { fill: var(--sec, var(--ink)); opacity: 1; }
+
+/* --------------------------------------------------------------------------
+   Phone modes (src/ui/layout.js), in the ruled look
+   -------------------------------------------------------------------------- */
+:root[data-theme="ruled"][data-layout="player"] .mode-bar { background: none; border-top: var(--rule); border-bottom: var(--rule); }
+:root[data-theme="ruled"][data-layout="player"] .mode-stop { border: 2px solid var(--ink); color: var(--ink); }
+/* keys: an even gap, with the outer edges on the page's margin */
+:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .keyboard-layout { margin: 0 -4px; }
+:root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label { margin: 0 4px; }
+:root[data-theme="ruled"][data-layout="player"] .player-starters { scrollbar-width: none; }
+:root[data-theme="ruled"][data-layout="player"] .player-starters::-webkit-scrollbar { display: none; }
+
+/* play: what's sounding, a line of it, large */
+:root[data-theme="ruled"][data-layout="player"] .note-display {
+  min-height: 0;
+  padding: 12px 16px;
+  border-left: 0;
+  border-bottom: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+:root[data-theme="ruled"][data-layout="player"] .note-display .note-label,
+:root[data-theme="ruled"][data-layout="player"] .note-display .engine-switch { display: none; }
+:root[data-theme="ruled"][data-layout="player"] .note-display .midi-status { grid-column: 1; grid-row: 1; }
+:root[data-theme="ruled"][data-layout="player"] .note-display .controller-open { grid-column: 2; grid-row: 1; }
+:root[data-theme="ruled"][data-layout="player"] #note-display-text { --value-size: 40px; grid-row: 2; min-height: 48px; }
+
+/* shape: every control a whole row; the number on the right, the ruler
+   across the width to slide on */
+:root[data-theme="ruled"][data-layout="player"] .middle-pane .panel-filter { padding-inline: 16px; }
+:root[data-theme="ruled"][data-layout="player"] .controls-section.module-card,
+:root[data-theme="ruled"][data-layout="player"] .middle-pane #oscillators-container > .module-card {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+}
+:root[data-theme="ruled"][data-layout="player"] .controls-section h2 { padding: 20px 16px 10px; }
+:root[data-theme="ruled"][data-layout="player"] .slider-container,
+:root[data-theme="ruled"][data-layout="player"] .slider-container.compact-row {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto;
+  grid-template-areas:
+    "label value"
+    "ruler ruler"
+    "source source";
+  align-items: center;
+  min-height: 0;
+  padding: 12px 16px 10px;
+  border-left: 0;
+}
+:root[data-theme="ruled"][data-layout="player"] .slider-container label { align-self: center; font-size: 15px; }
+:root[data-theme="ruled"][data-layout="player"] .slider-container .value-range { display: none; }
+:root[data-theme="ruled"][data-layout="player"] .slider-container .slider-value { justify-self: end; align-self: center; }
+:root[data-theme="ruled"][data-layout="player"] .slider-container .value-number { font-size: 26px; }
+:root[data-theme="ruled"][data-layout="player"] .slider-container input[type="range"] { height: 40px; margin: 2px 0 0; }
+:root[data-theme="ruled"][data-layout="player"] .slider-container input[type="range"]::-webkit-slider-thumb { height: 40px; width: 28px; }
+:root[data-theme="ruled"][data-layout="player"] .slider-container input[type="range"]::-moz-range-thumb { height: 40px; width: 28px; }
+/* words and pictures: the name above, the choices or the shape below */
+:root[data-theme="ruled"][data-layout="player"] .slider-container:is(.has-words, .envelope-shape) {
+  grid-template-areas: "label label" "value value" "source source";
+  row-gap: 10px;
+}
+:root[data-theme="ruled"][data-layout="player"] .slider-container:is(.has-words, .envelope-shape) :is(.choice-words, select) { justify-self: start; }
+:root[data-theme="ruled"][data-layout="player"] .slider-container .choice-words button { min-height: 36px; }
+:root[data-theme="ruled"][data-layout="player"] .envelope-shape svg { margin-top: 0; width: 100%; }
+:root[data-theme="ruled"][data-layout="player"] .container > .right-pane { padding: 0; }

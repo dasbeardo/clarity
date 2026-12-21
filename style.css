@@ -2381,8 +2381,8 @@ body {
 /* chord keys: the top row, ten across */
 :root[data-layout="player"] #virtual-keyboard .key-label:is([data-key="1"], [data-key="2"], [data-key="3"], [data-key="4"], [data-key="5"], [data-key="6"], [data-key="7"], [data-key="8"], [data-key="9"], [data-key="0"]) {
   display: flex;
-  grid-row: 1;
-  grid-column: var(--chord-col, span 8);
+  grid-row: var(--chord-row, 1);
+  grid-column: var(--chord-col, span 20);
   height: 44px;
 }
 /* a number key with no section is just a high note: not on a phone */
@@ -2390,7 +2390,7 @@ body {
 /* naturals c to c: d g j k ; w r t on the computer keyboard */
 :root[data-layout="player"] #virtual-keyboard .key-label:is([data-key="d"], [data-key="g"], [data-key="j"], [data-key="k"], [data-key=";"], [data-key="w"], [data-key="r"], [data-key="t"]) {
   display: flex;
-  grid-row: 3;
+  grid-row: var(--white-row, 3);
   height: 72px;
 }
 :root[data-layout="player"] #virtual-keyboard .key-label[data-key="d"] { grid-column: 1 / span 10; }
@@ -2404,7 +2404,7 @@ body {
 /* sharps between them: f h l q e */
 :root[data-layout="player"] #virtual-keyboard .key-label:is([data-key="f"], [data-key="h"], [data-key="l"], [data-key="q"], [data-key="e"]) {
   display: flex;
-  grid-row: 2;
+  grid-row: var(--sharp-row, 2);
   height: 52px;
 }
 :root[data-layout="player"] #virtual-keyboard .key-label:is([data-key="f"], [data-key="h"], [data-key="l"], [data-key="q"], [data-key="e"]):not(.active):not(.has-definition) {
@@ -2859,3 +2859,124 @@ body {
 .envelope-shape .envelope-fill { fill: var(--sec, currentColor); opacity: 0.15; stroke: none; }
 .envelope-shape .envelope-base { stroke: var(--text-muted, currentColor); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: 0.5; }
 .envelope-shape .envelope-keyup { stroke: var(--text-muted, currentColor); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+
+/* --------------------------------------------------------------------------
+   Phone modes (src/ui/layout.js), after the iPhone app: one at a time
+   under the title, stop always in reach.
+   play: what's sounding, the starters, the chord keys and the keys
+   shape: the panel's controls, a strip to hear them
+   write: the text
+   -------------------------------------------------------------------------- */
+.mode-bar[hidden], .topbar-more[hidden], .hear-strip[hidden] { display: none; }
+.mode-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--edge);
+}
+.mode-bar button {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-family: var(--font-ui);
+  color: var(--text);
+  touch-action: manipulation;
+}
+.mode-bar button[data-mode] {
+  min-height: 44px;
+  padding: 0;
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--text-muted);
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+}
+.mode-bar button[data-mode][aria-pressed="true"] { color: var(--text); font-weight: 700; border-bottom-color: var(--text); }
+.mode-bar .mode-stop {
+  margin-left: auto;
+  padding: 4px 12px;
+  min-height: 32px;
+  font-size: 15px;
+  font-weight: 700;
+  border: 2px solid var(--text);
+}
+.mode-bar .mode-stop:active { background: var(--text); color: var(--bg-deep); }
+.topbar-more {
+  justify-self: end;
+  min-width: 44px;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  font-family: var(--font-ui);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: var(--text);
+  cursor: pointer;
+}
+:root[data-links="open"] .topbar-more { color: var(--text-muted); }
+
+/* the links fold behind ··· */
+:root[data-layout="player"]:not([data-links="open"]) .topbar-links { display: none; }
+
+/* each mode shows its own pane */
+:root[data-layout="player"] .container > .left-pane,
+:root[data-layout="player"] .container > .middle-pane,
+:root[data-layout="player"] .container > .right-pane { display: none; }
+:root[data-layout="player"][data-mode="write"] .container > .left-pane { display: flex; }
+:root[data-layout="player"][data-mode="shape"] .container > .middle-pane {
+  display: flex;
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  border: 0;
+}
+:root[data-layout="player"][data-mode="play"] .container { flex: none; }
+:root[data-layout="player"][data-mode="play"] .container > .right-pane {
+  display: flex;
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  border: 0;
+}
+:root[data-layout="player"] .right-pane .waveform-container { display: none; }
+:root[data-layout="player"]:not([data-mode="play"]) .keyboard-strip { display: none; }
+:root[data-layout="player"]:not([data-mode="shape"]) .hear-strip { display: none; }
+
+/* play: the keys take what's left of the screen */
+:root[data-layout="player"][data-mode="play"] .keyboard-strip {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+:root[data-layout="player"][data-mode="play"] #virtual-keyboard { flex: 1; min-height: 0; }
+:root[data-layout="player"][data-mode="play"] #virtual-keyboard .keyboard-layout {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: var(--key-rows, 52px minmax(52px, 1fr) minmax(88px, 1.6fr));
+  row-gap: 8px;
+}
+:root[data-layout="player"][data-mode="play"] #virtual-keyboard .key-label { height: auto !important; }
+
+/* shape: a strip at the bottom to hear the instrument */
+.hear-strip {
+  flex-shrink: 0;
+  min-height: 56px;
+  margin: 0;
+  padding: 0 16px calc(env(safe-area-inset-bottom, 0px));
+  background: none;
+  border: 0;
+  border-top: 2px solid var(--text);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  color: var(--text);
+  text-align: left;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+.hear-strip.active { background: var(--text); color: var(--bg-deep); }

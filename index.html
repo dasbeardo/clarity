@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="ruled.css">
   <!-- The window-size layout, set before the first paint (see src/ui/layout.js) -->
   <script>document.documentElement.dataset.layout = innerWidth < 600 ? 'player' : innerWidth < 900 ? 'tabs' : 'wide';</script>
+  <script>try { document.documentElement.dataset.mode = localStorage.getItem('hotmix.phoneMode') || 'play'; } catch { document.documentElement.dataset.mode = 'play'; }</script>
 </head>
 <body>
   <header class="topbar">
@@ -37,6 +38,8 @@
       <span id="topbar-status" class="topbar-status" role="status" aria-live="polite"></span>
       <span id="topbar-meta" class="topbar-meta"></span>
     </div>
+    <!-- Phone: the links fold behind this (src/ui/layout.js) -->
+    <button type="button" id="topbar-more" class="topbar-more" aria-expanded="false" aria-label="More" hidden>···</button>
     <nav class="topbar-links" aria-label="HOT MIX">
       <button data-action="loop" title="Add a loop to this instrument">+ loop</button>
       <button data-action="share" title="Copy a link that opens this exact instrument">share</button>
@@ -52,6 +55,13 @@
     <button type="button" data-pane="text" aria-pressed="true">text</button>
     <button type="button" data-pane="panel" aria-pressed="false">panel</button>
     <button type="button" data-pane="scope" aria-pressed="false">scope</button>
+  </nav>
+  <!-- Phone: one mode at a time, as in the iPhone app; stop always in reach -->
+  <nav class="mode-bar" aria-label="Modes" hidden>
+    <button type="button" data-mode="play" aria-pressed="true">play</button>
+    <button type="button" data-mode="shape" aria-pressed="false">shape</button>
+    <button type="button" data-mode="write" aria-pressed="false">write</button>
+    <button type="button" class="mode-stop" aria-label="Stop all sound">stop</button>
   </nav>
   <div class="container">
     <!-- Palette: the components to add (src/ui/tray.js); drag one into the
@@ -104,6 +114,9 @@
       <!-- All UI sections are generated dynamically from the document -->
     </div>
   </div>
+
+  <!-- Phone, shape mode: hold to hear what the controls are doing -->
+  <button type="button" id="hear-strip" class="hear-strip" hidden>hold to hear <b>c4</b></button>
 
   <section id="sequencer" hidden aria-label="Loop sequencer">
     <div class="loop-toolbar">

@@ -785,19 +785,25 @@ const CHORD_ABBR = {
   diminished7: 'dim7', major6: '6', minor6: 'm6', major9: 'maj9', minor9: 'm9',
 };
 
-// On a phone the chord keys share one row of 80 columns: whatever number
-// there are, they fill it edge to edge (style.css reads --chord-col)
+// On a phone the chord keys sit four across, as many rows as they need,
+// above the sharps and the naturals (style.css reads these variables)
 const NUMBER_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+const CHORDS_ACROSS = 4;
 function spreadChordKeys() {
-  const keys = NUMBER_KEYS
-    .map((k) => document.querySelector(`#virtual-keyboard .key-label[data-key="${k}"]`))
-    .filter((el) => el?.classList.contains('has-definition'));
-  NUMBER_KEYS.forEach((k) => document.querySelector(`#virtual-keyboard .key-label[data-key="${k}"]`)?.style.removeProperty('--chord-col'));
+  const layout = document.querySelector('#virtual-keyboard .keyboard-layout');
+  const all = NUMBER_KEYS.map((k) => document.querySelector(`#virtual-keyboard .key-label[data-key="${k}"]`));
+  const keys = all.filter((el) => el?.classList.contains('has-definition'));
+  for (const el of all) { el?.style.removeProperty('--chord-col'); el?.style.removeProperty('--chord-row'); }
+  const span = 80 / CHORDS_ACROSS;
   keys.forEach((el, i) => {
-    const from = Math.round((i * 80) / keys.length) + 1;
-    const to = Math.round(((i + 1) * 80) / keys.length) + 1;
-    el.style.setProperty('--chord-col', `${from} / ${to}`);
+    const col = i % CHORDS_ACROSS;
+    el.style.setProperty('--chord-col', `${col * span + 1} / ${(col + 1) * span + 1}`);
+    el.style.setProperty('--chord-row', String(Math.floor(i / CHORDS_ACROSS) + 1));
   });
+  const rows = Math.ceil(keys.length / CHORDS_ACROSS);
+  layout?.style.setProperty('--sharp-row', String(rows + 1));
+  layout?.style.setProperty('--white-row', String(rows + 2));
+  layout?.style.setProperty('--key-rows', `${rows ? `repeat(${rows}, 52px) ` : ''}minmax(52px, 1fr) minmax(88px, 1.6fr)`);
 }
 
 function markDefinedKeys() {
@@ -1004,6 +1010,22 @@ document.addEventListener('pointerdown', (e) => {
   if (audioContext && audioContext.state !== 'running') lockedPointers.add(e.pointerId);
   pressKey(key);
 });
+
+// The phone's hear strip (shape mode): hold for c4 on the instrument
+{
+  const strip = document.getElementById('hear-strip');
+  const HEAR = 'hear-strip';
+  strip?.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { strip.setPointerCapture(e.pointerId); } catch { /* a pointer the page did not see start */ }
+    strip.classList.add('active');
+    if (audioContext && audioContext.state !== 'running') audioContext.resume().catch(() => {});
+    startNote(HEAR, 60);
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    strip?.addEventListener(type, () => { strip.classList.remove('active'); stopNote(HEAR); });
+  }
+}
 
 // Pointers whose key went down before audio was allowed to start
 const lockedPointers = new Set();
@@ -1735,6 +1757,7 @@ document.addEventListener('DOMContentLoaded', () => {
         description: preset.description,
         run: () => switchTo(editorView, null, preset.doc, { opened: `the ${preset.name} starter` }),
       })),
+      onStop: stopAllNotes,
     });
     showOctave();
 

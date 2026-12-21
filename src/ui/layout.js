@@ -5,10 +5,12 @@
  * - wide   (900 and up): the three panes side by side.
  * - tabs   (600 to 899): the full app one pane at a time; text, panel and
  *          scope are tabs under the top bar, the keyboard pinned below.
- * - player (under 600): a phone. The text to read and tweak, the starters,
- *          the chord keys and one octave of keys at touch size.
+ * - player (under 600): a phone, one mode at a time as in the iPhone app:
+ *          play (what's sounding, the starters, the chord keys and the keys
+ *          at touch size), shape (the panel's controls) and write (the text).
  *
- * <html data-pane="text|panel|scope"> is the pane the tabs show.
+ * <html data-pane="text|panel|scope"> is the pane the tabs show;
+ * <html data-mode="play|shape|write"> the phone's mode.
  *
  * index.html sets data-layout once in <head>, before anything is drawn: a
  * phone widens its viewport to fit whatever overflowed before the layout
@@ -26,17 +28,42 @@ export function layoutFor(width) {
 }
 
 const PANES = ['text', 'panel', 'scope'];
+export const MODES = ['play', 'shape', 'write'];
+const MODE_KEY = 'hotmix.phoneMode';
 
 /**
- * @param {{ starters?: { name: string, description?: string, run: () => void }[] }} opts
+ * @param {{
+ *   starters?: { name: string, description?: string, run: () => void }[],
+ *   onStop?: () => void,
+ * }} opts
  */
-export function initLayout({ starters = [] } = {}) {
+export function initLayout({ starters = [], onStop } = {}) {
   const root = document.documentElement;
   const tabs = document.querySelector('.pane-tabs');
   const starterRow = document.getElementById('player-starters');
   const playerBar = document.querySelector('.player-bar');
   const octave = document.querySelector('.octave-shift');
   const octaveHome = octave?.parentElement;
+  const modeBar = document.querySelector('.mode-bar');
+  const more = document.getElementById('topbar-more');
+  const hear = document.getElementById('hear-strip');
+
+  function showMode(mode) {
+    if (!MODES.includes(mode)) mode = 'play';
+    root.dataset.mode = mode;
+    try { localStorage.setItem(MODE_KEY, mode); } catch { /* private mode */ }
+    for (const button of modeBar?.querySelectorAll('button[data-mode]') ?? []) {
+      button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+    }
+    setLinksOpen(false);
+    window.dispatchEvent(new Event('resize'));
+  }
+
+  function setLinksOpen(open) {
+    if (open) root.dataset.links = 'open';
+    else delete root.dataset.links;
+    more?.setAttribute('aria-expanded', String(!!open));
+  }
 
   function showPane(pane) {
     if (!PANES.includes(pane)) pane = 'text';
@@ -56,6 +83,10 @@ export function initLayout({ starters = [] } = {}) {
     root.dataset.layout = next;
     if (tabs) tabs.hidden = next !== 'tabs';
     if (starterRow) starterRow.hidden = next !== 'player';
+    if (modeBar) modeBar.hidden = next !== 'player';
+    if (more) more.hidden = next !== 'player';
+    if (hear) hear.hidden = next !== 'player';
+    if (next !== 'player') setLinksOpen(false);
     // On a phone the octave control sits at the end of the starters' row
     // rather than on a row of its own
     if (octave && playerBar && octaveHome) {
@@ -69,6 +100,16 @@ export function initLayout({ starters = [] } = {}) {
     const button = e.target.closest('button[data-pane]');
     if (button) showPane(button.dataset.pane);
   });
+
+  modeBar?.addEventListener('click', (e) => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    if (button.dataset.mode) showMode(button.dataset.mode);
+    else if (button.classList.contains('mode-stop')) onStop?.();
+  });
+  more?.addEventListener('click', () => setLinksOpen(root.dataset.links !== 'open'));
+  // a link chosen from the folded row closes it again
+  document.querySelector('.topbar-links')?.addEventListener('click', () => setLinksOpen(false));
 
   if (starterRow) {
     starterRow.replaceChildren(...starters.map(({ name, description, run }) => {
@@ -86,10 +127,13 @@ export function initLayout({ starters = [] } = {}) {
   }
 
   showPane(root.dataset.pane || 'text');
+  let savedMode = null;
+  try { savedMode = localStorage.getItem(MODE_KEY); } catch { /* private mode */ }
+  showMode(savedMode || 'play');
   apply();
   window.addEventListener('resize', apply);
   for (const px of [TABS_BELOW, PLAYER_BELOW]) {
     window.matchMedia?.(`(max-width: ${px - 0.02}px)`).addEventListener?.('change', apply);
   }
-  return { showPane, apply };
+  return { showPane, showMode, apply };
 }
