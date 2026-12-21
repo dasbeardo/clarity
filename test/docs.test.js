@@ -173,6 +173,6 @@ describe('Docs site', () => {
 
   it('is linked from the help dialog and the README', () => {
     expect(aboutHTML()).toMatch(/href="\.\/docs\/"/);
-    expect(read('README.md')).toMatch(/https:\/\/hotmix\.studio\/docs\//);
+    expect(read('README.md')).toMatch(/https:\/\/play\.hotmix\.studio\/docs\//);
   });
 });

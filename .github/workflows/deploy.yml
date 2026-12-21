@@ -24,7 +24,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      # Serves dist/ as the "hotmix" Worker (wrangler.jsonc) at hotmix.studio.
+      # Serves dist/ as the "hotmix" Worker (wrangler.jsonc) at play.hotmix.studio.
       # The token is a repository secret with the "Edit Cloudflare Workers" permission.
       - uses: cloudflare/wrangler-action@v3
         with:

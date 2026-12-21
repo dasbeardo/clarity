@@ -1,9 +1,15 @@
-// Cloudflare hosting: the built site (dist/) served as a Worker's static
-// assets at hotmix.studio. A Worker script can be added later with "main".
+// The synth on Cloudflare: the built site (dist/) served as the "hotmix"
+// Worker's static assets at play.hotmix.studio. The sharing and remixing
+// platform owns hotmix.studio and lives outside this repo. Each deploy
+// replaces this Worker's settings with this file, so set nothing on it in
+// the dashboard.
 {
   "name": "hotmix",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./dist"
-  }
+  },
+  "routes": [
+    { "pattern": "play.hotmix.studio", "custom_domain": true }
+  ]
 }
