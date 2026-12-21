@@ -9,6 +9,9 @@
   "assets": {
     "directory": "./dist"
   },
+  // Every branch other than main gets its own preview (Workers Builds runs
+  // `wrangler preview`), which needs this block even when it is empty.
+  "previews": {},
   "routes": [
     { "pattern": "play.hotmix.studio", "custom_domain": true }
   ]
