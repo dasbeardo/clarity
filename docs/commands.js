@@ -15,8 +15,8 @@ export const APP_COMMANDS = [
   ['saving and sharing', [
     ['Save Instrument', 'Name this document and keep it in your library. Cmd/Ctrl + S.'],
     ['Save Instrument As…', 'Keep a copy under a new name.'],
-    ['Save to File', 'Download this instrument as a .clarity file (plain text).'],
-    ['Open File…', 'Open a .clarity file. You can also drop one on the page.'],
+    ['Save to File', 'Download this instrument as a .mix file (plain text).'],
+    ['Open File…', 'Open a .mix file. You can also drop one on the page.'],
     ['Copy Share Link', 'Copy a link that opens this exact instrument.'],
     ['Reset to Seed Document', 'Go back to the starting document. Your current one is kept in the library.'],
   ]],

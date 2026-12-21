@@ -283,7 +283,7 @@ layout.
 - Your document saves in the browser as you type. *Save Instrument*
   (Cmd/Ctrl+S) names it and adds it to your library; *Open Instrument*
   switches between saved ones.
-- *Save to File* downloads the instrument as a `.clarity` file (plain text);
+- *Save to File* downloads the instrument as a `.mix` file (plain text);
   *Open File* opens one, and so does dropping a file on the page.
 - *Copy Share Link* puts the whole instrument, compressed, into a URL.
   Opening a link, a starter or another instrument never loses unsaved work:

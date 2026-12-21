@@ -31,7 +31,7 @@ import { mergeUpdate } from './editor/doc-merge.js';
 import { buildCommands, setupPalette, openPalette, askInPalette, chooseInPalette, setSectionColorSource } from './editor/palette.js';
 import { setInstrumentStatus, flashStatus, holdStatus, clearHeldStatus, formatElapsed } from './ui/status.js';
 import { recordingExtension, encodeWav, startPcmCapture, downloadBlob, recordingStem } from './recording.js';
-import { CLARITY_FILE_EXTENSION, fileNameFor, nameFromFileName, readInstrumentFile } from './instrument-file.js';
+import { MIX_FILE_EXTENSION, OLD_FILE_EXTENSION, fileNameFor, nameFromFileName, readInstrumentFile } from './instrument-file.js';
 import { formatDocumentCommand } from './editor/format.js';
 import { clarityDiagnostics } from './editor/diagnostics.js';
 import { changeFontSize, changeLineHeight } from './editor/appearance.js';
@@ -1372,7 +1372,7 @@ function refreshInstrumentCommands() {
 }
 
 // ============================================================================
-// FILES (save to and open from a .clarity file; src/instrument-file.js)
+// FILES (save to and open from a .mix file; src/instrument-file.js)
 // ============================================================================
 
 function saveToFile(view) {
@@ -1398,7 +1398,7 @@ async function openFile(file) {
 function chooseFile() {
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = `${CLARITY_FILE_EXTENSION},.txt,text/plain`;
+  input.accept = `${MIX_FILE_EXTENSION},${OLD_FILE_EXTENSION},.txt,text/plain`;
   input.addEventListener('change', () => openFile(input.files?.[0]));
   input.click();
 }
@@ -1449,12 +1449,12 @@ function libraryCommands() {
     },
     {
       name: 'Save to File',
-      description: `Download this instrument as a ${CLARITY_FILE_EXTENSION} file (plain text)`,
+      description: `Download this instrument as a ${MIX_FILE_EXTENSION} file (plain text)`,
       run: (view) => saveToFile(view),
     },
     {
       name: 'Open File…',
-      description: `Open a ${CLARITY_FILE_EXTENSION} file (or drop one on the page)`,
+      description: `Open a ${MIX_FILE_EXTENSION} file (or drop one on the page)`,
       run: () => chooseFile(),
     },
     ...PRESETS.map(preset => ({
