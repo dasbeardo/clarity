@@ -21,7 +21,7 @@ import {
 import { mergeUpdate } from '../editor/doc-merge.js';
 import { holdFocus } from './dialog.js';
 
-const SPEC_URL = 'https://github.com/npyati/clarity/blob/main/src/controllers/README.md';
+const SPEC_URL = 'https://github.com/npyati/hotmix/blob/main/src/controllers/README.md';
 const LEARNED_KEY = 'clarity.controller.learned';
 const CHORD_ABBR = {
   major: 'maj', minor: 'min', diminished: 'dim', augmented: 'aug', major7: 'maj7', minor7: 'm7',

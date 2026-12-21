@@ -33,4 +33,4 @@ export const PAGES = [
   { group: 'reference', file: 'contributing.html', title: 'Source and contributing' },
 ];
 
-export const REPO_URL = 'https://github.com/npyati/clarity';
+export const REPO_URL = 'https://github.com/npyati/hotmix';

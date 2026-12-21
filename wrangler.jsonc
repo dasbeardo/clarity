@@ -1,0 +1,9 @@
+// Cloudflare hosting: the built site (dist/) served as a Worker's static
+// assets at hotmix.studio. A Worker script can be added later with "main".
+{
+  "name": "hotmix",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist"
+  }
+}

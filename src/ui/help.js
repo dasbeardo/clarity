@@ -11,7 +11,7 @@ import { encodeShare } from '../share.js';
 
 const escapeHTML = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-const REPO_URL = 'https://github.com/npyati/clarity';
+const REPO_URL = 'https://github.com/npyati/hotmix';
 
 // Shared with the Claude panel's hosted-site explainer
 export const LOCAL_SETUP_HTML = `

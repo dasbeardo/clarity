@@ -6,7 +6,7 @@ sound, every number gets a control in the panel beside the text, and a
 keyboard runs along the bottom. Play it with your computer keys or a MIDI
 controller.
 
-Try it at **https://npyati.github.io/clarity/**
+Try it at **https://hotmix.studio/**
 
 ## An instrument
 
@@ -87,7 +87,7 @@ spaces, and a `modulation` line under an attribute is indented four.
   warning. `#` starts a comment, on its own line or after a value.
 
 The full reference is in the docs at
-**https://npyati.github.io/clarity/docs/**: a guide to the language, every
+**https://hotmix.studio/docs/**: a guide to the language, every
 attribute with its range and default, and every command. In the app, the
 command palette's *Syntax Cheatsheet* has the short version.
 

@@ -173,6 +173,6 @@ describe('Docs site', () => {
 
   it('is linked from the help dialog and the README', () => {
     expect(aboutHTML()).toMatch(/href="\.\/docs\/"/);
-    expect(read('README.md')).toMatch(/https:\/\/npyati\.github\.io\/clarity\/docs\//);
+    expect(read('README.md')).toMatch(/https:\/\/hotmix\.studio\/docs\//);
   });
 });
