@@ -771,7 +771,7 @@
 :root[data-theme="ruled"][data-layout="player"] #virtual-keyboard .key-label:is([data-key="f"], [data-key="h"], [data-key="l"], [data-key="q"], [data-key="e"]).active { background: var(--magenta); border-color: var(--magenta); }
 /* one margin: the header, the text and the keys start 16px in */
 :root[data-theme="ruled"][data-layout="player"] .keyboard-strip { padding-inline: 16px; }
-:root[data-theme="ruled"][data-layout="player"] #parameters .cm-content { padding-left: 4px; }
+:root[data-theme="ruled"][data-layout="player"] #parameters .cm-content { padding-left: 26px; }
 :root[data-theme="ruled"][data-layout="player"] .left-pane { border-left: 0; }
 
 /* --------------------------------------------------------------------------
@@ -780,7 +780,7 @@
    -------------------------------------------------------------------------- */
 :root[data-theme="ruled"] { --col-doc: clamp(384px, 30vw, 520px); --doc-rule: 2px solid var(--ink); }
 :root[data-theme="ruled"][data-layout="wide"] .left-pane { border-left: var(--doc-rule); border-right: var(--doc-rule); }
-:root[data-theme="ruled"][data-layout="wide"] #parameters .cm-content { padding: 24px 28px 24px 8px; }
+:root[data-theme="ruled"][data-layout="wide"] #parameters .cm-content { padding: 24px 28px 24px 28px; }
 /* the instrument's own left rule would double the document's */
 :root[data-theme="ruled"][data-layout="wide"] .note-display,
 :root[data-theme="ruled"][data-layout="wide"] .middle-pane { border-left: 0; }
@@ -864,3 +864,9 @@
 :root[data-theme="ruled"] #parameters .cm-line.has-section-color::before,
 :root[data-theme="ruled"] .controls-section.has-section-color h2::before,
 :root[data-theme="ruled"] .compact-keys .compact-row.has-section-color label::before { border-radius: var(--corner) !important; }
+
+/* Problems: the wavy line under the words is the mark (hover for the
+   message). The gutter's triangles sat on the colour squares. */
+:root[data-theme="ruled"] #parameters .cm-gutter-lint { display: none !important; } /* CodeMirror sets its gutters to flex !important */
+/* without the gutter, the text keeps room on its left for the colour squares */
+:root[data-theme="ruled"][data-layout="tabs"] #parameters .cm-content { padding-left: 28px; }
