@@ -38,7 +38,7 @@ import { changeFontSize, changeLineHeight } from './editor/appearance.js';
 import { toggleCheatsheet } from './ui/cheatsheet.js';
 import { toggleHelp } from './ui/help.js';
 import { initClaudePanel } from './ui/claude-panel.js';
-import { readoutHTML, chordHTML } from './ui/readout.js';
+import { readoutHTML, chordHTML, fitChordSize } from './ui/readout.js';
 import { tempoOf } from './engine/resolve.js';
 import { initTheme, themeCommands, themeIsDark, currentTheme, onThemeApplied, setClassicLook, nightOn, setNight } from './ui/themes.js';
 import { mountWordmarks } from './ui/wordmark.js';
@@ -483,7 +483,28 @@ function updateNoteDisplay() {
   lastNoteDisplay = html;
   // At rest the readout shows master's chord, if it names one, quietly
   noteDisplayText.innerHTML = html === '--' ? (masterChordHTML() || '<span class="note-idle">--</span>') : html;
+  fitChord(noteDisplayText);
 }
+
+// The chord name never leaves its cell: at full size when it fits, smaller
+// when it doesn't (two chords at once), and wrapped onto a second line
+// once it would get too small to read across the room
+function fitChord(container) {
+  const chord = container.querySelector('.note-chord');
+  if (!chord) return;
+  chord.style.fontSize = '';
+  chord.classList.remove('is-wrapped');
+  const full = parseFloat(getComputedStyle(chord).fontSize) || 88;
+  const floor = Math.min(full, 40);
+  const size = fitChordSize(chord.scrollWidth, container.clientWidth, full, floor);
+  if (size < full) chord.style.fontSize = `${size}px`;
+  if (chord.scrollWidth > container.clientWidth) chord.classList.add('is-wrapped');
+}
+// A narrower window or a layout change: fit the chord again
+window.addEventListener('resize', () => {
+  const t = document.getElementById('note-display-text');
+  if (t) fitChord(t);
+});
 
 function masterChordHTML() {
   const chord = instanceStore.getTriggerAttribute('master', 'chord');

@@ -21,17 +21,36 @@ const QUALITY = {
 
 /**
  * A chord label as the readout shows it: the root big, the quality after
- * it. Several chords ("c major, g major") are shown as written.
+ * it. Several chords ("c major, g major") are each shown that way, comma
+ * separated, so two chords read as two chords and not as one long line.
  */
 export function chordHTML(label, { idle = false } = {}) {
-  const m = /^([a-g][#b]?)\s+(\S+)$/i.exec(label.trim());
-  const root = m && m[1][0].toUpperCase() + m[1].slice(1);
-  const quality = m && (QUALITY[m[2]] || m[2]);
-  const inner = m
-    ? `<span class="chord-root">${esc(root)}</span> <span class="chord-quality">${esc(quality)}</span>`
-    : esc(label);
+  const parts = label.split(',').map(p => p.trim()).filter(Boolean);
+  const shown = [];
+  const inner = parts.map(part => {
+    const m = /^([a-g][#b]?)\s+(\S+)$/i.exec(part);
+    if (!m) { shown.push(part); return esc(part); }
+    const root = m[1][0].toUpperCase() + m[1].slice(1);
+    const quality = QUALITY[m[2]] || m[2];
+    shown.push(`${root} ${quality}`);
+    return `<span class="chord-root">${esc(root)}</span> <span class="chord-quality">${esc(quality)}</span>`;
+  }).join('<span class="chord-sep">, </span>');
   // (data-t is the riso overprint's second pass: the text as shown)
-  return `<span class="note-chord overprint${idle ? ' is-idle' : ''}" data-t="${esc(m ? `${root} ${quality}` : label)}">${inner}</span>`;
+  return `<span class="note-chord overprint${idle ? ' is-idle' : ''}" data-t="${esc(shown.join(', '))}">${inner}</span>`;
+}
+
+/**
+ * The size that lets a chord fit its cell: the full size when it fits,
+ * smaller in proportion when it doesn't, never under the floor (below
+ * that, the name wraps to a second line instead).
+ * @param {number} natural - its width at full size
+ * @param {number} available - the cell's width
+ * @param {number} full - the full font size
+ * @param {number} floor - the smallest size to shrink to
+ */
+export function fitChordSize(natural, available, full, floor) {
+  if (!(natural > 0) || !(available > 0) || natural <= available) return full;
+  return Math.max(floor, Math.floor(full * available / natural));
 }
 
 const esc = (t) => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
