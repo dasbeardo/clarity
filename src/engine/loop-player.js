@@ -41,6 +41,25 @@ function velocityOf(loop) {
   return Math.round((loop.volume ?? 100) * 127 / 100);
 }
 
+// Where a written note actually sounds. "quantize" pulls the offset and any
+// fractional length toward the grid: 0 plays the text as written, 100 on
+// the grid. The text keeps every offset, so the dial can be turned back.
+export function timing(event, quantize = 0, length = Infinity) {
+  const pull = 1 - quantize / 100;
+  const whole = Math.max(1, Math.round(event.duration));
+  let start = event.start + (event.late ?? 0) * pull;
+  // A note played just before the downbeat belongs to the end of the loop.
+  if (start < 0) start += length;
+  if (start >= length) start -= length;
+  return { start, duration: event.duration + (whole - event.duration) * (1 - pull) };
+}
+
+export function noteVelocity(event, loop) {
+  const level = velocityOf(loop);
+  if (!level || event.velocity == null) return level;
+  return Math.max(1, Math.round(event.velocity * level / 127));
+}
+
 function compileCycle(loop, tempo, origin, table, patch, shape = { voicing: 'close', leading: false }) {
   const seconds = 240 / tempo * loop.step;
   const period = seconds * loop.length;
@@ -56,17 +75,21 @@ function compileCycle(loop, tempo, origin, table, patch, shape = { voicing: 'clo
     const tied = event.groupLine != null && event.groupLine === previous?.groupLine;
     const current = new Map();
     const notes = [];
+    const { start, duration } = timing(event, loop.quantize, loop.length);
     for (const midi of chords[index]) {
       const old = tied && held.get(midi);
-      const tone = old && old.end === event.start ? old : { midi };
+      const tone = old && old.end === start ? old : { midi };
       if (tone !== old) notes.push(tone);
-      tone.end = event.start + event.duration;
+      tone.end = start + duration;
       current.set(midi, tone);
     }
-    attacks.push({ start: event.start, root: event.midi, notes });
+    attacks.push({ start, root: event.midi, notes, velocity: noteVelocity(event, loop) });
     held = current;
     previous = event;
   }
+  // Rendering walks attacks in time order; notes placed with "at" or
+  // nudged by "late" can be written out of order.
+  attacks.sort((a, b) => a.start - b.start);
   // Ignore changes to comments, source line numbers and other editor metadata.
   const velocity = velocityOf(loop);
   const key = JSON.stringify([tempo, loop.step, loop.length, velocity, loop.instrument, shape, attacks]);
@@ -171,7 +194,9 @@ export class LoopPlayer {
     const elapsed = Math.max(0, now - origin) / seconds;
     const nearest = Math.round(elapsed);
     const step = (Math.abs(elapsed - nearest) < 1e-8 ? nearest : elapsed) % loop.length;
-    const event = loop.events.findLast(e => e.start <= step);
+    // The latest note to have started; with "at", text order isn't time order.
+    let event;
+    for (const e of loop.events) if (e.start <= step && !(event && event.start > e.start)) event = e;
     return { loop, step, event, tempo };
   }
 
@@ -263,7 +288,7 @@ export class LoopPlayer {
     const duration = Math.min(0.6, event.duration * loop.step * 240 / tempo);
     const patch = this.engine.instrumentFor(loop.instrument);
     for (const midi of pitches(event, this.engine.chordTable, shapeOf(this.engine))) {
-      this._sound(this._preview, event.midi, midi, when, when + duration, velocityOf(loop), patch);
+      this._sound(this._preview, event.midi, midi, when, when + duration, noteVelocity(event, loop), patch);
     }
   }
 
@@ -357,7 +382,7 @@ export class LoopPlayer {
   }
 
   _renderNotes(plan, from, until, restore, exit = Infinity) {
-    const { attacks, origin, seconds, period, velocity, patch } = plan;
+    const { attacks, origin, seconds, period, patch } = plan;
     // Jump over a stalled tab's missed cycles. Derive every timestamp from
     // the same origin so neither stalls nor rounding can shift the grid.
     for (let cycle = Math.max(0, cycleAt(plan, from)); ; cycle++) {
@@ -370,7 +395,7 @@ export class LoopPlayer {
         for (const { midi, end } of attack.notes) {
           const release = Math.min(at + end * seconds, exit);
           if (release > from + EPSILON) {
-            this._sound(this._voices, attack.root, midi, restore ? Math.max(when, from) : when, release, velocity, patch);
+            this._sound(this._voices, attack.root, midi, restore ? Math.max(when, from) : when, release, attack.velocity, patch);
           }
         }
       }

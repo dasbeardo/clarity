@@ -648,3 +648,40 @@ describe('TrackPlayer', () => {
     expect(voices().map(v => v.startTime)).toEqual([3.5]);
   });
 });
+
+describe('Recorded timing in a loop', () => {
+  it('plays late offsets, overlapping "at" notes and velocity; quantize pulls them onto the grid', () => {
+    const run = (...rows) => {
+      const { player, score, tick, voices } = playerFor();
+      const loop = score(...rows);
+      player.start(loop, 120);
+      const heard = [];
+      // At 120 bpm a 1/8 step lasts 0.25 s. Collect each new voice once.
+      const seen = new Set();
+      for (let t = 0; t <= 1.0; t += 0.005) {
+        tick(t);
+        for (const v of voices()) if (!seen.has(v)) {
+          seen.add(v);
+          heard.push({ at: Math.round(v.startTime * 1000), velocity: v.velocity, end: Math.round(v.releaseAt * 1000) });
+        }
+      }
+      return heard;
+    };
+    // c4 on step 1 for 4 steps; e4 starts at step 2, 0.4 of a step late, overlapping.
+    const loose = run('note c4 for 4', 'note e4 at 2 late 0.4 for 1.5 velocity 64');
+    expect(loose[0]).toMatchObject({ at: 0, end: 1000 });
+    expect(loose[1]).toMatchObject({ at: 350, end: 725 });
+    expect(loose[1].velocity).toBeLessThan(loose[0].velocity);
+    const snapped = run('quantize 100', 'note c4 for 4', 'note e4 at 2 late 0.4 for 1.5 velocity 64');
+    expect(snapped[1]).toMatchObject({ at: 250, end: 750 });
+    const half = run('quantize 50', 'note c4 for 4', 'note e4 at 2 late 0.4 for 1.5 velocity 64');
+    expect(half[1].at).toBe(300);
+  });
+
+  it('plays a note written early on the downbeat at the end of the loop', () => {
+    const { player, score, tick, voices } = playerFor();
+    player.start(score('length 4', 'note c4 at 1 late -0.2'), 120);
+    for (let t = 0; t <= 0.96; t += 0.02) tick(t);
+    expect(voices().map(v => v.startTime)).toEqual([expect.closeTo(0.95)]);
+  });
+});
