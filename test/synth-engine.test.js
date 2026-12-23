@@ -245,6 +245,17 @@ describe('The synth engine', () => {
     expect(ofKind(engine, 'notePressure')).toEqual([['notePressure', voice.synthId, 0.75]]);
   });
 
+  it('retains the edited sound until a removed instrument returns', () => {
+    const doc = volume => lines('instrument lead', '  oscillator body', '    volume ' + volume);
+    const { engine, reparse } = setup(doc(50));
+    engine.noteOn(60, { instrument: 'lead' });
+    reparse(doc(90));
+    reparse('oscillator other');
+    reparse(doc(65));
+    expect(ofKind(engine, 'patch').map(c => c[2][8 + 3])).toEqual([50, 90, 65]);
+    expect(ofKind(engine, 'on')).toHaveLength(1);
+  });
+
   it('sends a changed patch again on an edit, so held notes glide; an unchanged one not', () => {
     const doc = (v) => lines('oscillator tone', '  wave sawtooth', `  volume ${v}`);
     const { engine, reparse } = setup(doc(80));
