@@ -175,6 +175,7 @@ pub struct Synth {
     patches: Vec<Patch>,
     lives: Vec<Live>,
     voices: Vec<Voice>,
+    starts: u64,
     events: Vec<Event>,
     ended: Vec<u32>,
     bend: f64,
@@ -198,6 +199,7 @@ impl Synth {
                 })
                 .collect(),
             voices: (0..MAX_VOICES).map(|i| Voice::new(sample_rate, (seed ^ 0x9E37_79B9_7F4A_7C15).wrapping_mul(i as u64 + 1) | 1)).collect(),
+            starts: 0,
             events: Vec::with_capacity(MAX_EVENTS),
             ended: Vec::with_capacity(MAX_VOICES * 4),
             bend: 0.0,
@@ -344,13 +346,17 @@ impl Synth {
         let sr = self.sample_rate;
         match e.action {
             Action::On { slot: patch, freq, gain, velocity, midi, overrides } => {
-                // A free voice, else the oldest (cut at once: the host keeps
-                // its own count and steals with a fade before this happens)
+                // Reclaim a release tail before a held note. Several notes can
+                // start in one frame, so break ties by start order, never by
+                // slot index (which would keep stealing the replacement).
                 let slot = self.voices.iter().position(|v| !v.active).unwrap_or_else(|| {
-                    let (i, _) = self.voices.iter().enumerate().min_by_key(|(_, v)| v.started_at).unwrap();
+                    let (i, _) = self.voices.iter().enumerate()
+                        .min_by_key(|(_, v)| (!v.released, v.started_at, v.start_order)).unwrap();
                     self.ended.push(self.voices[i].id);
                     i
                 });
+                self.voices[slot].start_order = self.starts;
+                self.starts = self.starts.wrapping_add(1);
                 self.voices[slot].start(&self.patches[patch], patch, sr, e.id, freq, gain, velocity, midi, e.frame, &overrides);
             }
             Action::Off { max_release } => {

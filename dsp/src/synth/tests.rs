@@ -246,6 +246,40 @@ fn a_full_pool_steals_the_oldest() {
 }
 
 #[test]
+fn full_pool_tracks_start_order_even_with_equal_frames_and_descending_ids() {
+    let mut s = Synth::new(SR, 1);
+    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
+    let pool = super::MAX_VOICES as u32;
+    for id in (1..=pool + 3).rev() {
+        s.note_on(id, 0, 220.0, 0.01, 100.0, 60.0, 0, Overrides::none());
+    }
+    render(&mut s, 128);
+    let mut ended = [0; 4];
+    assert_eq!(s.take_ended(&mut ended), 3);
+    assert_eq!(ended[..3], [pool + 3, pool + 2, pool + 1]);
+}
+
+#[test]
+fn overflow_reclaims_fading_voices_before_held_notes() {
+    let mut s = Synth::new(SR, 1);
+    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
+    // The host stops one old note on each start beyond its 64-note limit.
+    // Keep the very first note held to exercise the priority over age.
+    for id in 1..=96 {
+        if id > 64 {
+            s.stop(id - 63, 0);
+        }
+        s.note_on(id, 0, 220.0, 0.01, 100.0, 60.0, 0, Overrides::none());
+    }
+    render(&mut s, 512);
+    assert_eq!(s.active_voices(), 64);
+    let mut ended = [0; 96];
+    let n = s.take_ended(&mut ended);
+    ended[..n].sort_unstable();
+    assert_eq!(ended[..n], (2..=33).collect::<Vec<_>>());
+}
+
+#[test]
 fn malformed_patches_are_refused() {
     assert!(Patch::decode(&[1.0, 9.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).is_none());
     assert!(Patch::decode(&[2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).is_none());
