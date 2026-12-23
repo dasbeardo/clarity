@@ -317,6 +317,11 @@ function focusedContextForLine(lineNumber) {
 
 let lastFocusKey = null;
 
+// The study catalog marks a starting sound. Its global variables are the
+// performance controls, so put those first when showing the whole panel.
+const studyCatalog = PRESETS.some(p => p.initial);
+const studyTitle = text => PRESETS.find(p => p.id && p.doc === text)?.name;
+
 function updateFocusedPanel() {
   const container = document.getElementById('oscillators-container');
   if (!container || !uiGenerator) return;
@@ -333,7 +338,10 @@ function updateFocusedPanel() {
     uiGenerator.generateFocusedUI(container, context);
   } else {
     const kind = getSourceMap()?.lineToNode(line)?.kind;
-    uiGenerator.generateUI(container, { showKeys: kind !== 'loop' && kind !== 'song' });
+    uiGenerator.generateUI(container, {
+      showKeys: kind !== 'loop' && kind !== 'song',
+      variablesFirst: studyCatalog,
+    });
   }
   uiGenerator.setUpdatingFromText(false);
   if (panelFilter?.active) applyFilter(container, panelFilter.query);
@@ -1342,7 +1350,7 @@ function refreshStatus() {
   const dirty = name && library.has(name)
     ? library.get(name) !== text
     : text.trim() !== '' && !replaceableTexts().includes(text);
-  setInstrumentStatus(name || fileName, dirty);
+  setInstrumentStatus(name || fileName || studyTitle(text), dirty);
 }
 
 let statusTimer = null;
@@ -1362,6 +1370,7 @@ function replaceDocument(view, text) {
     changes: { from: 0, to: view.state.doc.length, insert: text },
     annotations: Transaction.addToHistory.of(false),
   });
+  selectStarter(text);
 }
 
 function saveInstrument(view, { askName = false } = {}) {
@@ -1401,6 +1410,24 @@ function storeInstrument(view, name) {
   showInstrumentName();
   refreshInstrumentCommands();
   flashStatus('saved');
+}
+
+// A featured starter can suggest the register of the on-screen keys.
+// MIDI and the notes in the score keep their pitches. Revisit this only
+// when opening a document, so editing a knob cannot reset the octave.
+function selectStarter(text) {
+  const index = PRESETS.findIndex(p => p.doc === text);
+  const preset = PRESETS[index];
+  if (Number.isInteger(preset?.keyboardOctave)) {
+    shiftOctave(preset.keyboardOctave - octaveShift);
+  }
+  const row = document.getElementById('player-starters');
+  if (!row) return;
+  row.querySelector('[aria-current]')?.removeAttribute('aria-current');
+  const button = row.children[index];
+  if (!button) return;
+  button.setAttribute('aria-current', 'true');
+  if (!row.hidden) button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 // Text that is never worth keeping: it can be opened again any time
@@ -1445,7 +1472,7 @@ function switchTo(view, name, text, { opened = null } = {}) {
     showNotice(parts.join(' '), { actions: [{ label: 'go back', run: () => goBack(view, kept, text) }] });
   } else if (parts.length) {
     hideNotice();
-    flashStatus(`opened ${opened}`, 3000);
+    flashStatus(studyTitle(text) ?? `opened ${opened}`, 3000);
   } else {
     hideNotice();
   }
@@ -1515,7 +1542,15 @@ function goBack(view, kept, openedText) {
 // A `#doc=` link: open it as its own unnamed instrument and take it out of
 // the address bar, so a reload or a later save can't bring it back over
 // the user's work
-async function openShareLink(view) {
+async function openShareLink(view, layout) {
+  // Short links opt into the same keep-before-switch path as the starter menu.
+  const preset = PRESETS.find(p => p.id && location.hash === '#play=' + p.id);
+  if (preset) {
+    if (document.documentElement.dataset.layout === 'player') layout.showMode('play');
+    history.replaceState(null, '', location.pathname + location.search);
+    switchTo(view, null, preset.doc, { opened: `the ${preset.name} starter` });
+    return;
+  }
   const payload = sharePayload(location.hash);
   if (payload === null) return;
   history.replaceState(null, '', location.pathname + location.search);
@@ -1897,7 +1932,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // The saved document, else the seed. A share link then opens over it
     // as its own instrument, keeping the saved work in the library
     const saved = loadSavedDocument();
-    createAppEditor(saved !== null ? saved : SEED_DOCUMENT);
+    createAppEditor(saved ?? PRESETS.find(p => p.initial)?.doc ?? SEED_DOCUMENT);
     // The sounds this browser keeps, decoded for sample components
     restoreSamples();
     sayMissingSamples(getDocumentText());
@@ -1930,7 +1965,7 @@ document.addEventListener('DOMContentLoaded', () => {
       getName: () => library.current() || fileName,
       stop: stopAllNotes,
     });
-    initLayout({
+    const layout = initLayout({
       starters: PRESETS.map(preset => ({
         name: preset.name,
         description: preset.description,
@@ -1938,13 +1973,14 @@ document.addEventListener('DOMContentLoaded', () => {
       })),
       onStop: stopAllNotes,
     });
+    selectStarter(getDocumentText());
     showOctave();
 
     initClaudePanel({ getDoc: getDocumentText, setDoc: setDocumentText });
 
     // A link pasted into a tab that already has HOT MIX open
-    openShareLink(editorView);
-    window.addEventListener('hashchange', () => openShareLink(editorView));
+    openShareLink(editorView, layout);
+    window.addEventListener('hashchange', () => openShareLink(editorView, layout));
   } catch (error) {
     console.error('Error during initialization:', error);
   }

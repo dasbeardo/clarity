@@ -54,12 +54,14 @@ class UIGenerator {
    * Generate entire UI panel from instance store
    * @param {HTMLElement} container - Container element for UI
    */
-  generateUI(container, { showKeys = true } = {}) {
+  generateUI(container, { showKeys = true, variablesFirst = false } = {}) {
     // Clear container
     container.innerHTML = '';
     this._refreshers = [];
     // The whole panel folds each card's inherited rows into one line
     this._foldInherited = true;
+
+    if (variablesFirst) this._generateVariablesSection(container);
 
     // Unnamed sections: master, then play, bass and display
     for (const type of ['master', 'play', 'bass', 'display']) this._generateMasterSection(container, type);
@@ -67,8 +69,7 @@ class UIGenerator {
     // Generate global components
     this._generateGlobalComponents(container);
 
-    // Generate variables section (if any)
-    this._generateVariablesSection(container);
+    if (!variablesFirst) this._generateVariablesSection(container);
 
     // Generate note-specific sections
     this._generateNoteScopes(container);

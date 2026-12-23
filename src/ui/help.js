@@ -31,6 +31,12 @@ export function content() {
     <p class="help-lede">HOT MIX is a synthesizer you write. The text on the left is the instrument:
     change a line and you hear it. The panel beside it shows a control for each number, and moving one rewrites the text.</p>
 
+    ${PRESETS.some(p => p.initial) ? `<h3>six voices on Labs</h3>
+    <p>On a phone, swipe the names above the keys and tap a sound. Hull opens two octaves lower for bass.
+    Use <em>Shape</em> to adjust the sound and <em>Write</em> to edit its text.
+    For a backing track, choose <em>First Light · Crossing</em> or <em>Night Ferry</em> and press play.
+    Your Labs drafts stay in this browser. <a href="../six-voices/" target="_blank" rel="noopener">Hear the listening study</a>.</p>` : ''}
+
     <h3>make a sound</h3>
     <p>Click the keyboard strip along the bottom, then play your computer keys. The letter rows are notes,
     from C3 on <kbd>Z</kbd> upwards. In the starting document, hold a number key from <kbd>1</kbd> to <kbd>8</kbd>

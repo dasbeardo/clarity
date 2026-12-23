@@ -1,0 +1,22 @@
+/* Reserve a stable readout so a new chord never moves a key under a finger.
+   When the transport needs more room, scroll the score independently. */
+:root[data-layout="player"][data-mode="play"] .container {
+  height: clamp(60px, 10dvh, 96px);
+}
+:root[data-layout="player"][data-mode="play"] #note-display {
+  padding-block: 6px;
+  width: 100%;
+}
+:root[data-layout="player"][data-mode="play"] #note-display-text {
+  --chord-size: clamp(42px, 7dvh, 72px);
+  align-self: center;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  column-gap: 12px;
+  overflow: hidden;
+}
+:root[data-layout="player"][data-mode="play"] #sequencer:not([hidden]) {
+  max-height: max(76px, calc(var(--visible-height, 100dvh) - 544px));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}

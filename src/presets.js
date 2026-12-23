@@ -9,7 +9,7 @@ import { FIRST_LIGHT } from './first-light.js';
 import { TRACK_INSTRUMENTS } from './track-instruments.js';
 
 // Number keys 1-8 hold a chord; letters play the root
-const CHORD_KEYS = [
+export const CHORD_KEYS = [
   'key 1',
   '  chord major',
   'key 2',

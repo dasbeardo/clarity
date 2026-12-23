@@ -137,11 +137,8 @@ export function initLayout({ starters = [], onStop } = {}) {
       button.type = 'button';
       button.textContent = name;
       if (description) button.title = description;
-      button.addEventListener('click', () => {
-        for (const b of starterRow.children) b.removeAttribute('aria-current');
-        button.setAttribute('aria-current', 'true');
-        run();
-      });
+      // The document owner marks the selection only once the switch succeeds.
+      button.addEventListener('click', run);
       return button;
     }));
   }
