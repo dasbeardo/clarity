@@ -1141,7 +1141,12 @@ export class AudioEngine {
   /** The synth node, when the synth engine is chosen and loaded */
   _synth() {
     if (!usesSynth(this.audioContext)) return null;
-    this._synthHost ??= new SynthHost(this.audioContext, this.busIn);
+    if (!this._synthHost) {
+      this._synthHost = new SynthHost(this.audioContext, this.busIn);
+      // A controller may already be in use before the first synth note.
+      if (this._bend) this._synthHost.setBend(this._bend);
+      if (this._pressure) this._synthHost.setPressure(this._pressure);
+    }
     return this._synthHost;
   }
 

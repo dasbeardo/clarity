@@ -215,6 +215,21 @@ describe('The synth engine', () => {
     expect(voice.frequency).toBe(300);
   });
 
+  it('carries the latest wheel and channel pressure into the first synth note', () => {
+    const { ctx, engine } = setup(SIMPLE);
+    engine.setBend(0.7);
+    engine.setBend(-0.25);
+    engine.setPressure(0.6);
+    expect(synthNodes(ctx)).toHaveLength(0);
+    engine.noteOn(60);
+    engine.noteOn(64);
+    const sent = commands(engine);
+    expect(sent.slice(0, 2)).toEqual([['bend', -0.25], ['pressure', 0.6]]);
+    expect(sent.filter(c => c[0] === 'on')).toHaveLength(2);
+    expect(ofKind(engine, 'bend')).toHaveLength(1);
+    expect(ofKind(engine, 'pressure')).toHaveLength(1);
+  });
+
   it('forwards the bend wheel and aftertouch', () => {
     const { engine } = setup(SIMPLE);
     const handle = engine.noteOn(60);
