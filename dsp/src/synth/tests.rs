@@ -151,6 +151,30 @@ fn notes_start_on_their_sample_and_stop_fades_in_8_ms() {
 }
 
 #[test]
+fn configured_controls_glide_without_notes_and_new_lanes_start_fresh() {
+    let mut s = Synth::new(SR, 1);
+    let slot = super::MAX_PATCHES - 1;
+    let mut sound = patch(vec![osc(Wave::Square), osc(Wave::Triangle)]);
+    sound.mods.push(ModPatch { kind: ModKind::Lfo, wave: 1, rate: 1.0, depth: 100.0, envelope: Adsr::default() });
+    sound.routes.push(Route { source: 0, target: Target::Osc(1, OscParam::Volume), unit: Unit::Percentage, amount: 1.0 });
+    s.set_patch(slot, sound);
+    s.set_param(slot, 0, 1, super::OSC_VOLUME, 0.0);
+    s.set_param(slot, 1, 0, super::MOD_DEPTH, 0.0);
+    s.set_param(slot, 2, 0, 0, 0.0);
+    render(&mut s, 960); // one 20 ms time constant, still no notes
+    let live = &s.lives[slot];
+    let fraction = (-1.0_f64).exp();
+    assert!((live.osc_volume(1) / 100.0 - fraction).abs() < 1e-12);
+    assert!((live.mod_depth(0) / 100.0 - fraction).abs() < 1e-12);
+    assert!((live.amount(0) - fraction).abs() < 1e-12);
+    s.set_patch(slot, patch(vec![osc(Wave::Square)]));
+    s.set_param(slot, 0, 1, super::OSC_VOLUME, 1.0);
+    render(&mut s, 128);
+    s.set_patch(slot, patch(vec![osc(Wave::Square), osc(Wave::Sine)]));
+    assert_eq!(s.lives[slot].osc_volume(1), 100.0);
+}
+
+#[test]
 fn an_lfo_on_detune_is_cents_and_on_volume_a_percentage() {
     // vibrato: lfo depth 100 (cents), square, so the pitch sits a semitone
     // up for the first half cycle

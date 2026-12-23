@@ -118,18 +118,20 @@ impl Live {
         }
     }
 
-    fn step(&mut self, k: f64) {
-        for o in self.osc.iter_mut() {
+    // Edits glide before the first note too. Only unused lanes can be
+    // skipped: adding a lane changes the shape, so set() initializes it.
+    fn step(&mut self, k: f64, patch: &Patch) {
+        for o in self.osc.iter_mut().take(patch.oscs.len()) {
             for s in o.iter_mut() {
                 s.step(k);
             }
         }
-        for m in self.mods.iter_mut() {
+        for m in self.mods.iter_mut().take(patch.mods.len()) {
             for s in m.iter_mut() {
                 s.step(k);
             }
         }
-        for s in self.amounts.iter_mut() {
+        for s in self.amounts.iter_mut().take(patch.routes.len()) {
             s.step(k);
         }
     }
@@ -377,8 +379,8 @@ impl Synth {
         out_l[..n].fill(0.0);
         out_r[..n].fill(0.0);
         let k = 1.0 - (-(n as f64) / (SMOOTH_SECONDS * self.sample_rate)).exp();
-        for live in self.lives.iter_mut() {
-            live.step(k);
+        for (live, patch) in self.lives.iter_mut().zip(&self.patches) {
+            live.step(k, patch);
         }
         let globals = Globals { sample_rate: self.sample_rate, bend: self.bend, pressure: self.pressure };
         let mut pos = 0;
