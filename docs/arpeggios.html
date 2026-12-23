@@ -44,7 +44,7 @@ play
   <ul>
     <li><code>rate</code>: the length of a step, as a fraction of a bar. <code>1/8</code> is eighth notes, <code>1/16</code> sixteenths.</li>
     <li><code>direction</code>: the order of the notes.</li>
-    <li><code>octaves</code>: how many octaves the pattern climbs, 1 to 3.</li>
+    <li><code>octaves</code>: how many octaves the pattern climbs, 1 to 3 on the slider (up to 6 written).</li>
     <li><code>gate</code>: how long each note sounds, as a percent of its step.</li>
   </ul>
 
@@ -118,22 +118,22 @@ play sparkle
   <p>A <code>bass</code> section adds a bass line that follows the root of what you play.</p>
   <ul>
     <li><code>mode</code>: <code>off</code> (the default), <code>root</code> for the root note, or <code>fifth</code> to alternate root and fifth, or <code>walk</code> for a walking line through the chord that steps a semitone into the root every fourth step.</li>
-    <li><code>octave</code>: how many octaves below the root, 0 to -3.</li>
+    <li><code>octave</code>: how many octaves below the root, 0 to -3 on the slider (written, -5 to 2).</li>
     <li><code>rhythm</code>: <code>0</code> holds the bass note. A fraction of a bar, such as <code>1/4</code>, repeats it in time. A walk with <code>rhythm 0</code> steps in quarters.</li>
     <li><code>sync</code>: <code>on</code> (the default) keeps to the shared grid, <code>off</code> starts at the key press.</li>
   </ul>
-  <p>The bass is played by oscillators with <code>plays bass</code> or <code>plays both</code>. Give the chord and the bass different sounds with <code>plays chord</code> and <code>plays bass</code>.</p>
+  <p>The bass is played by oscillators with <code>part bass</code> or <code>part both</code>. Give the chord and the bass different sounds with <code>part chord</code> and <code>part bass</code>.</p>
 
   <pre class="hotmix">
 oscillator keys
   wave triangle
   volume 40
-  plays chord
+  part chord
 
 oscillator thump
   wave square
   volume 35
-  plays bass
+  part bass
   attack 2
   sustain 60
   release 120
@@ -151,12 +151,12 @@ bass
 oscillator keys
   wave triangle
   volume 35
-  plays chord
+  part chord
 
 oscillator upright
   wave sine
   volume 50
-  plays bass
+  part bass
 
 master
   chord minor7

@@ -19,7 +19,8 @@ describe('Loop score', () => {
     expect(unknown.success).toBe(false);
     expect(unknown.errors[0]).toMatchObject({ line: 2, message: expect.stringContaining('tempo') });
     // Out of range warns and plays the nearest tempo, like any other value
-    for (const [value, played] of [['0', 40], ['300', 240]]) {
+    // (the text may go past the slider's 40 to 240: 20 to 400)
+    for (const [value, played] of [['0', 20], ['500', 400]]) {
       const result = parser.parse('master\n  tempo ' + value + '\n' + phrase);
       expect(result.success).toBe(true);
       expect(result.loopTempo).toBe(played);
@@ -243,7 +244,7 @@ describe('Loop diagnostics', () => {
     ['  instrument lead', 1, /indented/],
     ['instrument soft', 1, /oscillator/],
     ['oscillator main\ninstrument soft\n  attack 90', 2, /oscillator/],
-    ['instrument soft\n  oscillator sub\n    plays bass', 1, /plays chord/],
+    ['instrument soft\n  oscillator sub\n    part bass', 1, /part chord/],
     ['instrument soft\n  oscillator a\n  tempo 200', 3, /instrument setting/],
     ['instrument soft\n  oscillator a\nrelease 200', 3, /must be indented/],
     ['instrument soft\n  oscillator a\n  delay echo', 3, /master/],

@@ -42,7 +42,8 @@ master
   <p>Names are one word of letters, digits and <code>_</code>, and don't start with a digit.</p>
 
   <h2 id="values">Values</h2>
-  <p>Numbers are written alone, without units: <code>attack 100</code>, not <code>attack 100ms</code>. Each attribute has a unit and a range, listed in <a href="./reference.html">the reference</a>. A number can also be a <a href="./variables.html">variable</a> or a sum such as <code>cutoff * 2</code>.</p>
+  <p>A bare number is in the attribute's own unit: <code>attack 100</code> is 100 milliseconds. Each attribute's unit and range are listed in <a href="./reference.html">the reference</a>. A number can also carry a unit: <code>ms</code> or <code>s</code> for times, <code>hz</code>, <code>khz</code> or <code>k</code> for frequencies, <code>st</code> (semitones) or <code>cents</code> for pitch, <code>%</code> and <code>db</code>. So <code>attack 1.5s</code>, <code>frequency 2k</code> and <code>pitch 7st</code> all work. Where a frequency goes, a note name does too: <code>frequency c5</code> is 523.25 Hz. A number can also be a <a href="./variables.html">variable</a> or a sum such as <code>cutoff * 2</code>.</p>
+  <p>The panel's slider covers the usual range; the text can go much further. Write <code>depth -2400</code> on an envelope for a falling pitch, or an lfo <code>rate</code> up to audio rate, and the slider stretches to show it.</p>
   <p>Leave an attribute out and it takes its default, or for an oscillator's envelope, master's value. See <a href="./envelopes.html">envelopes and inheritance</a>.</p>
 
   <h2 id="comments">Comments</h2>
@@ -56,7 +57,7 @@ oscillator lead
 </pre>
 
   <h2 id="mistakes">Mistakes</h2>
-  <p>An unknown word, a missing name or a bad value is underlined, with the reason under the editor. A number outside its range is clamped and marked with a warning. The rest of the instrument keeps playing.</p>
+  <p>An unknown word, a missing name or a bad value is underlined, with the reason under the editor. A number outside the range it can be written in is clamped and marked with a warning. The rest of the instrument keeps playing.</p>
   <p><strong>Format Document</strong> in the command palette, or <kbd>Shift + Alt + F</kbd>, tidies indents and blank lines. It never changes what the document means: a line it doesn't recognise, such as a misspelled section, stays where it is so its error stays in view.</p>
 
   <h3>Adding a component</h3>

@@ -20,7 +20,7 @@ const SEED_DOCUMENT_LINES = [
   '  wave triangle',
   '  octave 0',
   '  volume lead_volume',
-  '  plays chord',
+  '  part chord',
   '  pitch 0',
   '    modulation vibrato',
   '',
@@ -28,7 +28,7 @@ const SEED_DOCUMENT_LINES = [
   '  wave sine',
   '  octave 0',
   '  volume bass_volume',
-  '  plays bass',
+  '  part bass',
   '',
   // LFO for vibrato (order doesn't matter - parser handles forward references)
   'lfo vibrato',

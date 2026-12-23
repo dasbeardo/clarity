@@ -125,6 +125,19 @@ note e
 </pre>
 
   <p>A note section can also hold components and variables of its own. They sound on that note only: on every C for <code>note c</code>. Here every C adds an oscillator an octave down and plays the lead quieter. Where <code>note c</code> and <code>note c4</code> both set something, <code>note c4</code> wins on middle C.</p>
+  <p>One rule decides which section wins, for chords, variables and components alike: a held key or pad first, then the exact note (<code>note c4</code>), then the note in any octave (<code>note c</code>), then the rest of the document. Write <code>first</code> on its own line in a section to put it ahead of the others: a <code>note c4</code> that says <code>first</code> keeps its chord even while a chord key is held.</p>
+
+  <pre class="hotmix">
+oscillator lead
+  wave triangle
+
+key 1
+  chord major
+
+note c4
+  first
+  chord minor
+</pre>
 
   <pre class="hotmix">
 variable level = 50

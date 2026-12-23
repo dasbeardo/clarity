@@ -46,8 +46,8 @@ function runUntil(ctx, transport, until) {
 }
 
 const BASE = [
-  'oscillator lead', '  wave sine', '  plays chord',
-  'oscillator low', '  wave sine', '  plays bass',
+  'oscillator lead', '  wave sine', '  part chord',
+  'oscillator low', '  wave sine', '  part bass',
   'master', '  chord major', '  tempo 120', // a bar is 2 s
 ];
 

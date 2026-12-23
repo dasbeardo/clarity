@@ -91,6 +91,28 @@ lfo vibrato
   depth 30
 </pre>
 
+  <h3>Several at once</h3>
+  <p>Write as many <code>modulation</code> lines under one number as you like. All of them are heard, added together, each with its own amount. A negative depth moves the other way: an envelope with <code>depth -2400</code> drops the pitch two octaves, the start of a kick drum.</p>
+
+  <pre class="hotmix">
+oscillator kick
+  wave sine
+  octave -1
+  pitch 0
+    modulation drop
+    modulation wobble * 0.3
+
+envelope drop
+  attack 0
+  decay 150
+  sustain 0
+  depth -2400
+
+lfo wobble
+  rate 6
+  depth 20
+</pre>
+
   <h2 id="built-in">Built-in sources</h2>
   <p>Four sources need no section. Each counts as depth 100, so scale them with <code>*</code>.</p>
   <ul>

@@ -127,7 +127,7 @@ describe('Engine: chord keys, voicing, play modes, bass', () => {
     '  wave sine',
     'oscillator low',
     '  wave sine',
-    '  plays bass',
+    '  part bass',
     'master',
     '  chord major',
     '  voicing close',

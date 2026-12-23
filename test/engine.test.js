@@ -215,8 +215,8 @@ describe('Loudness', () => {
 
 describe('Notes that stick', () => {
   const arpWithBass = lines(
-    'oscillator lead', '  wave sine', '  plays chord',
-    'oscillator low', '  wave sine', '  plays bass',
+    'oscillator lead', '  wave sine', '  part chord',
+    'oscillator low', '  wave sine', '  part bass',
     'master', '  chord major', '  tempo 120',
     'play', '  mode arp', '  rate 1/16',
     'bass', '  mode root',
@@ -272,7 +272,7 @@ describe('Notes that stick', () => {
   });
 
   it('a near-zero bass rhythm is floored at 30 ms a step', () => {
-    const doc = lines('oscillator low', '  wave sine', '  plays bass', 'bass', '  mode root', '  rhythm 0.0001');
+    const doc = lines('oscillator low', '  wave sine', '  part bass', 'bass', '  mode root', '  rhythm 0.0001');
     const { engine, transport } = setup(doc);
     engine.noteOn(60);
     expect(transport.queue[0].when).toBeGreaterThanOrEqual(0.03 - 1e-9);

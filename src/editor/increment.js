@@ -12,7 +12,7 @@
  * variable's value stays inside its [min, max] range. ENUM attributes
  * cycle their allowed values. Shift = coarse (x10).
  */
-import { AttributeType, SchemaUtils } from '../dsl/schemas.js';
+import { AttributeType, SchemaUtils, textRange } from '../dsl/schemas.js';
 
 const WORDISH = /[\w.]/;
 
@@ -114,8 +114,8 @@ export function nudgeLine(text, pos, node, direction, coarse = false) {
     if (m && m[1].length === num.start) {
       step = schema.step;
       snap = true;
-      if (Number.isFinite(schema.min)) min = schema.min;
-      if (Number.isFinite(schema.max)) max = schema.max;
+      // As far as the text may go (past the slider's end, textRange)
+      ({ min, max } = textRange(schema));
     }
   } else if (/^\s*variable\s/.test(text)) {
     // `variable v = 50 [0, 100]`: the value keeps inside its range; the

@@ -1,3 +1,4 @@
+import { ExpressionEvaluator } from './expression.js';
 /**
  * ============================================================================
  * INSTANCE STORE
@@ -508,7 +509,7 @@ class InstanceStore {
       const trigger = this.components.triggers[held[i]];
       if (trigger?.variableOverrides?.hasOwnProperty(name)) return trigger.variableOverrides[name];
       const own = this.variables.triggers[held[i]];
-      if (own?.hasOwnProperty(name)) return typeof own[name] === 'object' ? own[name].value : own[name];
+      if (own?.hasOwnProperty(name)) return this._variableValue(own[name], held[i]);
     }
     return undefined;
   }
@@ -578,23 +579,62 @@ class InstanceStore {
       }
       // Check if variable is defined in this trigger scope
       if (this.variables.triggers[scope]?.hasOwnProperty(name)) {
-        const varData = this.variables.triggers[scope][name];
-        return typeof varData === 'object' ? varData.value : varData;
+        return this._variableValue(this.variables.triggers[scope][name], scopeKey);
       }
     }
 
     // Fall back to global scope
     if (this.variables.global.hasOwnProperty(name)) {
-      const varData = this.variables.global[name];
-      return typeof varData === 'object' ? varData.value : varData;
+      return this._variableValue(this.variables.global[name], scopeKey);
     }
 
     return null;
   }
 
-  /** The scopes a value is looked up in, nearest first (not global) */
+  /**
+   * A variable's value. One made from others (`variable b = a * 2`) is
+   * worked out now, so it follows them as they move (a knob, a held pad);
+   * kept inside its own [min, max] when it has one.
+   */
+  _variableValue(varData, scopeKey) {
+    if (!varData || typeof varData !== 'object') return varData;
+    if (!varData.formula) return varData.value;
+    this._evaluating ??= new Set();
+    if (this._evaluating.has(varData) || this._evaluating.size > 16) return null; // a loop: the parser reports it
+    this._evaluating.add(varData);
+    try {
+      const n = ExpressionEvaluator.evaluate(varData.formula, (v) => {
+        const held = this.heldVariable(v);
+        const r = held !== undefined ? held : this.resolveVariable(v, scopeKey);
+        return r && typeof r === 'object' && 'value' in r ? r.value : r;
+      });
+      if (typeof n !== 'number' || !Number.isFinite(n)) return null;
+      let value = n;
+      if (typeof varData.min === 'number') value = Math.max(varData.min, value);
+      if (typeof varData.max === 'number') value = Math.min(varData.max, value);
+      return value;
+    } finally {
+      this._evaluating.delete(varData);
+    }
+  }
+
+  /** A variable made from others: the formula it is worked out from */
+  setVariableFormula(name, formula) {
+    const info = this.nameRegistry.get(name);
+    if (!info || info.type !== 'variable') return;
+    const data = info.scope === ScopeType.GLOBAL ? this.variables.global[name] : this.variables.triggers[info.scopeKey]?.[name];
+    if (data && typeof data === 'object') data.formula = formula;
+  }
+
+  /**
+   * The scopes a value is looked up in, nearest first (not global). A
+   * note played while a key is held reads several sections, in the order
+   * the engine puts them (engine.js reachOrder): their keys joined by "|",
+   * as in "key_a|note_c4|note_c".
+   */
   _scopeChain(scopeKey) {
     if (!scopeKey) return [];
+    if (scopeKey.includes('|')) return scopeKey.split('|').filter(Boolean);
     const match = /^(note_[a-g]#?)-?\d+$/.exec(scopeKey);
     return match ? [scopeKey, match[1]] : [scopeKey];
   }

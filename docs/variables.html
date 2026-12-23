@@ -107,6 +107,28 @@ lfo vibrato
   depth vibrato_rate * 3
 </pre>
 
+  <h3>Variables made from others</h3>
+  <p>A variable can be a sum of other variables: <code>variable fast = rate * 2</code>. It follows them as they move, by a knob, a held pad or a slider, so one control can drive several numbers in step. A variable can't be made from itself, however far round.</p>
+
+  <pre class="hotmix">
+variable rate = 4 [1, 10]
+variable fast = rate * 2
+
+oscillator lead
+  wave triangle
+  pitch 0
+    modulation slow
+    modulation quick
+
+lfo slow
+  rate rate
+  depth 10
+
+lfo quick
+  rate fast
+  depth 4
+</pre>
+
   <h2 id="modulated">A variable that moves</h2>
   <p>Put a modulation under a variable and everything that uses it moves together, each in its own unit.</p>
 

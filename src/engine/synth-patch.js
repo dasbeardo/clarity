@@ -18,7 +18,7 @@
  */
 import { resolveAttr, resolveNumeric } from './resolve.js';
 import { bandOf, bandRoutes } from './band.js';
-import { COMPONENT_SCHEMAS, ComponentRole } from '../dsl/schemas.js';
+import { COMPONENT_SCHEMAS, ComponentRole, textRange } from '../dsl/schemas.js';
 import { modulationRefs, amountOf, controlValue, isBuiltInSource } from './modulation.js';
 import {
   currentComponent, liveModulationsOf, noteInfo, noteValue, roleOf, schemaDefault,
@@ -40,7 +40,7 @@ export const DRIFT_CENTS = 3;
 export function oscillatorsFor(store, components, scopeKey, part, playGroup) {
   const chosen = [];
   for (const osc of Object.values(components.oscillators || {})) {
-    const plays = resolveAttr(store, osc.attributes.plays, scopeKey).value || 'both';
+    const plays = resolveAttr(store, osc.attributes.part, scopeKey).value || 'both';
     if (plays !== 'both' && plays !== part) continue;
     if (part === 'chord' && playGroupOf(store, osc, scopeKey) !== playGroup) continue;
     chosen.push(osc);
@@ -163,7 +163,8 @@ export function buildPatch(note) {
       const raw = now[attr];
       const base = resolveNumeric(store, raw, scopeKey, schema.unset);
       const n = controlValue(store, raw, schema, scopeKey, base, info);
-      return Math.max(schema.min, Math.min(schema.max, n));
+      const { min, max } = textRange(schema); // (unison may be written up to 16)
+      return Math.max(min, Math.min(max, n));
     };
     const unison = Math.round(unisonAttr('unison'));
     if (unison > LIMITS.unison) unsupported = true;

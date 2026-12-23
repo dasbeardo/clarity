@@ -10,7 +10,7 @@
 import { CHORD_DEFINITIONS } from '../src/dsl/chords.js';
 import {
   AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, BUILT_IN_SOURCES,
-  initializeChordValues, modulationHelp,
+  initializeChordValues, modulationHelp, textRange,
 } from '../src/dsl/schemas.js';
 
 initializeChordValues();
@@ -63,7 +63,11 @@ function headerLine(type, schema, isComponent) {
 function rangeText(attr) {
   if (attr.min === undefined || attr.max === undefined) return '';
   const unit = attr.unit || (attr.type === AttributeType.TIME_MS ? 'ms' : attr.type === AttributeType.TIME_SEC ? 's' : attr.type === AttributeType.PERCENTAGE ? '%' : '');
-  return `${attr.min} to ${attr.max}${unit ? ' ' + unit : ''}`;
+  // The slider's range, and how far the text may go past it
+  const { min, max } = textRange(attr);
+  const end = (n) => (Number.isFinite(n) ? n : 'any');
+  const wider = min !== attr.min || max !== attr.max ? ` (written: ${end(min)} to ${end(max)})` : '';
+  return `${attr.min} to ${attr.max}${unit ? ' ' + unit : ''}${wider}`;
 }
 
 function defaultText(attr) {

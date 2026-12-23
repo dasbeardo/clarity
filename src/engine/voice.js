@@ -15,7 +15,7 @@
  * Everything that follows the document re-reads its component from the
  * store by name, so typed numbers move held notes as variables do.
  */
-import { resolveAttr, resolveNumeric } from './resolve.js';
+import { resolveAttr, resolveNumeric, reachScope } from './resolve.js';
 import { EnvelopeTracker, scheduleADS, cancelAndHold } from './envelopes.js';
 import { createModulatorFor, createProcessor, currentComponent, noteInfo, noteValue, ringsOut, roleOf } from './component-factory.js';
 import { modulationRefs, amountOf, controlValue } from './modulation.js';
@@ -29,7 +29,7 @@ import { findSample, sliceOf, SAMPLE_ROOT_HZ } from './samples.js';
 // The new engine tunes each oscillator of each note a hair apart, as
 // analog oscillators drift: chords beat gently instead of sitting frozen
 const DRIFT_CENTS = 3;
-import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, ComponentRole } from '../dsl/schemas.js';
+import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, ComponentRole, textRange } from '../dsl/schemas.js';
 
 const STEAL_FADE = 0.008;
 
@@ -197,7 +197,8 @@ export class Voice {
   }
 
   get scopeKey() {
-    return this.instrumentScope || this.keyScope || this.noteScope;
+    // A held key, the exact note, the note in any octave (reachScope)
+    return this.instrumentScope || reachScope(this.store, this.keyScope, this.noteScope);
   }
 
   /** Whether this voice has been released (or stolen, or cancelled) */
@@ -256,7 +257,7 @@ export class Voice {
     this._keyMods = { pitch: keyRefs('pitch'), volume: keyRefs('volume') };
 
     for (const oscComponent of Object.values(this.components.oscillators || {})) {
-      const plays = resolveAttr(this.store, oscComponent.attributes.plays, this.scopeKey).value || 'both';
+      const plays = resolveAttr(this.store, oscComponent.attributes.part, this.scopeKey).value || 'both';
       if (plays !== 'both' && plays !== this.part) continue;
       if (this.part === 'chord' && playGroupOf(this.store, oscComponent, this.scopeKey) !== this.playGroup) continue;
       this._buildOscillator(oscComponent, when);
@@ -297,7 +298,8 @@ export class Voice {
       const raw = now()[attr];
       const base = resolveNumeric(store, raw, this.scopeKey, schema.unset);
       const n = controlValue(store, raw, schema, this.scopeKey, base, info);
-      return Math.max(schema.min, Math.min(schema.max, n));
+      const { min, max } = textRange(schema); // (unison may be written up to 16)
+      return Math.max(min, Math.min(max, n));
     };
     const count = Math.round(unisonAttr('unison'));
     // A sample plays a recording: its speed is its pitch (1 on c4)

@@ -5,7 +5,7 @@
  */
 import { holdFocus } from './dialog.js';
 import { closeHelp } from './help.js';
-import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, BUILT_IN_SOURCES, modulationHelp } from '../dsl/schemas.js';
+import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, BUILT_IN_SOURCES, modulationHelp, textRange } from '../dsl/schemas.js';
 
 const GENERAL = [
   ['variable name = 50', 'reusable value'],
@@ -14,9 +14,14 @@ const GENERAL = [
   ['attribute value', 'set an attribute (2-space indent)'],
   ['attribute variable_name', 'bind an attribute to a variable'],
   ['rate vibrato_rate + 2', 'math expressions (+ - * / parentheses)'],
+  ['variable fast = rate * 2', 'a variable made from others follows them as they move'],
+  ['attack 1.5s', 'units: ms or s for times, hz, khz or k for frequencies, st or cents for pitch, % and db; a bare number is in the unit the attribute lists'],
+  ['frequency c5', 'a note name where a frequency goes (c5 is 523.25 Hz)'],
+  ['depth -1200', 'the text may go past the slider (negative depths, lfo rates up to audio rate); the panel stretches to show it'],
   ['    modulation vibrato', 'modulate the attribute above (4-space indent) with an lfo, envelope or noise'],
   ['    modulation vibrato * 0.5', 'modulation at half depth'],
   ['    modulation vibrato * wobble', 'the amount can be a variable or an expression'],
+  ['    modulation vibrato\n    modulation drop', 'several modulation lines under one number are all heard, summed'],
   ['    modulation velocity', 'how hard the key was struck (0 to 1)'],
   ['    modulation key * 0.5', 'which note: octaves from middle C, so higher notes go further'],
   ['    modulation bend', 'the pitch wheel or strip (-1 to 1)'],
@@ -32,6 +37,7 @@ const GENERAL = [
   ['delay echo\n  time 1/8 bar', 'in bars or beats a delay time or lfo rate follows master tempo (1/4d bar dotted, 1/8t bar triplet, rate 1 beat)'],
   ['key 1\n  chord 0 4 7', 'a chord by name (major, minor7...) or by semitones above the root'],
   ['note c\n  chord minor', 'every C in any octave, with its components and variables; note c4 is that one note'],
+  ['note c4\n  first\n  chord minor', 'which section wins: a held key or pad, then note c4, then note c, then the document; first puts a section ahead'],
   ['key 1\n  chord minor\nkey 2\n  chord dominant7', 'hold both for one chord (minor7); a chord lasts as long as its note, and another chord key changes it'],
   ['key c1\n  chord minor', 'a MIDI keyboard key, by its note, held as a chord key'],
   ['master\n  key d minor\n  snap on', 'key mode: 1-7 play the chord on each step of the key, 8 plays V7; snap on moves notes outside the key into it'],
@@ -159,6 +165,11 @@ const BASICS = [
   ['key c1\n  chord minor\n\ncc 20\n  chord minor7', 'a MIDI key by its note, or a controller button that sends a CC, held as a chord key'],
   ['play\n  mode arp\n  sync off\n\nbass\n  mode walk\n  rhythm 1/4', 'arpeggio and bass steps fall on one beat of master tempo, starting on the next step; sync off starts them at the key press. A walk steps through the chord into the root'],
   ['play\n  mode arp\n  rate 1/8\n    modulation speed\n\nlfo speed\n  rate 0.1\n  depth 50', 'note-time numbers (arpeggio, strum, envelope times) are read as each note or step starts'],
+  ['variable rate = 4\nvariable fast = rate * 2\n\nlfo vibrato\n  rate fast', 'a variable made from others: it follows them as they move (a knob, a held pad)'],
+  ['oscillator lead\n  attack 1.5s\n  pitch 7st\n\nlowpass tone\n  frequency c5\n  resonance 2\n\nmaster\n  filter tone', 'units on numbers: ms or s, hz, khz or k, st or cents, % and db; a note name where a frequency goes'],
+  ['oscillator kick\n  wave sine\n  octave -2\n  pitch 0\n    modulation drop\n    modulation wobble * 0.2\n\nenvelope drop\n  attack 0\n  decay 120\n  sustain 0\n  depth -2400\n\nlfo wobble\n  rate 6', 'several modulations on one number are summed; a negative depth moves the other way (a pitch drop for a kick)'],
+  ['note c4\n  first\n  chord minor\n\nkey 1\n  chord major', 'a held key or pad wins over note c4, which wins over note c; a section that says first goes ahead of the others'],
+  ['oscillator lead\n  part chord\n\noscillator low\n  part bass\n\nbass\n  mode root', 'part picks which part an oscillator sounds in: chord, bass or both (written plays before)'],
   ['# a comment on its own line\noscillator lead\n  volume 50   # or after a value', 'comments are ignored by the parser'],
 ];
 
@@ -236,7 +247,13 @@ export function syntaxMarkdown() {
         let comment = attrSchema.description || '';
         if (attrSchema.acceptsComponents) comment += ` (the name of a ${attrSchema.acceptsComponents.join(', ')})`;
         else if (attrSchema.values) comment += ` (one of: ${attrSchema.values.join(', ')}${attrSchema.allowCustom ? ', ...' : ''})`;
-        else if (attrSchema.min !== undefined && attrSchema.max !== undefined) comment += ` (${attrSchema.min}..${attrSchema.max}${attrSchema.unit ? ' ' + attrSchema.unit : ''})`;
+        else if (attrSchema.min !== undefined && attrSchema.max !== undefined) {
+          // The slider's range, and how far the text may go past it
+          const { min, max } = textRange(attrSchema);
+          const wider = min !== attrSchema.min || max !== attrSchema.max
+            ? `; written, ${Number.isFinite(min) ? min : 'any'}..${Number.isFinite(max) ? max : 'any'}` : '';
+          comment += ` (${attrSchema.min}..${attrSchema.max}${attrSchema.unit ? ' ' + attrSchema.unit : ''}${wider})`;
+        }
         const wiring = modulationHelp(attrSchema);
         if (wiring) comment += `. Modulation: ${wiring}`;
         const example = exampleValue(attrName, attrSchema);
