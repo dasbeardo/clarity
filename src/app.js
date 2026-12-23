@@ -447,11 +447,12 @@ function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifi
   const from = revoice ? noteHandles.get(inputId) : null;
   heldNotes.set(inputId, { midiNote, velocity, instrument, chord });
   noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope, chordScopes, chord, instrument, from }));
-  if (!revoice) sequencer?.record(midiNote, keyScope, chordScopes, chord);
+  if (!revoice) sequencer?.record(midiNote, keyScope, chordScopes, { velocity, inputId, ownChord: chord });
   updateNoteDisplay();
 }
 
 function stopNote(inputId) {
+  if (heldNotes.has(inputId)) sequencer?.release(inputId);
   heldNotes.delete(inputId);
   const handle = noteHandles.get(inputId);
   if (handle) {

@@ -131,11 +131,13 @@
         <label><input type="number" inputmode="numeric" min="40" max="240" id="loop-bpm" aria-label="Tempo in beats per minute"> bpm</label>
         <select id="loop-phrase" hidden aria-label="Track phrase" title="Choose a phrase or add one"></select>
         <span id="loop-count"></span>
-        <label><select id="loop-unit" aria-label="Step size">
+        <label title="How long the next note you write lasts. Finer than the step makes the grid finer."><select id="loop-unit" aria-label="Length of the next note">
           <option>1/1</option><option>1/2</option><option>1/4</option>
           <option>1/8</option><option>1/16</option><option>1/32</option>
-        </select> step</label>
+        </select> note</label>
         <label id="loop-level" hidden><input type="number" inputmode="numeric" min="0" max="100" id="loop-volume" aria-label="Track volume in percent"> % vol</label>
+        <label title="How much of the played timing is pulled onto the grid: 0 as played, 100 on the grid"><input type="number" inputmode="numeric" min="0" max="100" id="loop-quantize" aria-label="Quantize in percent"> % quantize</label>
+        <button id="loop-snap" title="Write the grid into the text: offsets go, lengths round to whole steps" hidden>snap</button>
       </div>
       <div id="loop-sound" hidden>
         <label for="loop-instrument">sound</label>
@@ -149,10 +151,15 @@
       <div class="loop-tools">
         <button id="loop-undo" title="Undo the last loop edit" hidden>undo</button>
         <button id="loop-rest" title="Append a rest" hidden>rest</button>
-        <button id="loop-extend" title="Hold the selected note one step longer" hidden>extend</button>
+        <button id="loop-shorter" title="Make the selected note one step shorter ([)" hidden>shorter</button>
+        <button id="loop-extend" title="Make the selected note one step longer (])" hidden>longer</button>
+        <button id="loop-clear" title="Turn the selected note into a rest (Delete)" hidden>to rest</button>
+        <button id="loop-takes" aria-pressed="false" title="Record each take into a new phrase, to keep and pick in the song" hidden>new take</button>
+        <button id="loop-click" aria-pressed="true" title="Metronome while recording">click</button>
+        <button id="loop-record" aria-pressed="false" title="One bar of count-in, then record in time as the loop goes round">record</button>
         <div role="group" aria-label="Keyboard mode" class="loop-mode">
           <button id="loop-try" aria-pressed="true" title="Play the keyboard without adding notes">try</button>
-          <button id="loop-write" aria-pressed="false" title="Stop playback and append one step per key press">write</button>
+          <button id="loop-write" aria-pressed="false" title="Stop playback and write one note per key press, as long as the note length">write</button>
         </div>
       </div>
     </div>

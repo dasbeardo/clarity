@@ -260,3 +260,58 @@ describe('Step size and tempo', () => {
     expect(changeTempo(doc, parse(doc).sourceMap, '114')).toBeNull();
   });
 });
+
+import { Text } from '@codemirror/state';
+import * as edits from '../src/editor/loop-edits.js';
+import { Parser as LoopParser } from '../src/dsl/parser.js';
+import { InstanceStore as LoopStore } from '../src/dsl/instance-store.js';
+import * as loopSchemas from '../src/dsl/schemas.js';
+
+describe('Editing recorded timing', () => {
+  loopSchemas.initializeChordValues();
+  const parse = text => new LoopParser(loopSchemas, new LoopStore()).parse(text);
+  const apply = (text, changes) => {
+    const list = [changes].flat().filter(Boolean).sort((a, b) => a.from - b.from);
+    let out = text, shift = 0;
+    for (const c of list) {
+      out = out.slice(0, c.from + shift) + c.insert + out.slice((c.to ?? c.from) + shift);
+      shift += c.insert.length - ((c.to ?? c.from) - c.from);
+    }
+    return out;
+  };
+  const doc = 'loop take\n  step 1/8\n  note c4 # keep\n  note e4 for 2\n  rest\n  note g4 at 2 late 0.3 for 1.5 velocity 90';
+
+  it('changes a note length, turns notes into rests and back', () => {
+    const { loop } = parse(doc);
+    const text = Text.of(doc.split('\n'));
+    expect(apply(doc, edits.resizeNote(text, loop.events[0], 3))).toContain('note c4 for 3 # keep');
+    expect(apply(doc, edits.resizeNote(text, loop.events[1], 1))).toContain('  note e4\n');
+    expect(apply(doc, edits.noteToRest(text, loop.events[1]))).toContain('  rest for 2\n');
+    expect(apply(doc, edits.noteToRest(text, loop.events[3]))).not.toContain('g4');
+    expect(apply(doc, edits.restToNote(text, loop.events[2], 'note a4 chord minor'))).toContain('  note a4 chord minor\n');
+  });
+
+  it('snaps timing onto the grid and refines the grid without changing the sound', () => {
+    const { loop } = parse(doc);
+    const text = Text.of(doc.split('\n'));
+    const snapped = apply(doc, edits.snapNotes(text, loop));
+    expect(snapped).toContain('note g4 at 2 for 2 velocity 90');
+    const fine = apply(doc, edits.refineGrid(text, loop, 1 / 16));
+    expect(fine).toContain('step 1/16');
+    expect(fine).toContain('note c4 for 2 # keep');
+    expect(fine).toContain('note e4 for 4');
+    expect(fine).toContain('rest for 2');
+    expect(fine).toContain('note g4 at 3 late 0.6 for 3 velocity 90');
+    const before = parse(doc).loop, after = parse(fine).loop;
+    expect(after.length * after.step).toBe(before.length * before.step);
+  });
+
+  it('writes a played note and a quantize line', () => {
+    expect(edits.playedNote({ pitch: 'c4', step: 4, late: -0.123, duration: 1.456, velocity: 70 }))
+      .toBe('note c4 at 5 late -0.12 for 1.46 velocity 70');
+    const { loop } = parse(doc);
+    const text = Text.of(doc.split('\n'));
+    expect(apply(doc, edits.changeQuantize(text, loop, 80))).toContain('step 1/8\n  quantize 80\n');
+    expect(parse(apply(doc, edits.changeQuantize(text, loop, 80))).loop.quantize).toBe(80);
+  });
+});

@@ -301,7 +301,7 @@ describe('Loop diagnostics', () => {
     ['loop a\n  note g3\n    chord sus44 for 2', 3, /Unknown chord/],
     ['loop a\n  note c4 for 0', 2, /positive/],
     ['loop a\n  rest for -1', 2, /positive/],
-    ['loop a\n  note c4 for 1.5', 2, /positive/],
+    ['loop a\n  note c4 for 0.0', 2, /positive/],
     ['loop a\n  rest for 9007199254740993', 2, /Shorten/],
     ['loop a\n  rest now', 2, /rest/],
     ['loop a\n  chord major', 2, /Indent/],
@@ -314,5 +314,43 @@ describe('Loop diagnostics', () => {
     expect(result.errors).toContainEqual({ line, message: expect.stringMatching(message) });
     expect(result.sourceMap.lineToNode(line)?.kind).toBe('loop');
     expect(store.getTriggersByType('note')).toEqual([]);
+  });
+});
+
+describe('Loop timing words', () => {
+  const events = doc => {
+    const result = parser.parse(doc);
+    expect(result.errors).toEqual([]);
+    return result.loop;
+  };
+  it('reads at, late, fractional for and velocity in any order, keeping sequential notes as before', () => {
+    const loop = events('loop take\n  step 1/16\n  note c4 for 4\n  note e4 velocity 90 at 3 late 0.25 for 1.5\n  note g4 chord minor for 2');
+    expect(loop.events.map(e => [e.start, e.duration, e.late ?? 0, e.velocity ?? null, !!e.placed])).toEqual([
+      [0, 4, 0, null, false], [2, 1.5, 0.25, 90, true], [4, 2, 0, null, false],
+    ]);
+    expect(loop.length).toBe(6);
+    expect(loop.events[2].chord).toBe('minor');
+  });
+  it('rounds the length up past a fractional end, and takes a set length in steps or bars', () => {
+    expect(events('loop a\n  note c4 for 1.5').length).toBe(2);
+    expect(events('loop a\n  step 1/16\n  length 2 bars\n  note c4').length).toBe(32);
+    expect(events('loop a\n  length 12\n  note c4 at 3').length).toBe(12);
+    const phrased = events('loop a\n  step 1/8\n  track keys\n    quantize 60\n    phrase take1\n      length 1 bar\n      note c4 at 2');
+    expect(phrased.tracks[0].quantize).toBe(60);
+    expect(phrased.tracks[0].phrases[0].length).toBe(8);
+  });
+  it('explains mistakes', () => {
+    for (const [doc, line, message] of [
+      ['loop a\n  note c4 at 0', 2, /whole step from 1/],
+      ['loop a\n  note c4 late 1', 2, /smaller than one step/],
+      ['loop a\n  note c4 velocity 200', 2, /1 to 127/],
+      ['loop a\n  quantize 120', 2, /0 \(as played\) to 100/],
+      ['loop a\n  length 4\n  note c4 at 6', 3, /after the end/],
+      ['loop a\n  note c4 at 1025', 2, /Shorten/],
+      ['loop a\n  track k\n    length 2\n    phrase v\n      note c4', 3, /inside each phrase/],
+    ]) {
+      const result = parser.parse(doc);
+      expect(result.errors[0]).toMatchObject({ line, message: expect.stringMatching(message) });
+    }
   });
 });

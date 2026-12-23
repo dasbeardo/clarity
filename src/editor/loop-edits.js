@@ -221,3 +221,145 @@ export function changeTempo(doc, sourceMap, value) {
     ? { from: doc.line(master).to, insert: '\n  tempo ' + value }
     : { from: doc.length, insert: '\n\nmaster\n  tempo ' + value };
 }
+
+// One word's value on a note, rest or chord line: replace it, add it at the
+// end of the code (before any comment), or take it out when value is null.
+export function setWord(doc, number, word, value) {
+  const line = doc.line(number);
+  const code = line.text.replace(/\s+#.*/, '').trimEnd();
+  const found = new RegExp('\\s' + word + '\\s+(\\S+)').exec(code);
+  if (found) {
+    const from = line.from + found.index;
+    if (value == null) return { from, to: from + found[0].length, insert: '' };
+    const at = from + found[0].length - found[1].length;
+    return { from: at, to: at + found[1].length, insert: String(value) };
+  }
+  if (value == null) return null;
+  return { from: line.from + code.length, insert: ' ' + word + ' ' + value };
+}
+
+// Two decimals is finer than anyone can play, and keeps the text readable.
+export const tidy = n => String(Math.round(n * 100) / 100);
+
+// Set a note's (or rest's) length in steps. One step is the default.
+export function resizeNote(doc, event, duration) {
+  if (!(duration > 0)) return null;
+  const value = Math.round(duration * 100) / 100;
+  return setWord(doc, event.line, 'for', value === 1 && !event.placed ? null : tidy(value));
+}
+
+// A note becomes a rest of the same length. A note placed with "at" has no
+// place in the run of notes, so it is simply taken out.
+export function noteToRest(doc, event) {
+  if (event.groupLine != null || event.midi == null) return null;
+  const line = doc.line(event.line);
+  if (event.placed) return { from: Math.max(0, line.from - 1), to: line.to, insert: '' };
+  const code = line.text.replace(/\s+#.*/, '').trimEnd();
+  const pad = line.text.match(/^[ \t]*/)[0];
+  const insert = pad + 'rest' + (event.duration === 1 ? '' : ' for ' + tidy(event.duration));
+  return { from: line.from, to: line.from + code.length, insert };
+}
+
+// A rest becomes the note played next, keeping its place and length.
+export function restToNote(doc, event, noteText) {
+  if (event.midi != null) return null;
+  const line = doc.line(event.line);
+  const code = line.text.replace(/\s+#.*/, '').trimEnd();
+  const pad = line.text.match(/^[ \t]*/)[0];
+  const insert = pad + noteText + (event.duration === 1 ? '' : ' for ' + tidy(event.duration));
+  return { from: line.from, to: line.from + code.length, insert };
+}
+
+// Write the grid into the text: offsets go, fractional lengths round to
+// whole steps. Used by Snap; the quantize dial never rewrites anything.
+export function snapNotes(doc, part) {
+  const changes = [];
+  for (const event of part.events) {
+    if (event.late) changes.push(setWord(doc, event.line, 'late', null));
+    if (!Number.isInteger(event.duration)) {
+      const whole = Math.max(1, Math.round(event.duration));
+      changes.push(setWord(doc, event.line, 'for', whole === 1 && !event.placed ? null : whole));
+    }
+  }
+  return mergeLineChanges(changes.filter(Boolean));
+}
+
+// Several edits to one line must not overlap; apply them right to left as
+// one change per line so CodeMirror sees a consistent set.
+function mergeLineChanges(changes) {
+  return changes.sort((a, b) => a.from - b.from);
+}
+
+// Make a track's grid finer by a whole factor without changing how anything
+// sounds: every count of steps is multiplied, and the step line changes.
+export function refineGrid(doc, part, step) {
+  const factor = Math.round(part.step / step);
+  if (factor <= 1 || Math.abs(factor - part.step / step) > 1e-9) return null;
+  const changes = [];
+  const events = part.phrases ? part.phrases.flatMap(p => p.events) : part.events;
+  for (const event of events) {
+    const line = doc.line(event.line);
+    const code = line.text.replace(/\s+#.*/, '').trimEnd();
+    let text = code.replace(/(\sat\s+)(\d+)/, (_, word, n) => word + ((Number(n) - 1) * factor + 1))
+      .replace(/(\slate\s+)(-?[\d.]+)/, (_, word, n) => word + tidy(Number(n) * factor));
+    text = /\sfor\s+[\d.]+/.test(text)
+      ? text.replace(/(\sfor\s+)([\d.]+)/, (_, word, n) => word + tidy(Number(n) * factor))
+      : text + ' for ' + factor;
+    if (text !== code) changes.push({ from: line.from, to: line.from + code.length, insert: text });
+  }
+  const lengths = part.phrases ? part.phrases : [part];
+  for (const p of lengths) {
+    if (p.lengthLine && !p.lengthBars) {
+      const line = doc.line(p.lengthLine);
+      const match = /\d+/.exec(line.text);
+      const from = line.from + match.index;
+      changes.push({ from, to: from + match[0].length, insert: String(Number(match[0]) * factor) });
+    }
+  }
+  changes.push(changeStep(doc, part, '1/' + Math.round(1 / step)));
+  return mergeLineChanges(changes);
+}
+
+export function changeQuantize(doc, part, value) {
+  if (!part.quantizeLine) {
+    const from = doc.line(part.volumeLine ?? part.stepLine ?? part.instrumentLine ?? part.line).to;
+    return { from, insert: '\n' + indent(doc, part) + 'quantize ' + value };
+  }
+  const line = doc.line(part.quantizeLine);
+  const match = /\d+/.exec(line.text);
+  const from = line.from + match.index;
+  return { from, to: from + match[0].length, insert: String(value) };
+}
+
+// A take is a new phrase of the same length, ready to record into.
+export function addTake(doc, track, length) {
+  if (!track.phrases) return null;
+  const names = new Set(track.phrases.map(p => p.name));
+  let n = 1;
+  while (names.has('take' + n)) n++;
+  const pad = indent(doc, track);
+  const unit = leading(doc, track.line) || '  ';
+  const to = doc.line(track.endLine).to;
+  return { name: 'take' + n, change: { from: to, insert: '\n' + pad + 'phrase take' + n + '\n' + pad + unit + 'length ' + length } };
+}
+
+// Give an empty part a length to record into, after its settings.
+export function setLength(doc, part, length, pad = null) {
+  if (part.lengthLine) {
+    const line = doc.line(part.lengthLine);
+    const match = /length\s+(.*?)\s*(#.*)?$/.exec(line.text);
+    const from = line.from + match.index + 'length '.length;
+    return { from, to: from + match[1].length, insert: String(length) };
+  }
+  const after = part.stepLine ?? part.instrumentLine ?? part.volumeLine ?? part.line;
+  return { from: doc.line(after).to, insert: '\n' + (pad ?? indent(doc, part)) + 'length ' + length };
+}
+
+// A note as played: where it fell, how late, how long, how hard.
+export function playedNote({ pitch, chord = null, step, late = 0, duration, velocity = null }) {
+  let text = 'note ' + pitch + (chord ? ' chord ' + chord : '') + ' at ' + (step + 1);
+  if (Math.abs(late) >= 0.01) text += ' late ' + tidy(late);
+  text += ' for ' + tidy(Math.max(0.05, duration));
+  if (velocity != null) text += ' velocity ' + velocity;
+  return text;
+}

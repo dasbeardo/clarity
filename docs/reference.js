@@ -141,7 +141,7 @@ export function referenceHTML() {
     <dl class="ref-sources">
       <dt>${code('variable name = value [min, max]')}</dt><dd>a value with an optional range. <a href="./variables.html">Variables</a></dd>
       <dt>${code('modulation source * depth')}</dt><dd>under an attribute or a variable, four spaces in. <a href="./modulation.html">Modulation</a></dd>
-      <dt>${code('loop')}, ${code('step')}, ${code('note')}, ${code('rest')}, ${code('chord')}, ${code('for')}</dt><dd>a score. <a href="./loops.html">Loops</a></dd>
+      <dt>${code('loop')}, ${code('step')}, ${code('note')}, ${code('rest')}, ${code('chord')}, ${code('for')}, ${code('at')}, ${code('late')}, ${code('velocity')}, ${code('quantize')}, ${code('length')}</dt><dd>a score. <a href="./loops.html">Loops</a></dd>
       <dt>${code('track')}, ${code('volume')}, ${code('instrument')}</dt><dd>parts of a loop. <a href="./loops.html#tracks">Tracks</a></dd>
       <dt>${code('song')}, ${code('phrase')}</dt><dd>an arrangement of tracks. <a href="./songs.html">Songs</a></dd>
       <dt>${code('#')}</dt><dd>a comment, on its own line or after a value</dd>

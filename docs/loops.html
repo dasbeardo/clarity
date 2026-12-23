@@ -46,8 +46,31 @@ oscillator felt
     <li><code>note c4</code> plays middle C for one step. <code>for 4</code> makes it four steps long.</li>
     <li><code>chord minor7</code> after a note plays that chord on it.</li>
     <li><code>rest</code> is a silent step. <code>rest for 2</code> is two.</li>
-    <li>The loop repeats after its last step, even in the middle of a bar.</li>
+    <li>The loop repeats after its last step, even in the middle of a bar. <code>length 16</code> or <code>length 2 bars</code> sets the length instead.</li>
   </ul>
+
+  <h3 id="timing">Timing as played</h3>
+  <p>A note can carry where and how it was played. The words come after the pitch, in any order:</p>
+  <ul>
+    <li><code>at 5</code> starts the note on step 5 instead of after the note before, so notes can overlap: two hands, or a held note under moving ones. Notes without <code>at</code> follow one another as before.</li>
+    <li><code>late 0.3</code> plays it 0.3 of a step after its step; <code>late -0.2</code> a little early.</li>
+    <li><code>for 1.7</code>: a length can be part of a step.</li>
+    <li><code>velocity 80</code>, from 1 to 127, is how hard it was struck.</li>
+    <li><code>quantize 100</code> on a loop or track pulls the timing onto the grid as it plays; <code>0</code> (the default) plays it as written, and anything between pulls it partway. The text keeps every offset, so you can turn it back. <strong>snap</strong> writes the grid into the text instead.</li>
+  </ul>
+  <pre class="hotmix">
+loop take
+  step 1/16
+  quantize 50
+  length 1 bar
+  note c3 at 1 for 15.6 velocity 70
+  note e4 at 5 late 0.2 for 1.8 velocity 96
+  note g4 at 9 late -0.1 for 2 velocity 88
+
+oscillator felt
+  wave triangle
+  volume 25
+</pre>
   <p>At the left margin, <code>note c4</code> is a <a href="./chords.html#note-sections">note section</a> that sets up that key. Inside a loop it is an event in time.</p>
 
   <h3 id="held-chords">Chord changes over a held note</h3>
@@ -56,9 +79,18 @@ oscillator felt
   <h2 id="writing">Writing from the keyboard</h2>
   <ul>
     <li><strong>try</strong> plays the keys over the loop. <kbd>Space</kbd>, with the keyboard focused, starts or stops it.</li>
-    <li><strong>write</strong> stops playback. Each key you press, on screen, on the computer or on MIDI, adds one step at the end. Hold a chord key first to write a chord.</li>
-    <li><strong>extend</strong> makes the selected note a step longer. <strong>rest</strong> adds a gap. <strong>undo</strong> takes back the last edit, and the editor's undo includes these changes.</li>
+    <li><strong>write</strong> stops playback. Each key you press, on screen, on the computer or on MIDI, adds a note at the end, as long as the <strong>note</strong> length chosen in the bar (a 1/4 note on a 1/16 track is written <code>for 4</code>). Choosing a length finer than the step makes the grid finer, and every note already there keeps its sound. Hold a chord key first to write a chord.</li>
+    <li>Click a note to select it. <strong>longer</strong> and <strong>shorter</strong> (or <kbd>]</kbd> and <kbd>[</kbd>) change its length by a step, and dragging its right edge does the same. <strong>to rest</strong> (or <kbd>Delete</kbd>) turns it into a rest. Click a rest and the next note you play takes its place. <strong>rest</strong> adds a gap. <strong>undo</strong> takes back the last edit, and the editor's undo includes these changes.</li>
     <li>Click a note in the strip to find its line in the text. When stopped, you also hear it.</li>
+  </ul>
+
+  <h2 id="recording">Recording in time</h2>
+  <ul>
+    <li><strong>record</strong> counts in one bar, then plays the loop while you play along. Each note is written where you played it and for as long as you held it, with how hard you hit it (from a MIDI keyboard). Notes pressed together that make a named chord are written as that chord.</li>
+    <li>It goes round and round: each pass is added on top of the last (overdub) and is heard from the next time round. Press <strong>record</strong> again, or stop, to finish. One undo takes back a whole pass.</li>
+    <li><strong>click</strong> turns the metronome on or off while recording; the count-in always clicks.</li>
+    <li>An empty part records two bars. With <strong>new take</strong> on, each recording goes into a new phrase (<code>take1</code>, <code>take2</code>…) of the same length, so you can keep several and pick one in the song.</li>
+    <li>The strip draws each note where it sounds, with lanes for overlapping notes and a heavier bar for a harder note.</li>
   </ul>
   <p>Sound edits are heard at once. Score edits take effect when the loop comes round. If the score has an error, the last good version keeps playing while you fix it.</p>
 
@@ -91,9 +123,9 @@ oscillator felt
   <ul>
     <li>A track takes the loop's <code>step</code> unless it sets its own.</li>
     <li><code>volume</code> runs from 0 to 100 and defaults to 100.</li>
-    <li>A track holds up to 256 steps.</li>
+    <li>A track holds up to 1024 steps.</li>
     <li><strong>+ track</strong> keeps what you wrote as <strong>main</strong> and starts a second part. Rename a track in the text.</li>
-    <li>Select a track by its name in the strip, or by moving the cursor into its lines. The ruler, step size, volume and keyboard entry follow it.</li>
+    <li>Select a track by its name in the strip, or by moving the cursor into its lines. The ruler, note length, volume, quantize and keyboard entry follow it.</li>
     <li>The speaker button beside a track mutes it for now. The text stays as it is.</li>
   </ul>
   <p>Loop chords follow master's <code>voicing</code> and <code>leading</code>. The <code>play</code> and <code>bass</code> sections apply to the live keyboard only.</p>

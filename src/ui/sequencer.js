@@ -1,7 +1,9 @@
 import { isolateHistory, undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { markLoopLine } from '../editor/editor.js';
-import { addLoop, addPhrase, addSong, addTrack, appendSteps, extendStep, changeStep, changeTempo, changeTrackInstrument, changeTrackVolume } from '../editor/loop-edits.js';
+import { addLoop, addPhrase, addSong, addTake, addTrack, appendSteps, changeQuantize, changeTempo, changeTrackInstrument, changeTrackVolume, noteToRest, refineGrid, resizeNote, restToNote, setLength, snapNotes } from '../editor/loop-edits.js';
+import { timing } from '../engine/loop-player.js';
+import { createTake } from './loop-recorder.js';
 import { MAX_LOOP_STEPS, MAX_LOOP_TRACKS } from '../dsl/loop.js';
 import { TrackPlayer } from '../engine/track-player.js';
 import { createTrackList } from './track-list.js';
@@ -30,29 +32,61 @@ function make(tag, cls, label = '') {
   return node;
 }
 
+// Notes are drawn where they sound: off-grid timing shows as a note set a
+// little before or after its step, fractional lengths as part of a step,
+// and overlapping notes on lanes below. A heavier bar is a harder note.
+function layout(loop) {
+  const placed = loop.events.map(e => ({ event: e, ...timing(e, loop.quantize, loop.length) }));
+  const loose = placed.some(p => !Number.isInteger(p.start) || !Number.isInteger(p.duration));
+  const fine = loose ? Math.max(1, Math.min(8, Math.floor(4096 / Math.max(1, loop.length)))) : 1;
+  const ends = [];
+  const order = [...placed].sort((a, b) => a.start - b.start);
+  for (const p of order) {
+    let lane = ends.findIndex(end => end <= p.start + 1e-9);
+    if (lane < 0) lane = ends.length;
+    ends[lane] = p.start + p.duration;
+    p.lane = lane;
+  }
+  return { placed, fine };
+}
+
 function drawTrack(loop) {
   const notes = el('notes');
   const ruler = el('ruler');
   notes.replaceChildren();
   ruler.replaceChildren();
   const count = loop.length;
+  const { placed, fine } = layout(loop);
   section.style.setProperty('--steps', count);
+  section.style.setProperty('--cols', Math.max(1, Math.round(count * fine)));
   // Size the smallest subdivision for its label. Long phrases scroll
   // horizontally without distorting durations or breaking a held root.
   let minStep = 17, compact = 15;
   loop.events.forEach((event, index) => {
-    const { pitch, chord, duration, start, groupLine } = event;
+    const { pitch, chord, groupLine } = event;
+    const { start, duration, lane } = placed[index];
     const tied = groupLine != null && loop.events[index - 1]?.groupLine === groupLine;
     const continues = groupLine != null && loop.events[index + 1]?.groupLine === groupLine;
     const root = pitch || 'rest';
     const text = [root, chord].filter(Boolean).join(' ');
     const button = make('button', 'loop-event');
-    button.style.gridColumn = (start + 1) + ' / span ' + duration;
-    button.title = text + ' · step ' + (start + 1) + ' · ' + duration + (duration === 1 ? ' step' : ' steps');
+    const from = Math.min(Math.round(start * fine), Math.round(count * fine) - 1);
+    const span = Math.max(1, Math.min(Math.round(duration * fine), Math.round(count * fine) - from));
+    button.style.gridColumn = (from + 1) + ' / span ' + span;
+    button.style.gridRow = String(lane + 1);
+    if (event.velocity != null) button.style.setProperty('--weight', (2 + Math.round(8 * event.velocity / 127)) + 'px');
+    const steps = Math.round(event.duration * 100) / 100;
+    const detail = [
+      'step ' + (event.start + 1) + (event.late ? (event.late > 0 ? ' + ' : ' − ') + Math.abs(event.late) : ''),
+      steps + (steps === 1 ? ' step' : ' steps'),
+      event.velocity != null ? 'velocity ' + event.velocity : '',
+    ].filter(Boolean).join(' · ');
+    button.title = text + ' · ' + detail;
     button.setAttribute('aria-label', button.title);
     button.classList.toggle('is-rest', !pitch);
     button.classList.toggle('continues', continues);
     button.classList.toggle('tied', tied);
+    button.classList.toggle('off-grid', !!event.late && loop.quantize !== 100);
     button.append(make('span', 'loop-pitch', tied ? '' : root));
     const short = shortNames[chord] ?? chord;
     if (chord) {
@@ -61,13 +95,16 @@ function drawTrack(loop) {
       harmony.append(make('span', 'chord-name', chord), make('span', 'chord-short', short));
       button.append(harmony);
     }
+    // Drag the right edge to change the note's length.
+    button.append(make('span', 'loop-grip'));
     notes.append(button);
     // The rest is also shown by a dashed line. In a dense phrase, let
     // that line carry the meaning instead of expanding every single step.
     const width = pitch ? Math.max(root.length * 12 + 8, (short?.length || 0) * 9 + 12) : 0;
-    minStep = Math.max(minStep, Math.ceil(width / duration));
+    const room = Math.max(1, duration);
+    minStep = Math.max(minStep, Math.min(60, Math.ceil(width / room)));
     const labelWidth = pitch ? Math.max(root.length * 9 + 4, (short?.length || 0) * 6 + 4) : 0;
-    compact = Math.max(compact, Math.ceil(labelWidth / duration));
+    compact = Math.max(compact, Math.min(40, Math.ceil(labelWidth / room)));
   });
   section.style.setProperty('--step-width', minStep + 'px');
   section.style.setProperty('--compact-step', compact + 'px');
@@ -78,6 +115,19 @@ function drawTrack(loop) {
     const label = bar && (perBar > 1 || i % 4 === 0) ? String(1 + i / perBar) : '';
     ruler.append(make('span', bar ? 'bar' : beat ? 'beat' : '', label));
   }
+}
+
+// A short tick on the audio clock: higher on the bar.
+function click(context, when, accent) {
+  const osc = context.createOscillator();
+  const gain = context.createGain();
+  osc.frequency.value = accent ? 1760 : 1320;
+  gain.gain.setValueAtTime(0.0001, when);
+  gain.gain.exponentialRampToValueAtTime(accent ? 0.35 : 0.2, when + 0.002);
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.04);
+  osc.connect(gain).connect(context.destination);
+  osc.start(when);
+  osc.stop(when + 0.05);
 }
 
 // All edits are ordinary document transactions. Playback owns its current
@@ -102,6 +152,8 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
   const partFor = t => choices.get(t.name) ?? t;
   const partList = () => score.tracks?.map(partFor);
   const playbackScore = () => {
+    // While recording, the chosen phrases loop freely, even with a song.
+    if (take) return { ...score, song: null, tracks: partList()?.map(t => t.phrases ? { ...t, phrases: undefined } : t) };
     if (score.song || !choices.size) return score;
     // In free play, audition the chosen phrase on each track together.
     return { ...score, tracks: partList().map(t => t.phrases ? { ...t, phrases: undefined } : t) };
@@ -126,6 +178,9 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
     return partFor(t);
   }
   let writing = false, selected = null, frame = 0, highlighted = null;
+  // Recording: the take being played, the metronome, and a rest that the
+  // next written note replaces (picked by clicking it in the strip).
+  let take = null, metronome = null, clickOn = true, takes = false, armedRest = null, noteLength = null;
   let undoSteps = 0, editing = false, dirty = false;
   const doc = () => view.state.doc;
   const cursor = () => doc().lineAt(view.state.selection.main.head).number;
@@ -178,11 +233,22 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
     el('write').setAttribute('aria-pressed', writing);
     el('write').disabled = !valid;
     el('undo').hidden = !writing || !undoSteps;
-    el('extend').hidden = el('rest').hidden = !writing;
+    el('extend').hidden = el('rest').hidden = el('shorter').hidden = el('clear').hidden = !writing;
     el('rest').disabled = full;
-    el('extend').disabled = full || !picked()?.pitch;
-    el('unit').disabled = bpm.disabled = el('volume').disabled = !valid;
-    el('unit').value = '1/' + 1 / loop.step;
+    const note = picked();
+    el('extend').disabled = full || !note;
+    el('shorter').disabled = !note || note.duration <= 1;
+    el('clear').disabled = !note?.pitch || note.groupLine != null;
+    el('unit').disabled = bpm.disabled = el('volume').disabled = el('quantize').disabled = !valid;
+    el('unit').value = '1/' + Math.round(1 / (noteLength ?? loop.step));
+    if (document.activeElement !== el('quantize')) el('quantize').value = loop.quantize ?? 0;
+    el('snap').hidden = !shown.events.some(e => e.late || !Number.isInteger(e.duration));
+    el('snap').disabled = !valid;
+    el('record').setAttribute('aria-pressed', !!take);
+    el('record').disabled = !valid && !take;
+    el('click').setAttribute('aria-pressed', clickOn);
+    el('takes').hidden = !loop.phrases && !score.tracks;
+    el('takes').setAttribute('aria-pressed', takes);
     el('level').hidden = !score.tracks;
     el('sound').hidden = !score.tracks;
     picker.disabled = el('edit').disabled = !valid;
@@ -218,16 +284,18 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
     el('empty').hidden = n > 0 || !valid;
     el('example').disabled = !editable || (running && !!score.song);
     viewport.hidden = !n;
-    el('status').textContent = !valid ? (running ? (score.song ? 'playing last valid song' : 'playing last valid loop') : 'check the score')
+    const counting = take && engine.audioContext.currentTime < take.origin;
+    el('status').textContent = take ? (counting ? 'count-in' : 'recording')
+      : !valid ? (running ? (score.song ? 'playing last valid song' : 'playing last valid loop') : 'check the score')
       : player.songPending ? 'song changes on next play'
       : player.tempoPending ? 'tempo next bar'
       : pending ? (score.tracks ? 'changes next repeat' : 'changes next loop')
-      : writing ? (full ? 'track full' : 'next step ' + (loop.length + 1))
+      : writing ? (full ? 'track full' : armedRest ? 'next note fills the rest' : 'next step ' + (loop.length + 1))
       : !running && !inSong(loop) ? (loop.phraseName ? 'phrase missing from song' : 'track missing from song')
       : score.tracks && tracks().every(t => player.isMuted(t.name)) ? 'all tracks muted'
       : player.isMuted(loop.name) ? 'track muted'
       : running ? 'playing' : '';
-    el('status').classList.toggle('is-playing', el('status').textContent === 'playing');
+    el('status').classList.toggle('is-playing', ['playing', 'recording'].includes(el('status').textContent));
     for (const button of el('notes').children) button.disabled = !editable;
   }
 
@@ -259,6 +327,7 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
       markLoopLine(view, null);
       return;
     }
+    if (take) passes();
     const song = player.songPosition();
     const pos = player.position(loop.name);
     // A silent phrase has no clock position. Show its empty ruler while
@@ -341,7 +410,95 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
     refresh();
   }
 
+  // Write each pass just before the loop comes round, so the edit joins at
+  // the wrap and the next pass already plays it (overdub). Notes played in
+  // that last moment, or still held, go with the next pass.
+  function passes() {
+    const now = engine.audioContext.currentTime;
+    const counting = now < take.origin;
+    if (counting !== take.counting) {
+      take.counting = counting;
+      status();
+    }
+    if (counting) return;
+    const wrap = take.origin + (Math.floor((now - take.origin) / take.period) + 1) * take.period;
+    if (wrap - now < engine.transport.lookahead + 0.05 && take.written !== wrap) {
+      take.written = wrap;
+      writePass(now);
+    }
+  }
+
+  function recordedPart() {
+    const t = tracks().find(t => t.name === take.track);
+    return t && partFor(t);
+  }
+
+  function writePass(now, all = false) {
+    const lines = take.take(now, all);
+    const part = recordedPart();
+    if (!lines.length || !valid || !part) return;
+    edit(appendSteps(doc(), part, lines, part.phraseName));
+  }
+
+  const lead = number => doc().line(number).text.match(/^[ \t]*/)[0];
+
+  function startRecording() {
+    flush();
+    if (take) return stop();
+    if (!valid || !loop) return;
+    stop();
+    writing = false;
+    armedRest = null;
+    const bar = Math.round(1 / loop.step);
+    const span = loop.length || 2 * bar;
+    const t = tracks().find(t => t.name === loop.name);
+    if (takes && score.tracks && t) {
+      if (!t.phrases) edit(addPhrase(doc(), t, score.song));
+      const track = tracks().find(item => item.name === t.name);
+      if (!valid || !track?.phrases) return;
+      const added = addTake(doc(), track, span);
+      edit(added.change);
+      const fresh = tracks().find(item => item.name === t.name);
+      if (!valid || !fresh) return;
+      choose(fresh, added.name);
+      loop = partFor(fresh);
+    } else if (!loop.length) {
+      const phrase = loop.phrases?.find(p => p.name === loop.phraseName);
+      edit(phrase ? setLength(doc(), phrase, 2 * bar, lead(phrase.line) + lead(loop.line))
+        : setLength(doc(), loop, 2 * bar));
+      if (!valid || !loop?.length) return;
+    }
+    const context = engine.audioContext;
+    const beat = 60 / tempo;
+    const begin = context.currentTime + 0.1;
+    take = createTake({ origin: begin + 4 * beat, seconds: 240 / tempo * loop.step, length: loop.length });
+    take.track = loop.name;
+    take.counting = true;
+    player.start(playbackScore(), tempo, take.origin);
+    // The click always counts in; after that it follows the click button.
+    let n = 0, next = begin;
+    const origin = take.origin;
+    metronome = setInterval(() => {
+      while (next < context.currentTime + 0.12) {
+        if (clickOn || next < origin - 1e-6) click(context, next, n % 4 === 0);
+        next = begin + ++n * beat;
+      }
+    }, 25);
+    refresh();
+    keyboard.focus({ preventScroll: true });
+  }
+
+  function stopRecording() {
+    clearInterval(metronome);
+    metronome = null;
+    if (!take) return;
+    const now = engine.audioContext.currentTime;
+    if (now >= take.origin) writePass(now, true);
+    take = null;
+  }
+
   function stop() {
+    stopRecording();
     player.stop();
     writing = false;
     selected = null;
@@ -460,19 +617,50 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
     edit(appendSteps(doc(), loop, lines, loop.phraseName));
   }
 
-  function record(midi, keyScope, chordScopes = null, ownChord = null) {
-    if (!writing) return;
-    flush();
-    if (!writing || !valid) return;
+  function record(midi, keyScope, chordScopes = null, { velocity = 127, inputId = null, ownChord = null } = {}) {
+    if (!writing && !take) return;
     const pitch = midiToNoteName(midi);
     // A number key in key mode brings its step's chord
     const chord = ownChord || engine._chordSpec(pitch, keyScope, chordScopes);
     const intervals = Object.hasOwn(engine.chordTable, chord) && engine.chordTable[chord];
+    if (take) {
+      const now = engine.audioContext.currentTime;
+      if (!take.accepts(now) || inputId == null) return;
+      // A computer key has no touch; only a real keyboard writes velocity.
+      const touch = inputId.startsWith('kb-') ? null : Math.max(1, Math.min(127, Math.round(velocity)));
+      take.press(inputId, { midi, pitch, chord: intervals ? chord : null, on: now, velocity: touch });
+      return;
+    }
+    flush();
+    if (!writing || !valid) return;
     if (intervals && intervals.some(n => midi + n > 127)) {
       el('status').textContent = 'choose a lower root';
       return;
     }
-    append(['note ' + pitch + (intervals ? ' chord ' + chord : '')]);
+    const text = 'note ' + pitch + (intervals ? ' chord ' + chord : '');
+    if (armedRest) {
+      const rest = loop.events.find(e => e.line === armedRest && e.midi == null);
+      armedRest = null;
+      if (rest) return edit(restToNote(doc(), rest, text));
+    }
+    const steps = Math.round((noteLength ?? loop.step) / loop.step * 100) / 100;
+    append([text + (steps === 1 ? '' : ' for ' + steps)]);
+  }
+
+  function release(inputId) {
+    if (take) take.release(inputId, engine.audioContext.currentTime);
+  }
+
+  function resize(by) {
+    const note = picked();
+    if (!note || !valid) return;
+    const length = by > 0 ? note.duration + by : note.duration - 1;
+    if (length >= 1 || (by < 0 && note.duration > 1)) edit(resizeNote(doc(), note, Math.max(1, length)));
+  }
+
+  function toRest() {
+    const note = picked();
+    if (note?.pitch && valid) edit(noteToRest(doc(), note));
   }
 
   el('play').onclick = toggle;
@@ -506,13 +694,40 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
   el('try').onclick = () => mode(false);
   el('write').onclick = () => mode(true);
   el('undo').onclick = () => { undoStep(); keyboard.focus(); };
-  el('rest').onclick = () => { append(['rest']); keyboard.focus(); };
-  el('extend').onclick = () => {
-    if (picked()?.pitch) edit(extendStep(doc(), picked()));
+  el('rest').onclick = () => {
+    const steps = Math.round((noteLength ?? loop.step) / loop.step * 100) / 100;
+    append([steps === 1 ? 'rest' : 'rest for ' + steps]);
     keyboard.focus();
   };
+  el('extend').onclick = () => { resize(1); keyboard.focus(); };
+  el('shorter').onclick = () => { resize(-1); keyboard.focus(); };
+  el('clear').onclick = () => { toRest(); keyboard.focus(); };
+  el('record').onclick = startRecording;
+  el('click').onclick = () => { clickOn = !clickOn; refresh(); };
+  el('takes').onclick = () => { takes = !takes; refresh(); };
+  el('snap').onclick = () => {
+    flush();
+    if (valid && shown) edit(snapNotes(doc(), shown));
+  };
+  el('quantize').onchange = () => {
+    const q = el('quantize');
+    if (q.value && q.validity.valid && valid) edit(changeQuantize(doc(), score.tracks ? loop : score, String(q.valueAsNumber)));
+    q.value = loop.quantize ?? 0;
+  };
   el('example').onclick = () => { append(DUSK_PHRASE); mode(false); };
-  el('unit').onchange = () => edit(changeStep(doc(), loop, el('unit').value));
+  // The length of the next note written. Finer than the grid makes the grid
+  // finer first, so every note already there keeps its sound.
+  el('unit').onchange = () => {
+    flush();
+    const length = 1 / Number(el('unit').value.split('/')[1]);
+    noteLength = length;
+    if (valid && length < loop.step - 1e-9) {
+      const target = score.tracks ? tracks().find(t => t.name === loop.name) : score;
+      edit(refineGrid(doc(), target, length));
+    }
+    refresh();
+    if (writing) keyboard.focus({ preventScroll: true });
+  };
   bpm.onfocus = bpm.onclick = () => {
     if (!bpm.readOnly) bpm.select();
   };
@@ -557,6 +772,8 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
     const button = e.target.closest('button');
     if (!button || button.disabled || dirty || player.songPending) return;
     const event = shown.events[Array.from(el('notes').children).indexOf(button)];
+    if (e.target.closest('.loop-grip')) return;
+    armedRest = writing && event.midi == null ? event.line : null;
     jump(event.line);
     player.audition(loop, event, tempo);
     if (writing) keyboard.focus();
@@ -566,8 +783,37 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
   section.addEventListener('mousedown', e => {
     if (e.target.closest('button') && document.activeElement === keyboard) e.preventDefault();
   });
+  // Drag a note's right edge to change its length, a step at a time.
+  el('notes').addEventListener('pointerdown', e => {
+    const grip = e.target.closest('.loop-grip');
+    const button = grip?.closest('button');
+    if (!grip || button.disabled || dirty || player.running) return;
+    const event = shown.events[Array.from(el('notes').children).indexOf(button)];
+    if (!event) return;
+    e.preventDefault();
+    const x = e.clientX, width = track.clientWidth / shown.length;
+    const length = ev => Math.max(1, Math.round(event.duration + (ev.clientX - x) / width));
+    grip.setPointerCapture(e.pointerId);
+    const move = ev => button.style.setProperty('--drag', (length(ev) - event.duration) * width + 'px');
+    const up = ev => {
+      grip.removeEventListener('pointermove', move);
+      button.style.removeProperty('--drag');
+      if (length(ev) !== event.duration) {
+        selected = event.line;
+        edit(resizeNote(doc(), event, length(ev)));
+      }
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up, { once: true });
+  });
   keyboard.addEventListener('keydown', e => {
     if (!loop || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (writing && ['[', ']', 'Delete'].includes(e.key)) {
+      e.preventDefault();
+      if (e.key === 'Delete') toRest();
+      else resize(e.key === ']' ? 1 : -1);
+      return;
+    }
     if (e.key === ' ' || (writing && e.key === 'Backspace')) {
       e.preventDefault();
       if (!e.repeat) e.key === ' ' ? toggle() : undoStep();
@@ -577,7 +823,7 @@ export function createSequencer({ engine, view, flush, updateDisplay }) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
 
   return {
-    sync, stop, record, open, toggle,
+    sync, stop, record, release, open, toggle,
     reset() { player.clearMutes(); choices.clear(); score = loop = null; },
     changed() {
       dirty = true;
