@@ -83,7 +83,9 @@ function compileCycle(loop, tempo, origin, table, patch, shape = { voicing: 'clo
       tone.end = start + duration;
       current.set(midi, tone);
     }
-    attacks.push({ start, root: event.midi, notes, velocity: noteVelocity(event, loop) });
+    // Ties keep their original level. New attacks balance against the
+    // whole voicing, including the notes already held.
+    attacks.push({ start, root: event.midi, notes, velocity: noteVelocity(event, loop), chordSize: chords[index].length });
     held = current;
     previous = event;
   }
@@ -287,8 +289,9 @@ export class LoopPlayer {
     const when = this.clock.currentTime;
     const duration = Math.min(0.6, event.duration * loop.step * 240 / tempo);
     const patch = this.engine.instrumentFor(loop.instrument);
-    for (const midi of pitches(event, this.engine.chordTable, shapeOf(this.engine))) {
-      this._sound(this._preview, event.midi, midi, when, when + duration, noteVelocity(event, loop), patch);
+    const notes = pitches(event, this.engine.chordTable, shapeOf(this.engine));
+    for (const midi of notes) {
+      this._sound(this._preview, event.midi, midi, when, when + duration, noteVelocity(event, loop), patch, notes.length);
     }
   }
 
@@ -310,12 +313,12 @@ export class LoopPlayer {
     }
   }
 
-  _sound(ids, root, midi, when, end, velocity, patch) {
+  _sound(ids, root, midi, when, end, velocity, patch, chordSize) {
     if (!velocity) return;
     const name = midiToNoteName(root);
     for (const playGroup of this.engine._playGroups(name, null, patch)) {
       const id = this.engine.voiceOn(name, midiToFrequency(midi), {
-        when, velocity, patch, playGroup, isSynthetic: (midi - root) % 12 !== 0,
+        when, velocity, patch, playGroup, chordSize, isSynthetic: (midi - root) % 12 !== 0,
       });
       this.engine.voiceOff(id, { when: end });
       ids.add(id);
@@ -395,7 +398,8 @@ export class LoopPlayer {
         for (const { midi, end } of attack.notes) {
           const release = Math.min(at + end * seconds, exit);
           if (release > from + EPSILON) {
-            this._sound(this._voices, attack.root, midi, restore ? Math.max(when, from) : when, release, attack.velocity, patch);
+            const start = restore ? Math.max(when, from) : when;
+            this._sound(this._voices, attack.root, midi, start, release, attack.velocity, patch, attack.chordSize);
           }
         }
       }

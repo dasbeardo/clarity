@@ -77,9 +77,32 @@ describe('LoopPlayer', () => {
     expect(chord.map(v => v.frequency)).toEqual([55, 59, 62].map(midiToFrequency));
     expect(chord.map(v => v.isSynthetic)).toEqual([false, true, true]);
     expect(voices()).toHaveLength(6);
+    // Each play group covers the same three tones.
+    for (const v of voices()) expect(v.voiceGain.gain.value).toBeCloseTo(1 / Math.sqrt(3));
     expect(voices().every(v => v.noteScope === 'note_g3' && v.releaseAt === 1)).toBe(true);
     expect(engine._lastChord).toBeNull();
     expect(engine.handles.size).toBe(0);
+  });
+
+  it.each([
+    ['major7', 'on', 4, 0.5],
+    ['major', 'on', 3, 1 / Math.sqrt(3)],
+    ['major', 'off', 3, 1],
+    ['none', 'on', 1, 1],
+  ])('balances %s with balance %s equally on keys, preview and playback', (chord, balance, size, gain) => {
+    const { player, engine, score, voices } = playerFor(`  chord ${chord}\n  balance ${balance}`);
+    const loop = score(chord === 'none' ? 'note c4' : `note c4 chord ${chord}`);
+    const levels = () => voices().slice(-size).map(v => v.voiceGain.gain.value);
+    engine.noteOn(60);
+    const live = levels();
+    expect(live).toHaveLength(size);
+    for (const level of live) expect(level).toBeCloseTo(gain);
+    player.audition(loop, loop.events[0]);
+    expect(voices()).toHaveLength(2 * size);
+    expect(levels()).toEqual(live);
+    player.start(loop);
+    expect(voices()).toHaveLength(2 * size);
+    expect(levels()).toEqual(live);
   });
 
   it('spaces score chords by master voicing and leads them near the written octave', () => {
@@ -113,6 +136,9 @@ describe('LoopPlayer', () => {
     expect(voices().filter(v => v.startTime === 0.5).map(v => v.frequency)).toEqual([midiToFrequency(59)]);
     tick(0.67);
     expect(voices().filter(v => v.startTime === 0.75).map(v => v.frequency)).toEqual([midiToFrequency(65)]);
+    // Just the seventh is new, but it joins three held tones.
+    expect(voices().find(v => v.startTime === 0.75).voiceGain.gain.value).toBe(0.5);
+    expect(voices().find(v => v.startTime === 0).voiceGain.gain.value).toBeCloseTo(1 / Math.sqrt(3));
     tick(0.92);
     expect(voices().filter(v => v.startTime === 1)).toHaveLength(3);
   });
@@ -482,6 +508,8 @@ describe('TrackPlayer', () => {
     expect(player.position('held').event.chord).toBe('dominant7');
     player.setMuted('held', false);
     expect(voices().slice(2).map(v => v.frequency)).toEqual([55, 62, 59, 65].map(midiToFrequency));
+    // Rejoining restores each tone at its original attack level.
+    expect(voices().slice(2).map(v => v.chordSize)).toEqual([3, 3, 4, 4]);
     expect(voices().slice(2).every(v => v.startTime === 0.62 && v.releaseAt === 1)).toBe(true);
     player.setMuted('held', true);
     player.stop();
@@ -618,6 +646,7 @@ describe('TrackPlayer', () => {
     const track = original.tracks[0];
     player.audition(track, track.events[0], 120);
     expect(voices().map(v => v.velocity)).toEqual([64, 64, 64]);
+    for (const v of voices()) expect(v.voiceGain.gain.value).toBeCloseTo(64 / 127 / Math.sqrt(3));
     player.start(original, 120);
     player.audition(track, track.events[0], 120);
     expect(voices().map(v => v.velocity)).toEqual([64, 64, 64, 127]);
@@ -650,6 +679,30 @@ describe('TrackPlayer', () => {
 });
 
 describe('Recorded timing in a loop', () => {
+  it('balances the recorded chord independently of an overlapping note and its timing', () => {
+    const { player, score, tick, voices } = playerFor('  balance on');
+    const loop = score('quantize 50', 'note c3 for 4 velocity 100',
+      'note c4 chord major7 at 2 late 0.4 for 1.5 velocity 64');
+    const checkChord = notes => {
+      expect(notes).toHaveLength(4);
+      for (const note of notes) {
+        expect(note.velocity).toBe(64);
+        expect(note.voiceGain.gain.value).toBeCloseTo(64 / 127 / 2, 6);
+      }
+    };
+    player.audition(loop, loop.events[1], 120);
+    checkChord(voices());
+    player.start(loop, 120);
+    tick(0.23);
+    const [bass, ...chord] = voices();
+    expect(bass.voiceGain.gain.value).toBeCloseTo(100 / 127, 6);
+    checkChord(chord);
+    for (const note of chord) {
+      expect(note.startTime).toBeCloseTo(0.3, 6);
+      expect(note.releaseAt).toBeCloseTo(0.7375, 6);
+    }
+  });
+
   it('plays late offsets, overlapping "at" notes and velocity; quantize pulls them onto the grid', () => {
     const run = (...rows) => {
       const { player, score, tick, voices } = playerFor();
