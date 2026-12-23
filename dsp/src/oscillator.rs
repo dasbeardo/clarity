@@ -31,6 +31,26 @@ impl Wave {
     }
 }
 
+/// The phase is already in [0, 1). Fold by symmetry into a quarter
+/// cycle before converting to radians. The odd Taylor series through
+/// x^19 has truncation error at most (pi/2)^21 / 21! < 3e-16.
+#[inline]
+fn sine(p: f64) -> f64 {
+    let quarter = if p <= 0.25 { p } else if p < 0.75 { 0.5 - p } else { p - 1.0 };
+    let x = 2.0 * PI * quarter;
+    let z = -x * x;
+    let q = 1.0 / 121_645_100_408_832_000.0; // 1 / 19!
+    let q = 1.0 / 355_687_428_096_000.0 + z * q;
+    let q = 1.0 / 1_307_674_368_000.0 + z * q;
+    let q = 1.0 / 6_227_020_800.0 + z * q;
+    let q = 1.0 / 39_916_800.0 + z * q;
+    let q = 1.0 / 362_880.0 + z * q;
+    let q = 1.0 / 5_040.0 + z * q;
+    let q = 1.0 / 120.0 + z * q;
+    let q = 1.0 / 6.0 + z * q;
+    x * (1.0 + z * q)
+}
+
 /// The correction for a unit jump at phase 0, for `t` in [0, 1)
 #[inline]
 fn blep(t: f64, dt: f64) -> f64 {
@@ -106,7 +126,7 @@ impl Oscillator {
             0.0
         } else {
             match self.wave {
-                Wave::Sine => (2.0 * PI * p).sin(),
+                Wave::Sine => sine(p),
                 Wave::Sawtooth => {
                     // Rises from 0, falls from +1 to -1 half way through
                     let t = wrap(p + 0.5);
@@ -172,6 +192,24 @@ mod tests {
             sig += want.powi(2);
         }
         ((err / n as f64).sqrt(), (sig / n as f64).sqrt())
+    }
+
+    #[test]
+    fn sine_tracks_the_reference_across_quadrants_and_wraps() {
+        for i in 0..=65536 {
+            let phase = i as f64 / 65536.0;
+            let error = sine(phase) - (2.0 * PI * phase).sin();
+            assert!(error.abs() < 2e-15, "phase {phase}: {error}");
+        }
+        let mut osc = Oscillator::new(SR, Wave::Sine);
+        let mut phase = 0.0;
+        for hz in [440.0, -10123.4, 0.0, 23999.0, -5.0] {
+            for _ in 0..4096 {
+                let reference = (2.0 * PI * phase).sin();
+                assert!((osc.tick(hz) - reference).abs() < 2e-15);
+                phase = wrap(phase + hz / SR);
+            }
+        }
     }
 
     #[test]
