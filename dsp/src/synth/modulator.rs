@@ -108,6 +108,19 @@ impl Envelope {
         matches!(self.stage, Stage::Done | Stage::Idle)
     }
 
+    /// An oscillator's ADSR cannot be edited during a note. Test both the
+    /// stage and the last value: tick can enter Sustain or Done while still
+    /// returning a nonzero sample, and release starts at that last value.
+    #[inline]
+    pub fn silent_until_restart(&self) -> bool {
+        self.value == 0.0 && match self.stage {
+            Stage::Sustain => self.sustain == 0.0,
+            Stage::Release => self.from == 0.0,
+            Stage::Done | Stage::Idle => true,
+            Stage::Attack | Stage::Decay => false,
+        }
+    }
+
     pub fn value(&self) -> f64 {
         self.value
     }

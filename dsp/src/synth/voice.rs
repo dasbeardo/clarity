@@ -280,6 +280,9 @@ impl Voice {
 
         let n_oscs = self.osc_count.min(patch.oscs.len());
         for i in 0..n_oscs {
+            if self.oscs[i].envelope.silent_until_restart() {
+                continue;
+            }
             let mut detune = live.osc_detune(i) + self.oscs[i].drift + globals.bend * patch.bend_range;
             let mut tremolo = 1.0;
             let mut cutoff = live.osc_cutoff(i);
@@ -351,7 +354,12 @@ impl Voice {
             let (mut l, mut r) = (0.0, 0.0);
             for i in 0..n_oscs {
                 let o = &mut self.oscs[i];
+                // Keep ticking through a silent release so completion timing
+                // is unchanged. Volume and modulation can still reopen a note.
                 let env = o.envelope.tick();
+                if o.envelope.silent_until_restart() {
+                    continue;
+                }
                 let tremolo = o.tremolo_from + (o.tremolo_to - o.tremolo_from) * t;
                 let level = live.osc_volume(i) / 100.0;
                 let count = o.unison;

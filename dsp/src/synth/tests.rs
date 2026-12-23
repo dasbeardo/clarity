@@ -448,3 +448,48 @@ fn the_flat_form_carries_a_sample_slot_and_loop() {
     data[HEADER + 15] = 0.0;
     assert_eq!(Patch::decode(&data).unwrap().oscs[0].sample, None);
 }
+
+#[test]
+fn silent_layers_keep_the_last_decay_and_release_samples_and_finish_on_time() {
+    for duration in [288, 289, 400] {
+        let mut s = Synth::new(SR, 1);
+        let mut layer = osc(Wave::Square);
+        layer.envelope = Adsr { attack: 0.003, decay: 0.003, sustain: 0.0, release: 0.003 };
+        s.set_patch(0, patch(vec![layer]));
+        s.note_on(1, 0, 100.0, 1.0, 100.0, 60.0, 0, Overrides::none());
+        let (l, _) = render(&mut s, duration);
+        assert_ne!(l[287], 0.0);
+        assert!(l[288..].iter().all(|&x| x == 0.0));
+        s.note_off(1, duration as u64, f64::INFINITY);
+        let (tail, _) = render(&mut s, 143);
+        assert_eq!(s.active_voices(), 1);
+        let (last, _) = render(&mut s, 1);
+        assert_eq!(s.active_voices(), 0);
+        assert_eq!(peak(&tail) > 0.0, duration == 288);
+        assert_eq!(last[0] != 0.0, duration == 288);
+        let mut ids = [0; 2];
+        assert_eq!(s.take_ended(&mut ids), 1);
+        assert_eq!(ids[0], 1);
+        s.note_on(2, 0, 100.0, 1.0, 100.0, 60.0, s.frame(), Overrides::none());
+        assert!(peak(&render(&mut s, 144).0) > 0.5);
+    }
+}
+
+#[test]
+fn muted_layers_still_track_phase_and_filter_state() {
+    let run = |muted| {
+        let mut s = Synth::new(SR, 1);
+        let mut layer = osc(Wave::Sawtooth);
+        layer.filter = Some(Mode::Lowpass);
+        layer.volume = if muted { 0.0 } else { 100.0 };
+        s.set_patch(0, patch(vec![layer]));
+        s.note_on(1, 0, 373.0, 1.0, 100.0, 60.0, 0, Overrides::none());
+        render(&mut s, 813);
+        s.set_param(0, 0, 0, super::OSC_VOLUME, 100.0);
+        render(&mut s, 32000);
+        render(&mut s, 256)
+    };
+    let unmuted = run(true);
+    assert!(peak(&unmuted.0) > 0.1);
+    assert_eq!(unmuted, run(false));
+}
