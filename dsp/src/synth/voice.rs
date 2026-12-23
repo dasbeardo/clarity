@@ -5,7 +5,7 @@ use super::modulator::{lfo_shape, Envelope, Rng, SmoothNoise};
 use super::patch::{delta_for, ModKind, ModParam, OscParam, Patch, SampleSource, Target, MAX_MODS, MAX_OSCS, MAX_UNISON, SAMPLE_ROOT_HZ};
 use super::{Live, Overrides, SampleBuf};
 use crate::filter::{Mode, SvFilter};
-use crate::oscillator::{add_wave, Wave};
+use crate::oscillator::{render_wave, Wave};
 use std::f64::consts::FRAC_PI_2;
 
 /// Samples between control updates (modulators, cutoff, pitch)
@@ -43,6 +43,13 @@ struct Tuning {
 }
 
 impl VoiceOsc {
+    #[inline]
+    fn gain(&mut self, remaining: usize, level: f64) -> f64 {
+        let t = 1.0 - remaining as f64 / CONTROL as f64;
+        let tremolo = self.tremolo_from + (self.tremolo_to - self.tremolo_from) * t;
+        self.envelope.tick() * tremolo * level
+    }
+
     // Layer, copies and mixing all see the same slice of the control clock.
     fn render_span(
         &mut self,
@@ -56,6 +63,20 @@ impl VoiceOsc {
         let length = mix.len();
         if self.envelope.silent_until_restart() {
             self.envelope.advance(length);
+            return;
+        }
+        // A single unfiltered wave has identical left and right samples.
+        // Compute its gain once and mix it directly into both channels.
+        if self.unison == 1 && self.sample.is_none() && self.filter.is_none() {
+            let mut mono = [0.0; CONTROL];
+            render_wave(&mut self.positions[0], self.wave, self.duty,
+                frequency * self.ratios[0] / sample_rate, &mut mono[..length], |out, x| *out = x);
+            for j in 0..length {
+                let g = self.gain(control_left - j, level);
+                let y = mono[j] * g;
+                mix[j].0 += y;
+                mix[j].1 += y;
+            }
             return;
         }
         let count = self.unison;
@@ -80,14 +101,15 @@ impl VoiceOsc {
                     *r += x * pan.1;
                 }
             } else {
-                add_wave(&mut self.positions[c], self.wave, self.duty,
-                    frequency * self.ratios[c] / sample_rate, pan, &mut layer[..length]);
+                render_wave(&mut self.positions[c], self.wave, self.duty,
+                    frequency * self.ratios[c] / sample_rate, &mut layer[..length], |out, x| {
+                        out.0 += x * pan.0;
+                        out.1 += x * pan.1;
+                    });
             }
         }
         for j in 0..length {
-            let t = 1.0 - (control_left - j) as f64 / CONTROL as f64;
-            let tremolo = self.tremolo_from + (self.tremolo_to - self.tremolo_from) * t;
-            let g = self.envelope.tick() * tremolo * level;
+            let g = self.gain(control_left - j, level);
             let mut l = layer[j].0 * norm;
             let mut r = layer[j].1 * norm;
             if self.filter.is_some() {

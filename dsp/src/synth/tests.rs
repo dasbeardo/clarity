@@ -647,3 +647,31 @@ fn layered_audio_is_independent_of_where_the_host_splits_a_control_step() {
     };
     assert_eq!(run(1), run(128));
 }
+
+#[test]
+fn a_single_unfiltered_wave_matches_the_standalone_oscillator_through_release() {
+    use super::modulator::Envelope;
+    for wave in [Wave::Sine, Wave::Triangle, Wave::Pulse, Wave::Square, Wave::Sawtooth] {
+        let mut s = Synth::new(SR, 19);
+        let mut layer = osc(wave);
+        layer.duty = 23.0;
+        layer.volume = 41.0;
+        let e = layer.envelope;
+        let mut env = Envelope::idle();
+        env.start(SR, e.attack, e.decay, e.sustain, e.release);
+        let mut reference = crate::Oscillator::new(SR, wave);
+        reference.set_duty(0.23);
+        s.set_patch(0, patch(vec![layer]));
+        s.note_on(1, 0, 3521.0, 0.7, 100.0, 60.0, 0, Overrides::none());
+        s.note_off(1, 913, f64::INFINITY);
+        let (left, right) = render(&mut s, 3457);
+        assert_eq!(left, right);
+        for (i, x) in left.iter().enumerate() {
+            if i == 913 {
+                env.release();
+            }
+            let expected = reference.tick(3521.0) * (env.tick() * 0.41) * 0.7;
+            assert_eq!(*x, expected as f32, "{wave:?} frame {i}");
+        }
+    }
+}

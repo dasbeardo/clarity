@@ -219,22 +219,20 @@ impl OscillatorState {
     }
 }
 
-/// Pitch, wave and duty are constant through the next control or event
-/// boundary. Only the phase needs to survive to the next span.
-pub(crate) fn add_wave(
+/// The phase and step stay local while rendering one copy. A caller
+/// can write mono samples directly or accumulate a panned layer.
+pub(crate) fn render_wave<T>(
     position: &mut f64,
     wave: Wave,
     duty: f64,
     step: f64,
-    pan: (f64, f64),
-    out: &mut [(f64, f64)],
+    out: &mut [T],
+    mut write: impl FnMut(&mut T, f64),
 ) {
     let mut state = OscillatorState { position: *position, edge: UpperEdge::default() };
     state.set_step(step);
-    for (l, r) in out {
-        let x = state.tick(wave, duty);
-        *l += x * pan.0;
-        *r += x * pan.1;
+    for frame in out {
+        write(frame, state.tick(wave, duty));
     }
     *position = state.position;
 }
