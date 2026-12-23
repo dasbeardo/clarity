@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="data:,">
+<title>Hot Mix · Listening study</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#f7f6f0;--ink:#181e1d;--muted:#555c58;--line:#c6c9c2;--accent:#00675c;--orange:#e76627;color-scheme:light}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.45 "Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1000px;margin:auto;padding:26px 36px 64px}
+header,.row,.choices{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding-bottom:14px;border-bottom:2px solid;font-size:14px}
+header b{font-size:21px;letter-spacing:-.8px}
+header b:before{display:inline-block;content:"";width:14px;height:14px;margin-right:8px;background:var(--orange);border-radius:50%}
+a{color:var(--accent);text-underline-offset:.2em;font-weight:600}
+h1,h2{line-height:1;letter-spacing:-.045em}
+h1{font-size:clamp(44px,7vw,75px);margin:36px 0 12px}
+h2{font-size:clamp(28px,4vw,39px);margin:0 0 18px}
+p{margin:10px 0 20px;max-width:67ch}
+small,.clock,footer{font-size:14px;color:var(--muted)}
+section{border-top:2px solid;margin-top:30px;padding-top:22px}
+.grid{display:grid;grid-template-columns:1fr 2fr;gap:38px}
+button,select{border:0;background:transparent;color:inherit;font:inherit;min-height:46px;cursor:pointer;border-radius:0;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--orange);outline-offset:3px}
+select{display:none}
+.list button{display:flex;padding:0 5px;width:100%;align-items:center;gap:14px;text-align:left;border-bottom:1px solid var(--line);font-weight:600}
+.list button span{font-size:13px;font-weight:400}
+.list button[aria-pressed=true]{border-bottom:2px solid var(--accent);color:var(--accent)}
+.list button[aria-pressed=true]:after{content:"";display:block;background:var(--orange);height:10px;width:10px;border-radius:50%;margin-left:auto}
+#title{font-size:34px;letter-spacing:-.04em;line-height:1.1}
+#hint{min-height:50px;font-size:16px}
+#play{background:var(--ink);color:var(--paper);min-width:100px;padding:0 16px;font-weight:bold}
+#blind{font-size:15px;text-decoration:underline;text-underline-offset:4px;padding:0}
+.choices{gap:0;border:1px solid var(--ink);flex:1}
+.choices button{font-weight:600;width:50%;min-height:44px}
+.choices button[aria-pressed=true]{background:var(--accent);color:var(--paper)}
+figure{margin:6px 0 0;position:relative}
+svg{display:block;width:100%;height:78px}
+input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;touch-action:pan-y}
+figure:focus-within{outline:2px solid var(--accent)}
+#cursor{position:absolute;top:0;height:100%;width:2px;background:var(--orange);pointer-events:none}
+.clock{margin:3px 0 14px}
+#status{font-size:14px;color:var(--muted);margin-bottom:0;min-height:1.5em}
+.song{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:center;padding:16px 0;border-top:1px solid var(--line)}
+.song strong,.song small{display:block}
+audio{width:100%;height:44px;display:block}
+table{width:100%;border-collapse:collapse;margin:18px 0 12px}
+th,td{padding:12px 0;border-bottom:1px solid var(--line);text-align:right}
+th{font-size:14px}td:first-child,th:first-child{text-align:left}
+td:last-child{font-weight:bold;color:var(--accent)}
+footer{margin-top:32px;border-top:1px solid;padding-top:14px}
+@media(max-width:670px){main{padding:17px 16px 40px}.list{display:none}select{display:block;width:100%;border:1px solid;padding:0 10px;font-weight:bold;font-size:17px;background:var(--paper)}.grid,.song{grid-template-columns:1fr;gap:12px}#title{display:none}.row{gap:7px}#play{min-width:75px;padding:0 10px}#hint{margin:0;min-height:60px}.choices button{font-size:16px}body{font-size:16px}h1{margin-top:26px}section{margin-top:20px;padding-top:17px}table{font-size:14px}td:first-child{max-width:150px}.clock{margin-bottom:9px}header{font-size:13px}svg{height:68px}}
+@media(prefers-color-scheme:dark){:root{--ink:#f4f2e8;--paper:#171a19;--line:#474f4e;--muted:#c4cbc7;--accent:#80e1ca;--orange:#ff9769;color-scheme:dark}}
+</style>
+<main>
+<header><b>Hot Mix</b><span>Listening study &nbsp; / &nbsp; <a href="#songs">Full songs</a></span></header>
+<h1>Six voices</h1>
+<p>Play a phrase and switch engines as it runs. Start quietly, especially on the high lead. Try a blind switch before looking at the results.</p>
+<section class="grid" aria-label="Instrument comparison">
+<div class="list" aria-label="Choose a phrase"></div>
+<select aria-label="Choose a phrase"></select>
+<div>
+<div class="row"><strong id="title"></strong><button id="blind">Blind switch</button></div>
+<p id="hint"></p>
+<figure><svg viewBox="0 0 600 80" preserveAspectRatio="none" aria-hidden="true"></svg><div id="cursor"></div><input type="range" min="0" value="0" step=".01" aria-label="Position in phrase"></figure>
+<div class="row clock"><span id="time"></span><span>48 kHz &nbsp; / &nbsp; stereo</span></div>
+<div class="row"><button id="play">Play</button><div class="choices"><button id="a"></button><button id="b"></button></div></div>
+<p id="status" role="status"></p>
+</div>
+</section>
+<section id="songs">
+<h2>Full songs</h2>
+<p>Compare the same First Light score with two instrument sets. These performances include the master effects. Each keeps its own mix level.</p>
+<!--songs-->
+</section>
+<section>
+<h2>What changed</h2>
+<p>Only Filament and the high First Light lead differed between the original engine and this build in these six phrases. The other four are listening controls. Every phrase matched the previous improved high-register renderer exactly before WAV conversion.</p>
+<table>
+<tr><th>64 notes · 96 kHz</th><th>Previous</th><th>Updated</th></tr>
+<tr><td>Linden attack</td><td>53.27%</td><td>34.52%</td></tr>
+<tr><td>Linden sustain</td><td>30.85%</td><td>19.16%</td></tr>
+<tr><td>Moving pulse × 8</td><td>31.40%</td><td>31.24%</td></tr>
+<tr><td>Native synth heap</td><td>886,704 B</td><td>886,704 B</td></tr>
+</table>
+<small>Share of a 128-frame deadline at p99 on an M4 Max in Node. Lower is better. In a separate 48,000-block test the updated build missed one deadline. Physical phone performance remains unverified.</small>
+</section>
+<footer>Nick Pyati’s Hot Mix · Stock 1788b75 / Previous 35382ce / Updated d1092d2<br>Instrument phrases use the Rust synth without master effects, matched to −24 dBFS RMS. Original and updated refer to stock and updated Rust engines. The blind switch randomizes their labels.</footer>
+</main>
+<!--assets-->
+<script>
+const items = /*catalog*/[]
+const $ = x => document.querySelector(x)
+const play = $('#play'), a = $('#a'), b = $('#b'), blind = $('#blind'), seek = $('input')
+const songs = [...document.querySelectorAll('audio')]
+let ctx, buffers, sources = [], gains = [], selected = 0, side = 1, hidden = false, flip = 0
+let offset = 0, origin = 0, active = false, generation = 0, raf
+const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2,'0')
+function paint(t) {
+  const length = items[selected].seconds
+  seek.value = t
+  $('#cursor').style.left = (100 * t / length) + '%'
+  $('#time').textContent = clock(t) + ' / ' + clock(length)
+}
+function step() {
+  if (!active) return
+  const t = ctx.currentTime - origin
+  if (t >= items[selected].seconds) { stop(0); return }
+  paint(Math.max(0,t))
+  raf = requestAnimationFrame(step)
+}
+function stop(t) {
+  generation++
+  cancelAnimationFrame(raf)
+  for (const s of sources) { s.stop(); s.disconnect() }
+  sources = []
+  gains = []
+  active = false
+  play.textContent = 'Play'
+  offset = Math.max(0, t)
+  paint(offset)
+}
+function switchTo(next) {
+  side = next
+  for (const [i, button] of [a,b].entries()) {
+    button.textContent = hidden ? ['A','B'][i] : ['Original','Updated'][i]
+    button.setAttribute('aria-pressed',String((i ^ flip) === side))
+  }
+  if (gains.length) {
+    const t = ctx.currentTime
+    gains.forEach((g,i) => {
+      g.cancelScheduledValues(t)
+      g.setValueAtTime(g.value,t)
+      g.linearRampToValueAtTime(i === side ? 1 : 0,t + .015)
+    })
+  }
+  blind.textContent = hidden ? 'Reveal' : 'Blind switch'
+  $('#status').textContent = hidden ? 'A and B are shuffled. Switch, listen, then reveal.' : 'Both takes follow the same performance.'
+}
+async function start() {
+  const token = ++generation
+  for (const s of songs) s.pause()
+  play.textContent = 'Loading'
+  try {
+    ctx ??= new AudioContext()
+    await ctx.resume()
+    if (token !== generation) return
+    if (!buffers) {
+      const decoded = await Promise.all(items[selected].ids.map(id => {
+        const bytes = Uint8Array.from(atob($('#'+id).textContent), c => c.charCodeAt(0))
+        return ctx.decodeAudioData(bytes.buffer)
+      }))
+      if (token !== generation) return
+      buffers = decoded
+    }
+    if (offset >= items[selected].seconds) offset = 0
+    const when = ctx.currentTime + .025
+    origin = when - offset
+    sources = buffers.map((buffer,i) => {
+      const source = ctx.createBufferSource(), volume = ctx.createGain()
+      source.buffer = buffer
+      gains.push(volume.gain)
+      volume.gain.value = Number(i === side)
+      source.connect(volume).connect(ctx.destination)
+      source.start(when,offset)
+      return source
+    })
+    active = true
+    play.textContent = 'Pause'
+    step()
+  } catch (err) {
+    stop(0)
+    $('#status').textContent = 'Playback unavailable. Open the downloaded study in a browser.'
+  }
+}
+function choose(index) {
+  selected = index
+  stop(0)
+  buffers = null
+  const item = items[index]
+  $('select').value = index
+  document.querySelectorAll('.list button').forEach((el,i) => el.setAttribute('aria-pressed',String(i===index)))
+  $('#title').textContent = item.title
+  $('#hint').textContent = item.hint
+  seek.max = item.seconds
+  $('svg').innerHTML = item.peaks.map((h,i)=>'<rect x="'+(4*i)+'" y="'+(40-h)+'" width="2.8" height="'+2*h+'" fill="currentColor"/>').join('')
+  hidden = false
+  flip = 0
+  switchTo(1)
+}
+for (const [i,item] of items.entries()) {
+  const button = document.createElement('button')
+  button.innerHTML = '<span>0'+(i+1)+'</span>'+item.title
+  button.onclick = () => choose(i)
+  $('.list').append(button)
+  $('select').add(new Option(item.title,i))
+}
+$('select').onchange = e => choose(Number(e.target.value))
+play.onclick = () => active ? stop(ctx.currentTime - origin) : start()
+a.onclick = () => switchTo(flip)
+b.onclick = () => switchTo(1 ^ flip)
+blind.onclick = () => {
+  const reveal = hidden
+  const from = flip
+  hidden = !hidden
+  flip = hidden ? Math.floor(Math.random()*2) : 0
+  switchTo(hidden ? flip : side)
+  if (reveal) $('#status').textContent = from ? 'A was updated. B was original.' : 'A was original. B was updated.'
+}
+let resume = false
+seek.oninput = () => {
+  resume ||= active
+  stop(Number(seek.value))
+}
+seek.onchange = () => { if (resume) start(); resume = false }
+for (const song of songs) song.onplay = () => {
+  stop(0)
+  for (const other of songs) if (other !== song) other.pause()
+}
+choose(0)
+</script>
+</html>

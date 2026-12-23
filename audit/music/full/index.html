@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="data:,">
+<title>Hot Mix · Offline song test</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem }
+  button { font: inherit; padding: .5rem 1rem }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere }
+</style>
+<h1>Offline song test</h1>
+<p>Render the full stereo master at 48 kHz. No speaker output.</p>
+<button type="button" id="render" disabled>Render song</button>
+<p role="status" id="status">Loading</p>
+<a id="wav" hidden>Download stereo WAV</a>
+<pre id="diagnostics"></pre>
+<script type="module" src="./render.js"></script>
+</html>

@@ -62,3 +62,33 @@ done
 ```
 
 For the muted worklet checks, serve locally with Vite. Run `/audit/oscillators/browser/probe.html?attack`, then `?pulse`, then the same page without a query. At 96 kHz the attack case plays six 400 ms chords at half-second intervals and caps releases at 20 ms. A 128-frame meter sees at least 299 fully held blocks per chord, excluding the leading zero. Both Chrome and touch WebKit on the Mac returned all 384 IDs and 1,794 complete held blocks per run. Each 48 kHz check returned 14 IDs and 1,462 held blocks per browser. No monitored block went silent unexpectedly or contained a nonfinite sample. The meter discards both outputs. It cannot detect device underruns. The remaining check is sustained playback with effects and normal UI activity on real hardware.
+
+## From the original engine to today
+
+A separate six-trial run rotated all three builds together twice. This run had more timing variability than the four-build comparison above. Read across each row within this run. The table reports median trial p99 as a share of one deadline, except for the last four rows. Stock is 1788b75, previous is 35382ce and updated is d1092d2.
+
+| Workload | Stock | Previous | Updated |
+|---|---:|---:|---:|
+| Linden, 14 notes, 48 kHz | 13.21% | 4.31% | 2.64% |
+| Linden, 64 notes, 96 kHz sustain | 116.73% | 43.31% | 25.96% |
+| Linden, 64 notes, 96 kHz attack | 109.82% | 77.09% | 40.21% |
+| Saw 7,043 Hz, 14 × 8, 48 kHz | 7.64% | 5.98% | 4.91% |
+| Square 7,043 Hz, 14 × 8, 48 kHz | 10.20% | 7.10% | 7.22% |
+| Pulse 7,043 Hz, 14 × 8, 48 kHz | 8.42% | 6.89% | 5.72% |
+| Moving pulse, 64 × 8, 48 kHz | 29.88% | 21.29% | 21.43% |
+| Moving pulse, 64 × 8, 96 kHz | 52.43% | 38.67% | 37.40% |
+| Native bytes retained by one synth | 1,040,304 | 886,704 | 886,704 |
+| Construction allocations | 727 | 87 | 87 |
+| Fresh Wasm growth in KiB | 1,024 | 896 | 896 |
+| Raw Wasm module in bytes | 90,092 | 98,015 | 103,318 |
+
+The 96 kHz Linden attack missed 232, 41 and 0 deadlines respectively in 3,600 blocks per build. The corresponding 48 kHz moving-pulse counts were 49, 0 and 52. Both the stock and updated late blocks clustered in the final two trials. At 96 kHz the moving-pulse counts were 17, 0 and 1. The medians hide these clusters.
+
+Repeating the longer moving suite produced no late 64 × 8 pulses in 7,200 blocks per build at each rate for previous and updated. Some 14 × 8 gliding saw and square trials did run late, with 1 → 20 misses for saw and 7 → 0 for square. The moving suite doubles the sweep duration, so it is a second workload. Investigate these tails under real playback before drawing a reliability conclusion. No single cause has been established.
+
+```sh
+dir=audit/oscillators
+node "$dir/bench.mjs" stock current timeline 6 lean
+node "$dir/memory.mjs" stock lean current
+node "$dir/bench.mjs" lean current moving 6
+```
