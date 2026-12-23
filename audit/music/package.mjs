@@ -1,10 +1,13 @@
-// Convert the listening template to one offline file. No network or media server.
-import { readFileSync, writeFileSync } from 'node:fs'
+// Build one offline file, or a static page with on-demand audio for Labs.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 
-const [masters, destination] = process.argv.slice(2)
-assert.ok(masters && destination, 'Pass the MP3 directory and destination HTML file')
+const [masters, destination, mode] = process.argv.slice(2)
+const web = mode === '--web'
+assert.ok(masters && destination && (mode === undefined || web),
+  'Pass the MP3 directory and an HTML file, or a destination directory with --web')
+if (web) mkdirSync(destination, { recursive: true })
 const root = new URL('../oscillators/runs/music/', import.meta.url)
 const results = JSON.parse(readFileSync(new URL('results.json', root), 'utf8'))
 const catalog = [
@@ -22,6 +25,10 @@ const items = catalog.map(([name, title, hint]) => {
   assert.equal(takes[0].equals(takes[1]), identicalWav)
   const ids = takes.map((wav, i) => {
     const id = name + (identicalWav ? 0 : i)
+    if (web) {
+      if (!i || !identicalWav) writeFileSync(join(destination, id + '.wav'), wav)
+      return id + '.wav'
+    }
     if (!i || !identicalWav) assets.push('<script type="application/octet-stream" id="' + id + '">' +
       wav.toString('base64') + '</script>')
     return id
@@ -45,12 +52,15 @@ const songs = [
   ['First-Light', 'First Light · Original', '78 of 650 note starts in Rust · The other 572 use the browser graph'],
   ['Night-Ferry', 'Night Ferry', '768 of 768 note starts in Rust · Six instruments'],
 ].map(([file, title, explanation]) => {
-  const mp3 = readFileSync(join(masters, file + '.mp3')).toString('base64')
+  const name = file + '.mp3'
+  const mp3 = readFileSync(join(masters, name))
+  if (web) writeFileSync(join(destination, name), mp3)
+  const src = web ? name : 'data:audio/mpeg;base64,' + mp3.toString('base64')
   return '<div class="song"><div><strong>' + title + '</strong><small>' + explanation +
-    '</small></div><audio controls preload="none" aria-label="' + title + '" src="data:audio/mpeg;base64,' + mp3 + '"></audio></div>'
+    '</small></div><audio controls preload="none" aria-label="' + title + '" src="' + src + '"></audio></div>'
 })
 const page = readFileSync(new URL('listen.template.html', import.meta.url), 'utf8')
   .replace('<!--assets-->', () => assets.join('\n'))
   .replace('/*catalog*/[]', () => JSON.stringify(items))
   .replace('<!--songs-->', () => songs.join('\n'))
-writeFileSync(destination, page)
+writeFileSync(web ? join(destination, 'index.html') : destination, page)

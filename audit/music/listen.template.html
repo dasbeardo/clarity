@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
+<meta name="robots" content="noindex, nofollow, noarchive">
 <link rel="icon" href="data:,">
 <title>Hot Mix · Listening study</title>
 <style>
@@ -95,7 +95,7 @@ const items = /*catalog*/[]
 const $ = x => document.querySelector(x)
 const play = $('#play'), a = $('#a'), b = $('#b'), blind = $('#blind'), seek = $('input')
 const songs = [...document.querySelectorAll('audio')]
-let ctx, buffers, sources = [], gains = [], selected = 0, side = 1, hidden = false, flip = 0
+let ctx, buffers, loading, sources = [], gains = [], selected = 0, side = 1, hidden = false, flip = 0
 let offset = 0, origin = 0, active = false, generation = 0, raf
 const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2,'0')
 function paint(t) {
@@ -113,6 +113,8 @@ function step() {
 }
 function stop(t) {
   generation++
+  loading?.abort()
+  loading = null
   cancelAnimationFrame(raf)
   for (const s of sources) { s.stop(); s.disconnect() }
   sources = []
@@ -139,22 +141,38 @@ function switchTo(next) {
   blind.textContent = hidden ? 'Reveal' : 'Blind switch'
   $('#status').textContent = hidden ? 'A and B are shuffled. Switch, listen, then reveal.' : 'Both takes follow the same performance.'
 }
+async function decode(id, signal) {
+  const embedded = document.getElementById(id)
+  if (embedded) {
+    const bytes = Uint8Array.from(atob(embedded.textContent), c => c.charCodeAt(0))
+    return ctx.decodeAudioData(bytes.buffer)
+  }
+  const response = await fetch(id, { signal })
+  if (!response.ok) throw new Error('Missing recording')
+  return ctx.decodeAudioData(await response.arrayBuffer())
+}
 async function start() {
   const token = ++generation
   for (const s of songs) s.pause()
+  loading = new AbortController()
   play.textContent = 'Loading'
+  if ($('#status').dataset.error) {
+    delete $('#status').dataset.error
+    switchTo(side)
+  }
   try {
     ctx ??= new AudioContext()
     await ctx.resume()
     if (token !== generation) return
     if (!buffers) {
-      const decoded = await Promise.all(items[selected].ids.map(id => {
-        const bytes = Uint8Array.from(atob($('#'+id).textContent), c => c.charCodeAt(0))
-        return ctx.decodeAudioData(bytes.buffer)
-      }))
+      // Both controls can refer to one recording. Fetch and decode each take once.
+      const ids = items[selected].ids
+      const takes = new Map([...new Set(ids)].map(id => [id, decode(id, loading.signal)]))
+      const decoded = await Promise.all(ids.map(id => takes.get(id)))
       if (token !== generation) return
       buffers = decoded
     }
+    loading = null
     if (offset >= items[selected].seconds) offset = 0
     const when = ctx.currentTime + .025
     origin = when - offset
@@ -171,8 +189,10 @@ async function start() {
     play.textContent = 'Pause'
     step()
   } catch (err) {
-    stop(0)
-    $('#status').textContent = 'Playback unavailable. Open the downloaded study in a browser.'
+    if (token !== generation) return
+    stop(offset)
+    $('#status').dataset.error = 'true'
+    $('#status').textContent = 'Couldn’t load this phrase. Tap Play to try again.'
   }
 }
 function choose(index) {
@@ -198,7 +218,11 @@ for (const [i,item] of items.entries()) {
   $('select').add(new Option(item.title,i))
 }
 $('select').onchange = e => choose(Number(e.target.value))
-play.onclick = () => active ? stop(ctx.currentTime - origin) : start()
+play.onclick = () => {
+  if (loading) stop(offset)
+  else if (active) stop(ctx.currentTime - origin)
+  else start()
+}
 a.onclick = () => switchTo(flip)
 b.onclick = () => switchTo(1 ^ flip)
 blind.onclick = () => {
@@ -211,7 +235,7 @@ blind.onclick = () => {
 }
 let resume = false
 seek.oninput = () => {
-  resume ||= active
+  resume ||= active || Boolean(loading)
   stop(Number(seek.value))
 }
 seek.onchange = () => { if (resume) start(); resume = false }

@@ -55,3 +55,15 @@ node audit/music/package.mjs "$masters" "$masters/Hot-Mix-Listening.html"
 ```
 
 The listening page reports the measurements and routing of this specific run. When changing revisions, check the diagnostics and update the labels, comparison text and table before distributing a new study. Keep the generated media outside the app.
+
+## Phone and desktop web build
+
+Use the same source WAVs and MP3s as the offline study. Give the web build an empty directory of its own.
+
+```sh
+node audit/music/package.mjs "$masters" /path/to/six-voices --web
+```
+
+The resulting directory contains a small index page, eight lossless WAV files for the six phrases and three MP3 songs. Serve it over HTTP with a trailing slash. Only the selected phrase downloads when the listener presses Play. Two identical takes share a single download and decoded buffer. Switching a phrase cancels any pending fetch. A failed or canceled request must never interrupt the next selection. The browser handles song streaming and seeking.
+
+Check the first visit on touch WebKit and Chrome with audio muted. The page should request no audio at startup. Test all six phrases, the blind switch and reveal, changing selections while loading, retry after a failed request, and playback and seeking for all three songs. For a Labs release, also check the robots header on each file and byte-range playback for all MP3s. Keep the other studies unchanged.
