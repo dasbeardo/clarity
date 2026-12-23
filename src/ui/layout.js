@@ -11,6 +11,7 @@
  *
  * <html data-pane="text|panel|scope"> is the pane the tabs show;
  * <html data-mode="play|shape|write"> the phone's mode.
+ * <html data-keyboard="open"> while a phone's on-screen keyboard is up.
  *
  * index.html sets data-layout once in <head>, before anything is drawn: a
  * phone widens its viewport to fit whatever overflowed before the layout
@@ -20,6 +21,15 @@
 
 export const TABS_BELOW = 900;
 export const PLAYER_BELOW = 600;
+
+/**
+ * Whether the on-screen keyboard is up: the visible part of the page is
+ * much shorter than the window (a toolbar or address bar is less than this).
+ */
+export const KEYBOARD_MIN = 120;
+export function keyboardOpen(windowHeight, visibleHeight) {
+  return windowHeight - visibleHeight > KEYBOARD_MIN;
+}
 
 export function layoutFor(width) {
   if (width < PLAYER_BELOW) return 'player';
@@ -136,11 +146,30 @@ export function initLayout({ starters = [], onStop } = {}) {
     }));
   }
 
+  // The on-screen keyboard: on a phone the page is sized to what's visible
+  // above it (--visible-height), so the keyboard shrinks the text instead of
+  // pushing the page up over it; while it's up, writing is a screen of its
+  // own (data-keyboard="open": the bars fold away and the text fills it)
+  const viewport = window.visualViewport;
+  function followKeyboard() {
+    if (!viewport) return;
+    const open = applied === 'player' && keyboardOpen(window.innerHeight, viewport.height);
+    root.style.setProperty('--visible-height', `${Math.round(viewport.height)}px`);
+    if (open) root.dataset.keyboard = 'open';
+    else delete root.dataset.keyboard;
+    // Safari scrolls the whole page to show the caret; the page is already
+    // the visible height, so put it back (the editor scrolls itself)
+    if (applied === 'player' && (window.scrollY || viewport.offsetTop)) window.scrollTo(0, 0);
+  }
+  viewport?.addEventListener('resize', followKeyboard);
+  viewport?.addEventListener('scroll', followKeyboard);
+
   showPane(root.dataset.pane || 'text');
   let savedMode = null;
   try { savedMode = localStorage.getItem(MODE_KEY); } catch { /* private mode */ }
   showMode(savedMode || 'play');
   apply();
+  followKeyboard();
   window.addEventListener('resize', apply);
   for (const px of [TABS_BELOW, PLAYER_BELOW]) {
     window.matchMedia?.(`(max-width: ${px - 0.02}px)`).addEventListener?.('change', apply);

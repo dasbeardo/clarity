@@ -2921,6 +2921,12 @@ body {
 /* the links fold behind ··· */
 :root[data-layout="player"]:not([data-links="open"]) .topbar-links { display: none; }
 
+/* The on-screen keyboard (src/ui/layout.js): the page is the height that's
+   visible above it, so the keyboard shrinks the text rather than covering
+   it; while it's up, writing is its own screen, the bars fold away */
+:root[data-layout="player"] body { height: var(--visible-height, 100dvh); }
+:root[data-layout="player"][data-keyboard="open"] :is(.topbar, .mode-bar, .player-bar, .keyboard-strip, .hear-strip, #sequencer) { display: none; }
+
 /* each mode shows its own pane */
 :root[data-layout="player"] .container > .left-pane,
 :root[data-layout="player"] .container > .middle-pane,
