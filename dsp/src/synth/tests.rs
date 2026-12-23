@@ -448,6 +448,35 @@ fn sample_osc(slot: Option<usize>, looped: bool) -> OscPatch {
 }
 
 #[test]
+fn reused_cursors_match_fresh_voices_across_wave_and_recording_changes() {
+    let mut pulse = osc(Wave::Pulse);
+    pulse.unison = MAX_UNISON;
+    pulse.duty = 23.0;
+    let mut sample = sample_osc(Some(0), true);
+    sample.unison = MAX_UNISON;
+    let mut narrow = pulse;
+    narrow.duty = 3.0;
+    narrow.unison = 1;
+    let mut reused = Synth::new(SR, 37);
+    for layer in [pulse, sample, narrow, sample, pulse] {
+        let play = |s: &mut Synth| {
+            assert!(s.set_sample(0, &sine_recording(373.0, 0.007, 44100.0), 44100.0));
+            s.set_patch(0, patch(vec![layer]));
+            let freq = if layer.sample.is_some() { 371.0 } else { 7043.0 };
+            s.note_on(1, 0, freq, 0.1, 100.0, 60.0, s.frame(), Overrides::none());
+            let audio = render(s, 1411);
+            assert!(peak(&audio.0) > 0.0);
+            s.stop(1, s.frame());
+            render(s, 512);
+            assert_eq!(s.active_voices(), 0);
+            assert_eq!(s.take_ended(&mut [0; 2]), 1);
+            audio
+        };
+        assert_eq!(play(&mut reused), play(&mut Synth::new(SR, 37)));
+    }
+}
+
+#[test]
 fn a_sample_plays_at_its_recorded_pitch_on_c4_and_an_octave_up_on_c5() {
     let mut s = Synth::new(SR, 1);
     // Recorded at 44.1 kHz: the synth reads it at its own rate

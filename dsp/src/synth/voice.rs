@@ -5,7 +5,7 @@ use super::modulator::{lfo_shape, Envelope, Rng, SmoothNoise};
 use super::patch::{delta_for, ModKind, ModParam, OscParam, Patch, SampleSource, Target, MAX_MODS, MAX_OSCS, MAX_UNISON, SAMPLE_ROOT_HZ};
 use super::{Live, Overrides, SampleBuf};
 use crate::filter::{Mode, SvFilter};
-use crate::oscillator::{Oscillator, Wave};
+use crate::oscillator::{OscillatorState, Wave};
 use std::f64::consts::FRAC_PI_2;
 
 /// Samples between control updates (modulators, cutoff, pitch)
@@ -19,11 +19,9 @@ pub struct VoiceOsc {
     pub unison: usize,
     pub filter: Option<Mode>,
     pub drift: f64,
-    copies: Vec<Oscillator>,
-    /// A sample oscillator's recording, and where each copy is in it (in
-    /// the recording's own samples)
+    copies: [OscillatorState; MAX_UNISON],
+    duty: f64,
     pub sample: Option<SampleSource>,
-    positions: [f64; MAX_UNISON],
     filters: [SvFilter; 2],
     pub envelope: Envelope,
     // Octave and copy count stay fixed between strikes.
@@ -118,9 +116,9 @@ impl Voice {
                 unison: 1,
                 filter: None,
                 drift: 0.0,
-                copies: (0..MAX_UNISON).map(|_| Oscillator::new(sample_rate, Wave::Sine)).collect(),
+                copies: [OscillatorState::default(); MAX_UNISON],
+                duty: 0.5,
                 sample: None,
-                positions: [0.0; MAX_UNISON],
                 filters: [SvFilter::new(sample_rate, Mode::Lowpass), SvFilter::new(sample_rate, Mode::Lowpass)],
                 envelope: Envelope::idle(),
                 tuning: None,
@@ -195,11 +193,9 @@ impl Voice {
             o.invalidate_tuning();
             o.filter = p.filter;
             o.sample = p.sample;
-            o.positions = [0.0; MAX_UNISON];
             o.drift = (self.rng.next() * 2.0 - 1.0) * patch.drift;
-            for c in o.copies.iter_mut() {
-                c.set_wave(p.wave);
-                c.reset();
+            for c in &mut o.copies[..o.unison] {
+                c.position = 0.0;
             }
             for f in o.filters.iter_mut() {
                 f.set_mode(p.filter.unwrap_or(Mode::Lowpass));
@@ -351,9 +347,7 @@ impl Voice {
             }
             let o = &mut self.oscs[i];
             if o.wave == Wave::Pulse {
-                for c in o.copies.iter_mut().take(o.unison) {
-                    c.set_duty(duty / 100.0);
-                }
+                o.duty = (duty / 100.0).clamp(0.01, 0.99);
             }
             o.tune(detune, live.osc_spread(i), live.osc_width(i) / 100.0);
             o.tremolo_from = o.tremolo_to;
@@ -406,15 +400,15 @@ impl Voice {
                 let is_sample = o.sample.is_some();
                 let tick = |o: &mut VoiceOsc, c: usize| -> f64 {
                     if !is_sample {
-                        return o.copies[c].tick(freq * o.ratios[c]);
+                        return o.copies[c].tick(o.wave, o.duty, freq * o.ratios[c] / sr);
                     }
                     let Some((buf, looped)) = recording else { return 0.0 };
-                    let x = read_sample(&buf.data, o.positions[c], looped);
-                    o.positions[c] += freq * o.ratios[c] / SAMPLE_ROOT_HZ * buf.rate / sr;
+                    let x = read_sample(&buf.data, o.copies[c].position, looped);
+                    o.copies[c].position += freq * o.ratios[c] / SAMPLE_ROOT_HZ * buf.rate / sr;
                     if looped && !buf.data.is_empty() {
                         let len = buf.data.len() as f64;
-                        if o.positions[c] >= len {
-                            o.positions[c] %= len;
+                        if o.copies[c].position >= len {
+                            o.copies[c].position %= len;
                         }
                     }
                     x

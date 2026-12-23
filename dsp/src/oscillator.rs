@@ -94,7 +94,7 @@ fn wrap(p: f64) -> f64 {
 /// Use the existing two-sample step up to START cycles per sample.
 /// Crossfade to a four-sample step by FULL. Cache only pitch-dependent
 /// coefficients. Pulse width can still change between any two samples.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct UpperEdge {
     step: f64,
     reciprocal: f64,
@@ -152,21 +152,79 @@ impl UpperEdge {
     }
 }
 
-pub struct Oscillator {
+/// The only state private to one unison copy. A note plays either a
+/// recording (position in source samples) or a wave (position in cycles).
+/// The voice resets the cursor on each strike, even when the source changes.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct OscillatorState {
+    pub(crate) position: f64,
     edge: UpperEdge,
+}
+
+impl OscillatorState {
+    #[inline]
+    pub(crate) fn tick(&mut self, wave: Wave, duty: f64, step: f64) -> f64 {
+        let p = self.position;
+        // Above Nyquist nothing can be heard but aliases: stay silent there
+        let dt = step.abs();
+        let y = if dt >= 0.5 {
+            0.0
+        } else if dt > UpperEdge::START && matches!(wave, Wave::Square | Wave::Pulse | Wave::Sawtooth) {
+            self.edge.tune(dt);
+            if wave == Wave::Sawtooth {
+                let t = wrap(p + 0.5);
+                (2.0 * t - 1.0 - self.edge.at(t)) / GIBBS
+            } else {
+                let d = if wave == Wave::Pulse { duty } else { 0.5 };
+                let naive = if p < d { 1.0 } else { -1.0 };
+                (naive - (2.0 * d - 1.0) + self.edge.at(p) - self.edge.at(p - d)) / GIBBS
+            }
+        } else {
+            match wave {
+                Wave::Sine => sine(p),
+                Wave::Sawtooth => {
+                    // Rises from 0, falls from +1 to -1 half way through
+                    let t = wrap(p + 0.5);
+                    (2.0 * t - 1.0 - blep(t, dt)) / GIBBS
+                }
+                Wave::Square => {
+                    let naive = if p < 0.5 { 1.0 } else { -1.0 };
+                    (naive + blep(p, dt) - blep(wrap(p + 0.5), dt)) / GIBBS
+                }
+                Wave::Pulse => {
+                    // Up at 0, down at duty; without its DC, as a browser
+                    // PeriodicWave plays it, and scaled as the square is
+                    let d = duty;
+                    let naive = if p < d { 1.0 } else { -1.0 };
+                    (naive - (2.0 * d - 1.0) + blep(p, dt) - blep(wrap(p - d), dt)) / GIBBS
+                }
+                Wave::Triangle => {
+                    // Peak at a quarter, trough at three quarters; the slope
+                    // turns by 8 per cycle at each corner; blamp is scaled for a turn of 2 per sample
+                    let naive = 1.0 - 4.0 * (wrap(p + 0.25) - 0.5).abs();
+                    naive - 4.0 * dt * blamp(wrap(p - 0.25), dt) + 4.0 * dt * blamp(wrap(p - 0.75), dt)
+                }
+            }
+        };
+        self.position = wrap(p + step);
+        y
+    }
+}
+
+pub struct Oscillator {
+    state: OscillatorState,
     sample_rate: f64,
     wave: Wave,
-    phase: f64, // 0..1
-    duty: f64,  // a pulse's width, 0.01..0.99
+    duty: f64,
 }
 
 impl Oscillator {
     pub fn new(sample_rate: f64, wave: Wave) -> Oscillator {
-        Oscillator { edge: UpperEdge::default(), sample_rate, wave, phase: 0.0, duty: 0.5 }
+        Oscillator { state: OscillatorState::default(), sample_rate, wave, duty: 0.5 }
     }
 
     pub fn reset(&mut self) {
-        self.phase = 0.0;
+        self.state.position = 0.0;
     }
 
     pub fn set_wave(&mut self, wave: Wave) {
@@ -181,50 +239,7 @@ impl Oscillator {
     /// One sample at `frequency` Hz
     #[inline]
     pub fn tick(&mut self, frequency: f64) -> f64 {
-        let p = self.phase;
-        // Above Nyquist nothing can be heard but aliases: stay silent there
-        let dt = (frequency / self.sample_rate).abs();
-        let y = if dt >= 0.5 {
-            0.0
-        } else if dt > UpperEdge::START && matches!(self.wave, Wave::Square | Wave::Pulse | Wave::Sawtooth) {
-            self.edge.tune(dt);
-            if self.wave == Wave::Sawtooth {
-                let t = wrap(p + 0.5);
-                (2.0 * t - 1.0 - self.edge.at(t)) / GIBBS
-            } else {
-                let d = if self.wave == Wave::Pulse { self.duty } else { 0.5 };
-                let naive = if p < d { 1.0 } else { -1.0 };
-                (naive - (2.0 * d - 1.0) + self.edge.at(p) - self.edge.at(p - d)) / GIBBS
-            }
-        } else {
-            match self.wave {
-                Wave::Sine => sine(p),
-                Wave::Sawtooth => {
-                    // Rises from 0, falls from +1 to -1 half way through
-                    let t = wrap(p + 0.5);
-                    (2.0 * t - 1.0 - blep(t, dt)) / GIBBS
-                }
-                Wave::Square => {
-                    let naive = if p < 0.5 { 1.0 } else { -1.0 };
-                    (naive + blep(p, dt) - blep(wrap(p + 0.5), dt)) / GIBBS
-                }
-                Wave::Pulse => {
-                    // Up at 0, down at duty; without its DC, as a browser
-                    // PeriodicWave plays it, and scaled as the square is
-                    let d = self.duty;
-                    let naive = if p < d { 1.0 } else { -1.0 };
-                    (naive - (2.0 * d - 1.0) + blep(p, dt) - blep(wrap(p - d), dt)) / GIBBS
-                }
-                Wave::Triangle => {
-                    // Peak at a quarter, trough at three quarters; the slope
-                    // turns by 8 per cycle at each corner; blamp is scaled for a turn of 2 per sample
-                    let naive = 1.0 - 4.0 * (wrap(p + 0.25) - 0.5).abs();
-                    naive - 4.0 * dt * blamp(wrap(p - 0.25), dt) + 4.0 * dt * blamp(wrap(p - 0.75), dt)
-                }
-            }
-        };
-        self.phase = wrap(p + frequency / self.sample_rate);
-        y
+        self.state.tick(self.wave, self.duty, frequency / self.sample_rate)
     }
 }
 
@@ -378,7 +393,7 @@ mod tests {
             let mut old = Vec::new();
             let mut new = Vec::new();
             for _ in 0..48000 {
-                let p = osc.phase;
+                let p = osc.state.position;
                 let dt = hz / SR;
                 let reference = if wave == Wave::Sawtooth {
                     let t = wrap(p + 0.5);
@@ -407,9 +422,9 @@ mod tests {
                 osc.set_duty(0.01);
                 for i in 0..1024 {
                     let p = i as f64 / 1024.0;
-                    osc.phase = p;
+                    osc.state.position = p;
                     let lo = osc.tick((dt - 1e-9) * SR);
-                    osc.phase = p;
+                    osc.state.position = p;
                     let hi = osc.tick(-(dt + 1e-9) * SR);
                     assert!((hi - lo).abs() < 1e-6);
                 }
