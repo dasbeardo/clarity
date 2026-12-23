@@ -1268,7 +1268,7 @@ for (const schema of [...Object.values(COMPONENT_SCHEMAS), ...Object.values(TRIG
     values: SECTION_COLORS,
     default: undefined, // no template line; New commands add the next free colour
     description: 'Colour of this section in the editor, panel and keyboard (a palette name or any CSS colour)',
-    ui: { control: 'select' },
+    ui: { control: 'swatches' },
     allowCustom: true,
   };
 }

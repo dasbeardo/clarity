@@ -21,6 +21,17 @@ export function colorValue(name) {
   return PALETTE.includes(value) ? `var(--spray-${value})` : value;
 }
 
+/**
+ * Which swatch a colour value marks in the panel: a palette name marks
+ * its own; anything else (a hex, any CSS colour) marks the any-colour one.
+ * @returns {{ palette: string|null, custom: string|null }}
+ */
+export function swatchFor(value) {
+  const v = value === null || value === undefined ? '' : String(value).trim();
+  if (!v) return { palette: null, custom: null };
+  return PALETTE.includes(v) ? { palette: v, custom: null } : { palette: null, custom: v };
+}
+
 /** A loop's tracks take the palette in order, so each keeps its ink as others are added. */
 export const sectionInk = i => colorValue(PALETTE[i % PALETTE.length]);
 

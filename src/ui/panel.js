@@ -5,6 +5,7 @@ import { resolveNumeric } from '../engine/resolve.js';
 import { variableSliderRange } from './write-back.js';
 import { envelopeShape } from './envelope-shape.js';
 import { sectionTitle, isCompactKeySection, compactControlLabel, compactCardTitle, groupVariables, isInherited, inheritedValue, shownAttributes, foldLabel } from './panel-layout.js';
+import { swatchFor } from './section-colors.js';
 /**
  * ============================================================================
  * GENERIC UI GENERATOR
@@ -196,6 +197,56 @@ class UIGenerator {
   /**
    * a11y: stable control ids so labels are programmatically associated
    */
+  /**
+   * Colour swatches: one button per palette colour, and a last one that
+   * opens the system colour picker for any other colour. Picking sets
+   * `control.value` and fires its change event, as the dropdown does.
+   * Returns { el, mark(value) } (mark shows which one is chosen).
+   */
+  _swatches(control, values, labelText) {
+    const el = document.createElement('div');
+    el.className = 'choice-swatches';
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', labelText);
+    const pick = (value) => {
+      const option = document.createElement('option');
+      option.value = value;
+      control.replaceChildren(option);
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      mark(value);
+    };
+    const buttons = values.map(name => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'swatch';
+      b.dataset.value = name;
+      b.title = name;
+      b.setAttribute('aria-label', name);
+      b.style.setProperty('--swatch', `var(--spray-${name})`);
+      b.addEventListener('click', () => pick(name));
+      return b;
+    });
+    // Any other colour: the system picker, behind a swatch of its own
+    const custom = document.createElement('label');
+    custom.className = 'swatch swatch-custom';
+    custom.title = 'any colour';
+    const input = document.createElement('input');
+    input.type = 'color';
+    input.setAttribute('aria-label', 'any colour');
+    input.addEventListener('change', () => pick(input.value));
+    custom.appendChild(input);
+    el.append(...buttons, custom);
+    const mark = (raw) => {
+      const { palette, custom: other } = swatchFor(raw);
+      for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.value === palette));
+      custom.classList.toggle('is-chosen', !!other);
+      custom.style.setProperty('--swatch', other || 'transparent');
+      if (other && /^#[0-9a-f]{6}$/i.test(other)) input.value = other;
+    };
+    return { el, mark };
+  }
+
   _controlId(ownerType, ownerName, attrName) {
     const raw = `ctl-${ownerType}-${ownerName || ''}-${attrName}`;
     return raw.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
@@ -829,6 +880,19 @@ class UIGenerator {
       // written as intervals, `chord 0 4 7`) still shows as the choice
       // A short list of choices is also a row of words (the ruled look
       // shows the words, the others the dropdown): a click picks one
+      // A colour is a row of swatches: the palette, then one more for any
+      // colour (the system picker), which writes its hex into the text
+      const swatches = attrSchema.ui?.control === 'swatches' ? this._swatches(control, values, label.textContent) : null;
+      if (swatches) {
+        container.classList.add('has-swatches');
+        if (read) this._refreshers.push({ element: swatches.el, refresh: () => swatches.mark(this._resolveDisplayValue(read(), attrSchema)) });
+        control.addEventListener('change', () => { if (!this.isUpdatingFromText) onChange(control.value); });
+        swatches.mark(currentValue);
+        container.appendChild(label);
+        container.appendChild(swatches.el);
+        container.appendChild(source);
+        return container;
+      }
       const words = values.length <= 6 ? document.createElement('div') : null;
       if (words) {
         words.className = 'choice-words';

@@ -615,6 +615,51 @@
 :root[data-theme="ruled"] .choice-words button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
 :root[data-theme="ruled"] .choice-words button:hover { color: var(--ink); }
 
+/* Colours: a row of flat squares, the chosen one ringed in ink; the last
+   opens the system picker for any colour (CL-75) */
+.slider-container.has-swatches select { display: none; }
+.choice-swatches {
+  grid-area: value;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-self: end;
+}
+.choice-swatches .swatch {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin: 0;
+  background: var(--swatch);
+  border: 2px solid var(--paper, transparent);
+  outline: 2px solid transparent;
+  cursor: pointer;
+}
+.choice-swatches .swatch[aria-pressed="true"],
+.choice-swatches .swatch-custom.is-chosen { outline-color: var(--ink, currentColor); }
+.choice-swatches .swatch:hover { outline-color: var(--text-muted, currentColor); }
+/* the any-colour swatch: a ruled square with a plus until a colour is chosen */
+.choice-swatches .swatch-custom { border-color: var(--ink, currentColor); border-width: 1px; }
+.choice-swatches .swatch-custom:not(.is-chosen)::after {
+  content: "+";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--ink, currentColor);
+}
+.choice-swatches .swatch-custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
 /* A dropdown (a long list, or a component by name): flat, underlined */
 :root[data-theme="ruled"] .slider-container select {
   grid-area: value;
