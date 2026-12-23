@@ -6,15 +6,15 @@
  * Also kept here: pads learned for a device that isn't drawn (see
  * src/midi-pads.js), by device name.
  */
+import { browserStorage } from './browser-storage.js';
+
 const OFF_KEY = 'hotmix.midi.off';
 const PADS_KEY = 'hotmix.midi.pads';
 
-const store = () => (typeof localStorage !== 'undefined' ? localStorage : null);
-
-function read(key, fallback, storage = store()) {
+function read(key, fallback, storage = browserStorage()) {
   try { return JSON.parse(storage?.getItem(key) || 'null') ?? fallback; } catch { return fallback; }
 }
-function write(key, value, storage = store()) {
+function write(key, value, storage = browserStorage()) {
   try { storage?.setItem(key, JSON.stringify(value)); } catch { /* best effort */ }
 }
 

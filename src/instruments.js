@@ -7,6 +7,8 @@
  * or another instrument replaces it, it is kept here as "untitled, Dec 17"
  * (see keepUnnamed).
  */
+import { browserStorage } from './browser-storage.js';
+
 const LIBRARY_KEY = 'hotmix.instruments';
 const CURRENT_KEY = 'hotmix.currentInstrument';
 
@@ -48,7 +50,7 @@ export function untitledName(date, names) {
   }
 }
 
-export function createLibrary(storage = globalThis.localStorage) {
+export function createLibrary(storage = browserStorage()) {
   return {
     names() {
       return Object.keys(read(storage)).sort((a, b) => a.localeCompare(b));
