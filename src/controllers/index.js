@@ -5,11 +5,13 @@
 import arturiaMiniLabMk2 from './arturia-minilab-mk2.js';
 import arturiaMicroFreak from './arturia-microfreak.js';
 import mAudioKeystation61es from './m-audio-keystation-61es.js';
+import teenageEngineeringEp133 from './teenage-engineering-ep-133.js';
 
 export const CONTROLLERS = [
   arturiaMiniLabMk2,
   mAudioKeystation61es,
   arturiaMicroFreak,
+  teenageEngineeringEp133,
 ];
 
 /** The drawing for a MIDI port name, or null when none matches */
@@ -26,7 +28,7 @@ export const GENERIC_ID = 'generic';
  * knob or pad it has sent since the page opened, so it can still be
  * mapped by moving things. `seen` is { ccs: number[], pads: number[] }.
  */
-export function genericController({ ccs = [], pads = [] } = {}) {
+export function genericController({ ccs = [], pads = [], learnedPads = [] } = {}) {
   const controls = [];
   let y = 10;
   const shownCCs = [...new Set(ccs)].filter(cc => cc !== 64).slice(0, 12).sort((a, b) => a - b);
@@ -39,6 +41,12 @@ export function genericController({ ccs = [], pads = [] } = {}) {
     id: `pad-${note}`, kind: 'pad', note, channel: 10, x: 10 + i * 28, y, w: 22, h: 22,
   }));
   if (shownPads.length) y += 30;
+  // Pads learned for this device (src/midi-pads.js): pad 1, 2... in the order learned
+  learnedPads.slice(0, 12).forEach((p, i) => controls.push({
+    id: `learned-${i + 1}`, kind: 'pad', label: String(i + 1), note: p.note, channel: p.channel, pad: i + 1,
+    x: 10 + i * 28, y, w: 22, h: 22,
+  }));
+  if (learnedPads.length) y += 30;
   controls.push({ id: 'keys', kind: 'keys', from: 48, to: 72, x: 10, y, w: 335, h: 100 });
   y += 106;
   if (ccs.includes(64)) {

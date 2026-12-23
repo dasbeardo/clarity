@@ -17,6 +17,9 @@ export const KINDS = {
 };
 
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+/** The highest `pad N` the document takes */
+export const PAD_MAX = 64;
+
 const isInt = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
 const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
 
@@ -30,7 +33,13 @@ export function messageOf(control) {
   if (control.kind === 'keys') return { type: 'keys', from: control.from, to: control.to, channel };
   if (control.bend) return { type: 'bend', channel };
   if (control.cc !== undefined) return { type: 'cc', number: control.cc, channel };
-  if (control.note !== undefined) return { type: 'note', number: control.note, channel };
+  if (control.note !== undefined) {
+    // A pad can name its number in the document (`pad: 13`), for pads that
+    // don't send the usual channel 10, notes 36-51
+    return control.pad !== undefined
+      ? { type: 'note', number: control.note, channel, pad: control.pad }
+      : { type: 'note', number: control.note, channel };
+  }
   return null;
 }
 
@@ -95,6 +104,7 @@ export function validateController(c) {
     if (k.note !== undefined && !isInt(k.note, 0, 127)) errors.push(`${at}: note must be 0 to 127`);
     if (k.bend !== undefined && k.bend !== true) errors.push(`${at}: bend must be true`);
     if (k.kind === 'pad' && k.note === undefined) errors.push(`${at}: a pad sends a note`);
+    if (k.pad !== undefined && (k.kind !== 'pad' || !isInt(k.pad, 1, PAD_MAX))) errors.push(`${at}: pad must be a pad's number, 1 to ${PAD_MAX}`);
     if ((k.kind === 'knob' || k.kind === 'fader' || k.kind === 'pedal') && k.cc === undefined) errors.push(`${at}: a ${k.kind} sends a cc`);
   }
 

@@ -20,6 +20,8 @@ import {
 } from './controller-bind.js';
 import { mergeUpdate } from '../editor/doc-merge.js';
 import { holdFocus } from './dialog.js';
+import { learnedPads, saveLearnedPads } from '../midi-inputs.js';
+import { learnPad } from '../midi-pads.js';
 
 const SPEC_URL = 'https://github.com/npyati/hotmix/blob/main/src/controllers/README.md';
 const LEARNED_KEY = 'hotmix.controller.learned';
@@ -30,6 +32,8 @@ const CHORD_ABBR = {
 
 let deps = null;            // { getView, getStore, getSourceMap, getColors }
 let devices = [];           // connected input port names
+let devicesOff = new Set(); // of those, the ones turned off
+let learningPads = false;   // the next notes become pad 1, 2... for their device
 let chosenId = null;        // a drawing picked in the view (null: follow the device)
 let bank = null;
 let dialog = null;
@@ -46,16 +50,23 @@ function saveLearned(all) {
   try { localStorage.setItem(LEARNED_KEY, JSON.stringify(all)); } catch { /* best effort */ }
 }
 
+const devicesOn = () => devices.filter(n => !devicesOff.has(n));
+
+/** The first device that's on and has no drawing: pads learned on the generic drawing are its */
+function undrawnDevice() {
+  return devicesOn().find(n => !matchController(n)) || '';
+}
+
 /** The drawing on show: a chosen one, else the connected device's, else generic or the first */
 export function currentController() {
   let base = null;
   if (chosenId === GENERIC_ID) base = null;
   else if (chosenId) base = CONTROLLERS.find(c => c.id === chosenId) || null;
   else {
-    for (const name of devices) { base = matchController(name); if (base) break; }
+    for (const name of devicesOn()) { base = matchController(name); if (base) break; }
     if (!base && !devices.length) base = CONTROLLERS[0];
   }
-  if (!base) return genericController({ ccs: [...seen.ccs], pads: [...seen.pads] });
+  if (!base) return genericController({ ccs: [...seen.ccs], pads: [...seen.pads], learnedPads: learnedPads(undrawnDevice()) });
   return withLearned(base, loadLearned()[base.id]);
 }
 
@@ -175,11 +186,28 @@ function deviceLine(controller) {
       ? 'No MIDI controller connected. Connect one and move its knobs to add them here.'
       : 'No MIDI controller connected: this is how it would map.';
   }
-  const names = devices.join(', ');
+  const names = devicesOn().join(', ') || 'every input is off';
   if (controller.id === GENERIC_ID && !chosenId) {
     return `${names} isn't drawn yet: move its knobs and pads to add them here, or <a href="${SPEC_URL}" target="_blank" rel="noopener">draw it for everyone</a>.`;
   }
   return `connected: ${esc(names)}`;
+}
+
+// Each connected input, on or off; and on the generic drawing, learning pads
+function inputsHTML(controller) {
+  if (!devices.length) return '';
+  const toggles = devices.map(name => {
+    const on = !devicesOff.has(name);
+    return `<button type="button" data-input="${esc(name)}" aria-pressed="${on}" title="${on ? 'heard: click to ignore it' : 'ignored: click to hear it'}">${esc(name)} <span class="ctl-detail">${on ? 'on' : 'off'}</span></button>`;
+  });
+  const parts = [`<span>${devices.length > 1 ? 'inputs' : 'input'}</span>`, ...toggles];
+  const device = undrawnDevice();
+  if (controller.id === GENERIC_ID && device) {
+    const count = learnedPads(device).length;
+    parts.push(`<button type="button" data-pads="learn" aria-pressed="${learningPads}">${learningPads ? 'done learning pads' : 'learn pads'}</button>`);
+    if (count && !learningPads) parts.push(`<button type="button" data-pads="forget">forget ${count === 1 ? 'its pad' : `its ${count} pads`}</button>`);
+  }
+  return parts.join(' ');
 }
 
 function render() {
@@ -187,6 +215,7 @@ function render() {
   const controller = currentController();
   if (bank && !controller.banks?.some(b => b.id === bank)) bank = null;
   dialog.querySelector('.ctl-device').innerHTML = deviceLine(controller);
+  dialog.querySelector('.ctl-inputs').innerHTML = inputsHTML(controller);
   const select = dialog.querySelector('.ctl-choose');
   select.value = controller.id === GENERIC_ID ? GENERIC_ID : controller.id;
   const banks = dialog.querySelector('.ctl-banks');
@@ -207,6 +236,7 @@ export function closeController({ restore = true } = {}) {
   dialog.remove();
   dialog = null;
   picker = null;
+  learningPads = false;
   status = '';
   document.removeEventListener('keydown', onKey, true);
   release?.({ restore });
@@ -242,6 +272,7 @@ export function openController() {
     </div>
     <div class="ctl-main">
       <p class="ctl-device"></p>
+      <p class="ctl-inputs"></p>
       <div class="ctl-banks"></div>
       <div class="ctl-drawing"></div>
       <p class="ctl-status" role="status" aria-live="polite"></p>
@@ -253,6 +284,28 @@ export function openController() {
   dialog.querySelector('.ctl-choose').addEventListener('change', (e) => {
     chosenId = e.target.value;
     bank = null;
+    closePicker();
+    render();
+  });
+  dialog.querySelector('.ctl-inputs').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const input = e.target.closest('[data-input]');
+    if (input) {
+      deps.setInputOn?.(input.dataset.input, devicesOff.has(input.dataset.input));
+      return;
+    }
+    const pads = e.target.closest('[data-pads]');
+    if (!pads) return;
+    const device = undrawnDevice();
+    if (pads.dataset.pads === 'forget') {
+      saveLearnedPads(device, []);
+      status = `${device}'s pads are forgotten: its notes play as notes.`;
+    } else {
+      learningPads = !learningPads;
+      status = learningPads
+        ? 'Hit each pad on your controller, in order: the first becomes pad 1. Notes aren\'t played while learning.'
+        : `${learnedPads(device).length} pads learned for ${device}, in this browser.`;
+    }
     closePicker();
     render();
   });
@@ -503,15 +556,23 @@ function learn(control, cc) {
   renderPicker();
 }
 
-/** Every MIDI message the app receives, as raw bytes */
-export function controllerMIDI(data) {
+/**
+ * Every MIDI message the app receives, as raw bytes, and the input it came
+ * from. Returns true when the drawing keeps it (a note hit to learn a pad),
+ * so the app doesn't play it.
+ */
+export function controllerMIDI(data, portName = '') {
   const m = readMessage(data);
-  if (!m) return;
+  if (!m) return false;
+  if (learningPads && dialog && (m.type === 'note' || m.type === 'noteoff')) {
+    if (m.type === 'note') learnPadFrom(portName || undrawnDevice(), m);
+    return true;
+  }
   const isPad = m.type === 'note' && m.channel === 10;
   const isNew = (m.type === 'cc' && !seen.ccs.has(m.number)) || (isPad && !seen.pads.has(m.number));
   if (m.type === 'cc') seen.ccs.add(m.number);
   if (isPad) seen.pads.add(m.number);
-  if (!dialog) return;
+  if (!dialog) return false;
   // The generic drawing grows a knob or pad for each new one moved
   if (isNew && currentController().id === GENERIC_ID) render();
   const fresh = currentController();
@@ -524,7 +585,7 @@ export function controllerMIDI(data) {
       const el = dialog.querySelector('.ctl-status');
       if (el) el.textContent = status;
     }
-    return;
+    return false;
   }
   for (const k of hits) {
     if (k.bank && k.bank !== (bank || fresh.banks?.[0]?.id)) {
@@ -535,11 +596,26 @@ export function controllerMIDI(data) {
     else if (m.type === 'note' || m.type === 'noteoff') light(k.id, m.type === 'note');
     else light(k.id);
   }
+  return false;
 }
 
-/** The connected input ports changed */
-export function controllerDevices(names) {
+function learnPadFrom(device, m) {
+  if (!device) return;
+  const before = learnedPads(device);
+  const after = learnPad(before, { channel: m.channel, note: m.number });
+  const known = after.findIndex(p => p.note === m.number && p.channel === m.channel) + 1;
+  if (after !== before) saveLearnedPads(device, after);
+  status = after !== before
+    ? `pad ${known} learned: note ${noteName(m.number)}, channel ${m.channel}. Hit the next one, or choose done.`
+    : (known ? `that's pad ${known} already.` : 'no more pads can be learned.');
+  render();
+}
+
+/** The connected input ports changed, or one was turned on or off */
+export function controllerDevices(names, off = new Set()) {
   devices = names.slice();
+  devicesOff = new Set(off);
+  if (!undrawnDevice()) learningPads = false;
   const open = document.getElementById('controller-open');
   if (open) open.hidden = !devices.length;
   if (dialog) render();

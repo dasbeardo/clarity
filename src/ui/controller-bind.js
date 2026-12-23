@@ -36,8 +36,10 @@ export function targetOf(message) {
     return { kind: 'bend', header: 'master', scopeKey: 'master', title: 'pitch bend' };
   }
   if (message.type === 'note') {
-    const pad = message.number - PAD_FIRST_NOTE + 1;
-    if (message.channel === PAD_CHANNEL && pad >= 1 && pad <= 16) {
+    // A pad that names its number (src/controllers/spec.js), else channel 10, 36-51
+    const named = message.pad !== undefined;
+    const pad = named ? message.pad : message.number - PAD_FIRST_NOTE + 1;
+    if ((named || message.channel === PAD_CHANNEL) && pad >= 1 && pad <= (named ? 64 : 16)) {
       return { kind: 'pad', number: pad, header: `pad ${pad}`, scopeKey: `pad_${pad}`, title: `pad ${pad}` };
     }
     const name = noteName(message.number);
