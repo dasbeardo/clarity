@@ -10,6 +10,7 @@ import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, BUILT_IN_SOURCES, modulationHelp } 
 const GENERAL = [
   ['variable name = 50', 'reusable value'],
   ['variable cutoff = 2000 [200, 8000]', 'variable with a range (slider + CC target)'],
+  ['variable pattern = up [up, updown, down]', 'a variable of choices: words, or three or more numbers as presets (a dropdown; a knob steps through them)'],
   ['attribute value', 'set an attribute (2-space indent)'],
   ['attribute variable_name', 'bind an attribute to a variable'],
   ['rate vibrato_rate + 2', 'math expressions (+ - * / parentheses)'],
@@ -130,6 +131,7 @@ function buildContent() {
 const BASICS = [
   ['variable level = 50', 'reusable value'],
   ['variable cutoff = 2000 [200, 8000]', 'variable with a range (slider + CC target)'],
+  ['variable pattern = up [up, updown, down]\n\nplay\n  mode arp\n  direction pattern\n\npad 1\n  cycles pattern\n\npad 2\n  sets pattern down', "a variable of choices (words, or three or more numbers); a setting that takes words can use it. A pad, key or button that cycles it steps to the next choice on each tap, wrapping round; one that sets it gives one value that stays. Both rewrite the variable's line"],
   ['oscillator lead\n  volume 50', 'set an attribute (2-space indent)'],
   ['variable level = 50\n\noscillator lead\n  volume level', 'bind an attribute to a variable'],
   ['variable vibrato_rate = 4\n\nlfo vibrato\n  rate vibrato_rate + 2', 'math expressions (+ - * / parentheses)'],
@@ -180,6 +182,9 @@ function exampleValue(attrName, attr) {
     const name = `my_${attrName}`;
     return { value: name, needs: [`${attr.acceptsComponents[0]} ${name}`, ''] };
   }
+  if (attr.needsChoices || attr.withValue) {
+    return { value: attr.withValue ? 'pattern down' : 'pattern', needs: ['variable pattern = up [up, updown, down]', ''] };
+  }
   if (attr.type === 'variable_ref') {
     return { value: 'cutoff', needs: ['variable cutoff = 2000 [200, 8000]', ''] };
   }
@@ -229,7 +234,10 @@ export function syntaxMarkdown() {
         const wiring = modulationHelp(attrSchema);
         if (wiring) comment += `. Modulation: ${wiring}`;
         const example = exampleValue(attrName, attrSchema);
-        for (const line of example.needs) needs.push(line);
+        // (each needed line once: a section may name the same variable twice)
+        for (let i = 0; i < example.needs.length; i += 2) {
+          if (!needs.includes(example.needs[i])) needs.push(...example.needs.slice(i, i + 2));
+        }
         if (comment) body.push(`  # ${comment.trim()}`);
         body.push(`  ${attrName} ${example.value}`);
       }

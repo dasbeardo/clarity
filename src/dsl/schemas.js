@@ -1254,6 +1254,20 @@ const TRIGGER_SCHEMAS = {
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'percentage'
+      },
+      // A tap that changes the document (Nick, Dec 22): the variable's
+      // line is rewritten, so the text always shows what's playing
+      cycles: {
+        type: AttributeType.VARIABLE_REF,
+        description: 'Each tap moves the variable to its next choice, wrapping round (variable pattern = up [up, updown, down])',
+        canReference: [AttributeType.VARIABLE_REF],
+        needsChoices: true,
+      },
+      sets: {
+        type: AttributeType.VARIABLE_REF,
+        description: 'A tap sets the variable to this value, and it stays (sets pattern updown)',
+        canReference: [AttributeType.VARIABLE_REF],
+        withValue: true,
       }
     }
   }
@@ -1288,7 +1302,7 @@ TRIGGER_SCHEMAS.pad.attributes.chord.description = 'Chord played while this pad 
 
 // A controller button that sends a CC (127 pressed, 0 let go) can be a
 // chord key too: `cc 20` with `chord minor`
-for (const name of ['chord', 'mode']) {
+for (const name of ['chord', 'mode', 'cycles', 'sets']) {
   TRIGGER_SCHEMAS.cc.attributes[name] = { ...TRIGGER_SCHEMAS.key.attributes[name] };
 }
 TRIGGER_SCHEMAS.cc.attributes.chord.description = 'Chord played while this button is held (it sends the CC at 64 or more)';

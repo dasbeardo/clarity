@@ -61,6 +61,20 @@ class InstanceStore {
     // A modulation line under a (global) variable: name -> component_ref.
     // It moves every attribute that uses the variable.
     this.variableModulations = new Map();
+
+    // An attribute that takes words, given by a variable of words (`mode
+    // pattern`): 'owner|attribute' -> variable. The attribute holds the
+    // word itself; the panel changes the variable instead.
+    this.wordLinks = new Map();
+  }
+
+  setWordLink(ownerKey, attribute, variable) {
+    this.wordLinks.set(`${ownerKey}|${attribute}`, variable);
+  }
+
+  /** The variable of words an attribute takes its value from, or null */
+  wordLinkOf(ownerKey, attribute) {
+    return this.wordLinks?.get(`${ownerKey}|${attribute}`) || null;
   }
 
   setVariableModulation(name, ref) {
@@ -423,7 +437,7 @@ class InstanceStore {
    * @param {string} scopeKey - Scope identifier (null for global)
    * @returns {boolean} Success
    */
-  addVariable(name, value, scope = ScopeType.GLOBAL, scopeKey = null, min = null, max = null, lineNumber = null) {
+  addVariable(name, value, scope = ScopeType.GLOBAL, scopeKey = null, min = null, max = null, lineNumber = null, choices = null) {
     // Check if variable already exists (during reparse)
     const existingInfo = this.nameRegistry.get(name);
     const isUpdate = existingInfo && existingInfo.type === 'variable' && existingInfo.scope === scope;
@@ -434,7 +448,8 @@ class InstanceStore {
     }
 
     // Store variable with metadata (value, min, max, lineNumber for UI grouping)
-    const variableData = { value, min, max, lineNumber };
+    // (choices: the words or preset numbers it steps through, or null)
+    const variableData = { value, min, max, lineNumber, choices };
 
     if (scope === ScopeType.GLOBAL) {
       this.variables.global[name] = variableData;
@@ -495,6 +510,47 @@ class InstanceStore {
       if (own?.hasOwnProperty(name)) return typeof own[name] === 'object' ? own[name].value : own[name];
     }
     return undefined;
+  }
+
+  /**
+   * What a tap of this pad, key or button writes (Nick, Dec 22): `cycles
+   * pattern` moves the variable to its next choice, wrapping round; `sets
+   * pattern updown` gives it that value, and it stays. Returns
+   * [{ name, value }], read from the document's values (not held ones).
+   */
+  tapWrites(scopeKey) {
+    const attrs = this.components.triggers[scopeKey]?.attributes || {};
+    const raw = (a) => {
+      const v = attrs[a];
+      if (!v || typeof v !== 'object') return null;
+      return v.type === 'variable_ref' ? v : (v.value && typeof v.value === 'object' && v.value.type === 'variable_ref' ? v.value : null);
+    };
+    const writes = [];
+    const cycles = raw('cycles');
+    if (cycles) {
+      const meta = this.getVariableMetadata(cycles.value);
+      if (meta?.choices?.length) {
+        const at = meta.choices.indexOf(meta.value);
+        writes.push({ name: cycles.value, value: meta.choices[(at + 1) % meta.choices.length] });
+      }
+    }
+    const sets = raw('sets');
+    if (sets && sets.set !== undefined && this.getVariableMetadata(sets.value)) {
+      writes.push({ name: sets.value, value: sets.set });
+    }
+    return writes;
+  }
+
+  /** Does this section set a variable of words? (Held, the text is re-read.) */
+  holdsWords(scopeKey) {
+    const own = this.components.triggers[scopeKey]?.variableOverrides || {};
+    return Object.values(own).some(v => typeof v === 'string');
+  }
+
+  /** Does this section do something when tapped (cycles or sets)? */
+  hasTaps(scopeKey) {
+    const attrs = this.components.triggers[scopeKey]?.attributes || {};
+    return !!(attrs.cycles || attrs.sets);
   }
 
   /** Does this section hold settings of its own (variables it sets, or components)? */

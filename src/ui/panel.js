@@ -473,9 +473,72 @@ class UIGenerator {
   }
 
   /**
+   * A variable with choices (Nick, Dec 22): a dropdown, and a short list
+   * is also a row of words, as an attribute's choices are. Picking one
+   * writes it into the variable's line.
+   */
+  _createVariableChoice(name, value, choices) {
+    const container = document.createElement('div');
+    container.className = 'slider-container';
+    const label = document.createElement('label');
+    label.textContent = name;
+    const id = this._controlId('variable', name, 'value');
+    label.htmlFor = id;
+    const control = document.createElement('select');
+    control.id = id;
+    const words = choices.length <= 6 ? document.createElement('div') : null;
+    const fill = (current, list) => {
+      control.replaceChildren(...list.map(c => {
+        const o = document.createElement('option');
+        o.value = String(c);
+        o.textContent = String(c);
+        o.selected = String(c) === String(current);
+        return o;
+      }));
+      words?.replaceChildren(...list.map(c => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.value = String(c);
+        b.textContent = String(c);
+        b.setAttribute('aria-pressed', String(String(c) === String(current)));
+        return b;
+      }));
+    };
+    fill(value, choices);
+    const pick = (v) => {
+      if (this.isUpdatingFromText) return;
+      const n = Number(v);
+      this._updateTextFromUI('variable', name, '', typeof choices[0] === 'number' && Number.isFinite(n) ? n : v);
+    };
+    control.addEventListener('change', () => pick(control.value));
+    if (words) {
+      words.className = 'choice-words';
+      words.setAttribute('role', 'group');
+      words.setAttribute('aria-label', name);
+      words.addEventListener('click', (e) => {
+        const word = e.target.closest('button[data-value]');
+        if (word && word.dataset.value !== control.value) pick(word.dataset.value);
+      });
+      container.classList.add('has-words');
+    }
+    this._refreshers.push({
+      element: control,
+      refresh: () => {
+        const meta = this.store.getVariableMetadata(name);
+        if (!meta?.choices) return;
+        fill(meta.value, meta.choices);
+      },
+    });
+    container.append(label, control, ...(words ? [words] : []));
+    return container;
+  }
+
+  /**
    * Create a variable slider control
    */
   _createVariableSlider(name, value, min, max) {
+    const choices = this.store.getVariableMetadata(name)?.choices;
+    if (choices?.length) return this._createVariableChoice(name, value, choices);
     const sliderContainer = document.createElement('div');
     sliderContainer.className = 'slider-container';
 
@@ -865,6 +928,30 @@ class UIGenerator {
     label.htmlFor = controlId;
     const named = (el) => { if (opts.ariaLabel) el.setAttribute('aria-label', opts.ariaLabel); return el; };
 
+    if (attrSchema.withValue || attrSchema.needsChoices) {
+      // A tap's action (`cycles pattern`, `sets pattern updown`): written
+      // in the text; the panel shows what it does
+      control = named(document.createElement('span'));
+      control.id = controlId;
+      control.className = 'ref-chain';
+      const v = this._unwrap(attrValue);
+      const name = v && typeof v === 'object' ? v.value : v;
+      control.textContent = v && typeof v === 'object' && v.set !== undefined ? `${name} → ${v.set}` : String(name ?? '');
+      container.append(label, control);
+      return container;
+    }
+
+    // An attribute that takes words, given by a variable of words (`mode
+    // pattern`): the dropdown changes the variable, not this line
+    const wordVariable = attrSchema.type === this.schemas.AttributeType.ENUM
+      ? this.store.wordLinkOf?.(ownerName || ownerType, attrName) : null;
+    if (wordVariable) {
+      const meta = this.store.getVariableMetadata(wordVariable);
+      const choices = (meta?.choices || []).filter(c => attrSchema.values.includes(c) || attrSchema.allowCustom);
+      if (choices.length) attrSchema = { ...attrSchema, values: choices };
+      onChange = (value) => this._updateTextFromUI('variable', wordVariable, '', value);
+    }
+
     if (attrSchema.type === this.schemas.AttributeType.ENUM) {
       // Dropdown
       control = named(document.createElement('select'));
@@ -927,6 +1014,10 @@ class UIGenerator {
         }));
       };
       fill(currentValue);
+      if (wordVariable) {
+        source.replaceChildren(this._linkVariables(wordVariable));
+        source.hidden = false;
+      }
 
       control.addEventListener('change', () => {
         if (!this.isUpdatingFromText) {
@@ -940,7 +1031,7 @@ class UIGenerator {
             const raw = read();
             const v = inheritedNow(raw)?.value ?? this._resolveDisplayValue(raw, attrSchema);
             if (String(v) !== control.value) fill(v);
-            showSource(raw);
+            if (!wordVariable) showSource(raw);
           },
         });
       }

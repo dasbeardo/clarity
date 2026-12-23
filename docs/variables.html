@@ -47,6 +47,47 @@ lowpass tone
 
   <p>A range also makes the variable a target for a MIDI knob: a <code>cc</code> section maps the knob's full turn onto the range. See <a href="./midi.html#knobs">knobs</a>.</p>
 
+  <h2 id="choices">Choices</h2>
+  <p>A variable can list its choices instead of a range: words, for a setting that takes words, or three or more numbers, as presets. The panel shows them as a dropdown, and a MIDI knob steps through them. (Two numbers are still a range.)</p>
+
+  <pre class="hotmix">
+variable pattern = up [up, updown, down]
+variable cutoff = 800 [400, 800, 2000]
+
+oscillator lead
+  wave sawtooth
+  filter tone
+
+lowpass tone
+  frequency cutoff
+
+play
+  mode arp
+  direction pattern
+</pre>
+
+  <p>A pad, a key or a controller button can change it with a tap. <code>cycles</code> moves to the next choice on each tap, back to the first after the last; <code>sets</code> gives it one value, which stays. Either way the variable's line in the text changes, so the text always says what is playing. (A <code>variable</code> line inside the section instead sets it only while held; see <a href="./chords.html#hold-a-setting">holding a setting</a>.)</p>
+
+  <pre class="hotmix">
+variable pattern = up [up, updown, down]
+
+oscillator lead
+  wave sawtooth
+
+play
+  mode arp
+  direction pattern
+
+pad 1
+  cycles pattern
+
+pad 2
+  sets pattern down
+
+key f
+  sets pattern up
+</pre>
+
   <h2 id="clamping">Out of range</h2>
   <p>A variable can hold any number, but each attribute keeps to its own range. With <code>variable loud = 500</code>, <code>volume loud</code> plays at 100, and the editor warns you. The same goes for sums: <code>frequency cutoff * 100</code> stops at 20000.</p>
 

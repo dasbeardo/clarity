@@ -561,6 +561,13 @@ function handleMIDIControlChange(ccNumber, ccValue) {
   const metadata = instanceStore.getVariableMetadata(varName);
   if (!metadata) return;
 
+  // A variable with choices: the knob's travel is split between them
+  if (metadata.choices?.length) {
+    const n = metadata.choices.length;
+    queueCCWrite(varName, metadata.choices[Math.min(n - 1, Math.floor((ccValue / 128) * n))]);
+    return;
+  }
+
   const min = metadata.min !== null && metadata.min !== undefined ? metadata.min : 0;
   const max = metadata.max !== null && metadata.max !== undefined ? metadata.max : 100;
   const range = max - min;
@@ -636,6 +643,8 @@ function midiKeyScope(note) {
 // sounded, lasts as long as its note
 function holdModifier(scope, down) {
   if (down) {
+    // A tap that cycles or sets a variable writes it into the text
+    for (const { name, value } of instanceStore.tapWrites(scope)) writeVariable(name, value);
     activeModifierScopes.add(scope);
     if (isChordScope(scope)) revoiceHeldNotes();
   } else {
@@ -643,9 +652,25 @@ function holdModifier(scope, down) {
   }
   // The variables it sets switch on (or back off) for what is sounding now
   instanceStore.setHeldScopes(activeModifierScopes);
-  if (instanceStore.holdsSettings(scope)) audioEngine?.applySnapshot();
+  // A word (an arpeggio's direction) is put in when the text is read
+  if (instanceStore.holdsWords(scope)) syncStoreFromText();
+  else if (instanceStore.holdsSettings(scope)) audioEngine?.applySnapshot();
   // A section that changes key relabels the number keys while it's held
   if (instanceStore.getTriggerAttribute(scope, 'key')) markDefinedKeys();
+}
+
+// A variable's value, written on its own declaration line (a section's
+// `variable x = ...` line under a pad is left alone)
+function writeVariable(name, value) {
+  const meta = instanceStore.getVariableMetadata(name);
+  const doc = editorView?.state.doc;
+  if (!meta || !doc || !meta.lineNumber || meta.lineNumber > doc.lines) {
+    return window.updateTextFromUIChange('variable', name, '', value);
+  }
+  const change = writeBackChange(doc.line(meta.lineNumber), 'variable', value, doc.length);
+  if (!change || editorView.state.sliceDoc(change.from, change.to) === change.insert) return false;
+  editorView.dispatch({ changes: change, annotations: [uiEditAnnotation.of(true)] });
+  return true;
 }
 
 function isChordScope(scope) {
@@ -691,7 +716,7 @@ function handleMIDIMessage(message, portName = '') {
   } else if (kind === 0xb0) {
     // A button on a CC with a chord or mode is a chord key: 64 and up holds it
     const ccScope = `cc_${data1}`;
-    if (isChordScope(ccScope)) {
+    if (isChordScope(ccScope) || instanceStore.hasTaps(ccScope)) {
       const down = data2 >= 64;
       if (down !== activeModifierScopes.has(ccScope)) holdModifier(ccScope, down);
     }
@@ -1015,7 +1040,8 @@ function pressKey(key) {
   // its actions apply to notes played while it is held, and the variables
   // it sets apply to everything sounding until it is let go
   const isModifier = instanceStore.collectActions(keyScope).length > 0 || isChordKey(key)
-    || instanceStore.holdsSettings(keyScope) || !!instanceStore.getTriggerAttribute(keyScope, 'key');
+    || instanceStore.holdsSettings(keyScope) || !!instanceStore.getTriggerAttribute(keyScope, 'key')
+    || instanceStore.hasTaps(keyScope);
   if (isModifier) {
     holdModifier(keyScope, true);
     return true;
