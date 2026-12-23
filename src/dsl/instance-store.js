@@ -162,6 +162,7 @@ class InstanceStore {
   _getComponentStorageKey(componentType) {
     const plurals = {
       oscillator: 'oscillators',
+      sample: 'oscillators', // a recording sounds where the oscillators do
       lfo: 'lfos',
       envelope: 'envelopes',
       lowpass: 'filters',

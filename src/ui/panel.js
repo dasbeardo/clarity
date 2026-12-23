@@ -1,4 +1,5 @@
 import { AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils } from '../dsl/schemas.js';
+import { knownSamples, fileValue } from '../engine/samples.js';
 import { instanceStore } from '../dsl/instance-store.js';
 import { ExpressionEvaluator } from '../dsl/expression.js';
 import { resolveNumeric } from '../engine/resolve.js';
@@ -824,6 +825,9 @@ class UIGenerator {
         const named = this.store.getTriggersByType('play')
           .filter(k => k !== 'play').map(k => k.slice('play_'.length));
         values = ['main', ...named];
+      } else if (attrSchema.ui && attrSchema.ui.options === 'samples') {
+        // A sample's file: the sounds this browser keeps
+        values = knownSamples().map(entry => fileValue(entry.name, entry.id));
       }
       // A value typed in the text that isn't a listed choice (a chord
       // written as intervals, `chord 0 4 7`) still shows as the choice

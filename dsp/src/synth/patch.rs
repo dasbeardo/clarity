@@ -10,6 +10,10 @@ pub const MAX_OSCS: usize = 8;
 pub const MAX_UNISON: usize = 8;
 pub const MAX_MODS: usize = 16;
 pub const MAX_ROUTES: usize = 32;
+/// Recordings one synth holds at once
+pub const MAX_SAMPLES: usize = 64;
+/// A sample plays at its recorded speed when its oscillator sounds this (c4)
+pub const SAMPLE_ROOT_HZ: f64 = 261.625_565_300_598_6;
 
 pub const VERSION: f32 = 1.0;
 pub const HEADER: usize = 8;
@@ -72,6 +76,18 @@ pub struct OscPatch {
     pub cutoff: f64,
     pub resonance: f64,
     pub envelope: Adsr,
+    /// A sample oscillator plays a recording (one of the synth's sample
+    /// slots) instead of a wave; None is a sample not loaded (silence)
+    pub sample: Option<SampleSource>,
+}
+
+/// A recording an oscillator plays, sped up or slowed down for pitch
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SampleSource {
+    /// Which of the synth's sample slots; None while it isn't loaded
+    pub slot: Option<usize>,
+    /// Go round from the end to the start while the note is held
+    pub looped: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -177,6 +193,16 @@ impl Patch {
                 cutoff: f[8] as f64,
                 resonance: f[9] as f64,
                 envelope: adsr(&f[10..14]),
+                // f[14]: sample slot + 1 (0 none); f[15]: 1 a sample, +2 looped
+                sample: if (f[15] as i32) & 1 == 1 {
+                    let slot = f[14] as i32;
+                    Some(SampleSource {
+                        slot: if slot >= 1 && (slot as usize) <= MAX_SAMPLES { Some(slot as usize - 1) } else { None },
+                        looped: (f[15] as i32) & 2 == 2,
+                    })
+                } else {
+                    None
+                },
             });
         }
         let mut mods = Vec::with_capacity(n_mod);

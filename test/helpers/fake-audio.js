@@ -68,7 +68,7 @@ export function fakeContext({ sampleRate = 48000 } = {}) {
   });
   ctx.createConstantSource = () => source('constant', { offset: fakeParam(1, 'offset') });
   ctx.createBufferSource = () => source('buffer', {
-    buffer: null, loop: false, playbackRate: fakeParam(1, 'playbackRate'),
+    buffer: null, loop: false, playbackRate: fakeParam(1, 'playbackRate'), detune: fakeParam(0, 'detune'),
   });
   ctx.createBiquadFilter = () => node('biquad', {
     type: 'lowpass', frequency: fakeParam(350, 'frequency'), Q: fakeParam(1, 'Q'), detune: fakeParam(0, 'detune'),

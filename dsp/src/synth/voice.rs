@@ -2,8 +2,8 @@
 //! envelopes, and its own modulators, rendered a control step at a time.
 
 use super::modulator::{lfo_shape, Envelope, Rng, SmoothNoise};
-use super::patch::{delta_for, ModKind, ModParam, OscParam, Patch, Target, MAX_MODS, MAX_OSCS, MAX_UNISON};
-use super::{Live, Overrides};
+use super::patch::{delta_for, ModKind, ModParam, OscParam, Patch, SampleSource, Target, MAX_MODS, MAX_OSCS, MAX_UNISON, SAMPLE_ROOT_HZ};
+use super::{Live, Overrides, SampleBuf};
 use crate::filter::{Mode, SvFilter};
 use crate::oscillator::{Oscillator, Wave};
 use std::f64::consts::FRAC_PI_2;
@@ -20,6 +20,10 @@ pub struct VoiceOsc {
     pub filter: Option<Mode>,
     pub drift: f64,
     copies: Vec<Oscillator>,
+    /// A sample oscillator's recording, and where each copy is in it (in
+    /// the recording's own samples)
+    pub sample: Option<SampleSource>,
+    positions: [f64; MAX_UNISON],
     filters: [SvFilter; 2],
     pub envelope: Envelope,
     // per control step
@@ -71,6 +75,8 @@ impl Voice {
                 filter: None,
                 drift: 0.0,
                 copies: (0..MAX_UNISON).map(|_| Oscillator::new(sample_rate, Wave::Sine)).collect(),
+                sample: None,
+                positions: [0.0; MAX_UNISON],
                 filters: [SvFilter::new(sample_rate, Mode::Lowpass), SvFilter::new(sample_rate, Mode::Lowpass)],
                 envelope: Envelope::idle(),
                 ratios: [1.0; MAX_UNISON],
@@ -142,6 +148,8 @@ impl Voice {
             o.octave_ratio = 2f64.powi(or(0, p.octave as f64).round() as i32);
             o.unison = (or(5, p.unison as f64).round() as usize).clamp(1, MAX_UNISON);
             o.filter = p.filter;
+            o.sample = p.sample;
+            o.positions = [0.0; MAX_UNISON];
             o.drift = (self.rng.next() * 2.0 - 1.0) * patch.drift;
             for c in o.copies.iter_mut() {
                 c.set_wave(p.wave);
@@ -313,7 +321,17 @@ impl Voice {
     }
 
     /// Add `out_l.len()` samples of this voice into the outputs
-    pub fn render(&mut self, patch: &Patch, live: &Live, globals: &Globals, out_l: &mut [f32], out_r: &mut [f32], ended: &mut bool) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn render(
+        &mut self,
+        patch: &Patch,
+        live: &Live,
+        globals: &Globals,
+        samples: &[Option<SampleBuf>],
+        out_l: &mut [f32],
+        out_r: &mut [f32],
+        ended: &mut bool,
+    ) {
         let n = out_l.len();
         let n_oscs = self.osc_count.min(patch.oscs.len());
         for s in 0..n {
@@ -331,8 +349,28 @@ impl Voice {
                 let level = live.osc_volume(i) / 100.0;
                 let count = o.unison;
                 let (mut xl, mut xr);
+                let freq = self.freq;
+                let sr = globals.sample_rate;
+                // A sample oscillator reads its recording; a wave, its oscillator
+                let recording = o.sample.and_then(|src| src.slot.and_then(|s| samples.get(s)?.as_ref()).map(|b| (b, src.looped)));
+                let is_sample = o.sample.is_some();
+                let tick = |o: &mut VoiceOsc, c: usize| -> f64 {
+                    if !is_sample {
+                        return o.copies[c].tick(freq * o.ratios[c]);
+                    }
+                    let Some((buf, looped)) = recording else { return 0.0 };
+                    let x = read_sample(&buf.data, o.positions[c], looped);
+                    o.positions[c] += freq * o.ratios[c] / SAMPLE_ROOT_HZ * buf.rate / sr;
+                    if looped && !buf.data.is_empty() {
+                        let len = buf.data.len() as f64;
+                        if o.positions[c] >= len {
+                            o.positions[c] %= len;
+                        }
+                    }
+                    x
+                };
                 if count == 1 {
-                    let x = o.copies[0].tick(self.freq * o.ratios[0]);
+                    let x = tick(o, 0);
                     xl = x;
                     xr = x;
                     if o.filter.is_some() {
@@ -343,7 +381,7 @@ impl Voice {
                     xl = 0.0;
                     xr = 0.0;
                     for c in 0..count {
-                        let x = o.copies[c].tick(self.freq * o.ratios[c]);
+                        let x = tick(o, c);
                         xl += x * o.pans[c].0;
                         xr += x * o.pans[c].1;
                     }
@@ -371,6 +409,30 @@ impl Voice {
             *ended = true;
         }
     }
+}
+
+/// The recording at a fractional position, read between its two nearest
+/// samples; silence past the end (or, looped, the start again)
+#[inline]
+fn read_sample(data: &[f32], pos: f64, looped: bool) -> f64 {
+    let len = data.len();
+    if len == 0 || pos < 0.0 {
+        return 0.0;
+    }
+    let i = pos as usize;
+    if i >= len {
+        return 0.0;
+    }
+    let frac = pos - i as f64;
+    let a = data[i] as f64;
+    let b = if i + 1 < len {
+        data[i + 1] as f64
+    } else if looped {
+        data[0] as f64
+    } else {
+        0.0
+    };
+    a + (b - a) * frac
 }
 
 /// What every voice reads from the synth each step

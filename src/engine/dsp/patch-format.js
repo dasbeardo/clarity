@@ -18,6 +18,7 @@ const ROUTE_FIELDS = 8;
 /** The synth's limits and the per-note values it takes (dsp/PATCH.md) */
 export const SYNTH_MAX_OSCS = 8;
 export const SYNTH_MAX_PATCHES = 32;
+export const SYNTH_MAX_SAMPLES = 64;
 export const OVERRIDE_FIELDS = 6;
 const OVERRIDE_NAMES = ['octave', 'attack', 'decay', 'sustain', 'release', 'unison'];
 
@@ -52,6 +53,9 @@ export function encodePatch(patch) {
       o.unison ?? 1, o.spread ?? 20, o.width ?? 100,
       f ? (MODES[f.mode] ?? 0) : -1, f?.cutoff ?? 20000, f?.resonance ?? 0,
       ...env(o.envelope),
+      // A sample oscillator: its slot + 1 (0: not loaded), and 1 (+2 looped)
+      o.sample && Number.isInteger(o.sample.slot) ? o.sample.slot + 1 : 0,
+      o.sample ? 1 + (o.sample.loop ? 2 : 0) : 0,
     ], at);
     at += OSC_FIELDS;
   }

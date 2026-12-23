@@ -9,7 +9,8 @@
  * glide to it), batches commands into one message per task, and reaps a
  * note when the synth reports it has ended.
  */
-import { encodePatch, encodeOverrides, SYNTH_MAX_PATCHES } from './dsp/patch-format.js';
+import { encodePatch, encodeOverrides, SYNTH_MAX_PATCHES, SYNTH_MAX_SAMPLES } from './dsp/patch-format.js';
+import { findSample, sliceOf } from './samples.js';
 import { buildPatch } from './synth-patch.js';
 import { SynthVoice } from './synth-voice.js';
 
@@ -36,6 +37,42 @@ export class SynthHost {
     this._queue = [];
     this._flushQueued = false;
     this._nextId = 1;
+    this.sampleSlots = new Map(); // recording id|start|end -> sample slot, oldest use first
+  }
+
+  /**
+   * A patch with each sample oscillator given the slot its recording is
+   * in, loading the recording into the synth first if it isn't there yet.
+   * A recording this browser hasn't got stays slotless (silent).
+   */
+  _withSamples(patch) {
+    for (const o of patch.oscillators) {
+      if (!o.sample) continue;
+      const entry = findSample(o.sample.file);
+      if (!entry) {
+        o.sample.slot = null;
+        continue;
+      }
+      const key = `${entry.id}|${o.sample.start}|${o.sample.end}`;
+      let slot = this.sampleSlots.get(key);
+      if (slot === undefined) {
+        // A free slot, else the one used longest ago
+        const used = new Set(this.sampleSlots.values());
+        slot = [...Array(SYNTH_MAX_SAMPLES).keys()].find(i => !used.has(i));
+        if (slot === undefined) {
+          const [oldest, oldSlot] = this.sampleSlots.entries().next().value;
+          this.sampleSlots.delete(oldest);
+          slot = oldSlot;
+        }
+        // (copied: the page keeps its own)
+        this.send(['sample', slot, sliceOf(entry, o.sample.start, o.sample.end).slice(), entry.rate]);
+      } else {
+        this.sampleSlots.delete(key);
+      }
+      this.sampleSlots.set(key, slot);
+      o.sample.slot = slot;
+    }
+    return patch;
   }
 
   /** The sample frame of a context time */
@@ -90,7 +127,7 @@ export class SynthHost {
       this.slots.set(key, entry);
     }
     entry.note = note;
-    this._sendPatch(entry, encodePatch(built.patch));
+    this._sendPatch(entry, encodePatch(this._withSamples(built.patch)));
     entry.live++;
     const voice = new SynthVoice(this, {
       ...opts,
@@ -155,7 +192,7 @@ export class SynthHost {
       const keep = note.instrumentScope && !store.components?.triggers?.[note.instrumentScope];
       if (!keep) note.store = store;
       const built = buildPatch(note);
-      if (built) this._sendPatch(entry, encodePatch(built.patch));
+      if (built) this._sendPatch(entry, encodePatch(this._withSamples(built.patch)));
     }
   }
 
