@@ -1,0 +1,7 @@
+# Share oscillator settings across unison copies
+
+Apply to the high-register experiment at 9260202. The same layer always uses the same wave, pulse width and sample rate. Only the cursor and pitch-specific edge coefficients belong to each copy. Keep them in a fixed array on the layer. A cursor counts either waveform cycles or recording samples. The source is fixed for the life of a strike, and every new strike resets all its active cursors. An inactive copy must be reset before use if live unison changes are ever added.
+
+This keeps all 80 voice slots, eight oscillator layers and eight unison copies. There is no table, new allocation at note-on, shared mutable state between voices or change to the four-sample correction. The standalone oscillator and Tone still accept a frequency per sample. A test compares the same reused voice to fresh voices as the sound alternates between high pulse, looping sample and different copy counts.
+
+On the test Mac the boxed native synth used 1,009,584 requested heap bytes after construction versus 1,183,664 before. Removing the separate vectors eliminated 640 allocations. In a fresh Wasm module the synth grew linear memory by 16 pages instead of 18, matching the original 1788b75 build. These are separate measurements. Heap bytes exclude allocator overhead, and the Wasm page count does not measure physical RAM. Rebuild with `npm run build:dsp` and run `cargo test --manifest-path dsp/Cargo.toml reused_cursors`.

@@ -1,0 +1,815 @@
+# Night Ferry
+# Play Linden over the loop. Move tide for the long chords.
+# The first three controls shape keys, chords and bass.
+
+variable bloom = 54 [0, 100]
+variable tide = 48 [0, 100]
+variable bite = 43 [0, 100]
+
+song
+  4 bars departure: keys.deck lights.deck
+  4 bars crossing: keys.turn lights.deck motor.deck pulse.deck rim.deck
+  4 bars crossing: keys.deck lights.deck motor.deck pulse.deck rim.deck spark.skip reply.deck
+  4 bars skyline: keys.chorus lights.chorus motor.chorus pulse.chorus rim.deck spark.ticks
+  4 bars skyline: keys.lift lights.chorus motor.chorus pulse.chorus rim.deck spark.ticks reply.lift
+  4 bars fog: keys.fog lights.fog
+  4 bars fog: lights.fog motor.fog pulse.half rim.half spark.skip signal.call
+  4 bars return: keys.chorus lights.chorus motor.chorus pulse.chorus rim.deck spark.ticks
+  4 bars return: keys.lift lights.chorus motor.chorus pulse.chorus rim.deck spark.ticks reply.lift signal.lift
+  4 bars harbor: keys.home lights.home motor.home
+
+loop night-ferry
+  step 1/16
+
+  track keys
+    volume 68
+    phrase deck
+      rest for 2
+      note a4 for 3
+      note c5
+      note d5 for 4
+      rest for 2
+      note e5 for 2
+      note c5 for 2
+      note a4 for 5
+      rest for 2
+      note f4
+      note g4 for 3
+      note a4
+      rest for 2
+      note c5 for 2
+      note g4 for 4
+      rest
+      note a4
+      note c5 for 2
+      rest for 2
+      note g4 for 2
+      note e4 for 3
+      rest
+      note d4 for 6
+      rest for 4
+      note e4 for 2
+      note g4 for 2
+      note a4 for 2
+    phrase turn
+      note d5 for 3
+      rest
+      note a4 for 2
+      note c5 for 3
+      rest
+      note e5
+      note f5 for 3
+      note e5 for 2
+      note d5 for 5
+      rest for 2
+      note a4
+      note f4 for 2
+      note a4 for 2
+      note c5 for 3
+      rest
+      note c5 for 3
+      rest
+      note e5 for 2
+      note d5 for 2
+      note c5 for 3
+      note a4 for 2
+      rest for 3
+      note g4 for 4
+      note e4 for 3
+      rest for 2
+      note c4
+      note d4 for 3
+      rest for 3
+    phrase chorus
+      rest
+      note f5 for 3
+      note e5 for 2
+      note d5 for 3
+      rest
+      note a4 for 2
+      note c5 for 3
+      rest
+      rest
+      note c5 for 3
+      note a4 for 2
+      note g4 for 3
+      rest
+      note c5 for 2
+      note a4 for 2
+      rest for 2
+      rest
+      note g4 for 2
+      note a4
+      note c5 for 2
+      note e5 for 2
+      rest for 2
+      note d5 for 2
+      note c5 for 3
+      rest
+      note a4 for 5
+      rest for 2
+      note g4
+      note a4 for 3
+      note c5
+      note d5 for 3
+      rest
+    phrase lift
+      rest
+      note f5 for 3
+      note e5 for 2
+      note d5 for 3
+      rest
+      note a4 for 2
+      note c5 for 3
+      rest
+      rest
+      note c5 for 3
+      note a4 for 2
+      note g4 for 2
+      note a4
+      note c5 for 2
+      note g5 for 3
+      rest for 2
+      note e5 for 3
+      note d5
+      note c5 for 2
+      note a4 for 2
+      note g4 for 3
+      rest
+      note e4 for 2
+      note g4 for 2
+      note a4 for 3
+      note c5
+      note d5 for 5
+      rest
+      note f5 for 2
+      note e5 for 2
+      note d5 for 2
+    phrase fog
+      rest for 6
+      note d5 for 2
+      note a4 for 6
+      note c5 for 2
+      rest for 4
+      note g4 for 2
+      note e4 for 3
+      rest for 3
+      note g4 for 4
+      note a4 for 7
+      note c5
+      note d5 for 4
+      note f5 for 3
+      rest
+      note e5 for 4
+      note c#5 for 4
+      note a4 for 3
+      rest for 5
+    phrase home
+      rest for 2
+      note a4 for 3
+      note c5
+      note d5 for 4
+      rest for 2
+      note e5 for 2
+      note c5 for 2
+      note a4 for 6
+      rest for 2
+      note c5 for 2
+      note a4 for 4
+      rest for 2
+      note g4 for 3
+      rest
+      note e4 for 2
+      note g4 for 2
+      note d4 for 6
+      note e4 for 2
+      note d4 for 8
+      rest for 8
+
+  track lights
+    instrument shoal
+    volume 37
+    phrase deck
+      note f3 chord major7 for 15
+      rest
+      note bb3 chord major7 for 14
+      rest for 2
+      note a3 chord minor7 for 15
+      rest
+      note g3 chord sus2 for 8
+      note g3 chord major for 7
+      rest
+    phrase chorus
+      note bb3 chord major7 for 14
+      rest for 2
+      note a3 chord minor7 for 14
+      rest for 2
+      note g3 chord major for 7
+      note g3 chord sus4 for 7
+      rest for 2
+      note f3 chord major7 for 14
+      rest for 2
+    phrase fog
+      note g3 chord minor9 for 15
+      rest
+      note a3 chord minor7 for 15
+      rest
+      note bb3 chord major7 for 15
+      rest
+      note a3 chord sus4 for 7
+      note a3 chord major for 7
+      rest for 2
+    phrase home
+      note f3 chord major7 for 15
+      rest
+      note bb3 chord major7 for 14
+      rest for 2
+      note g3 chord sus2 for 14
+      rest for 2
+      note d3 chord minor9 for 10
+      rest for 6
+
+  track motor
+    instrument hull
+    volume 60
+    phrase deck
+      note d2 for 5
+      rest
+      note d3 for 2
+      rest for 2
+      note a2 for 3
+      rest
+      note c2 for 2
+      note bb1 for 5
+      rest
+      note f2 for 2
+      rest for 2
+      note a2 for 2
+      note bb2 for 3
+      rest
+      note f2 for 4
+      rest for 2
+      note c3 for 2
+      rest for 2
+      note f2 for 3
+      rest
+      note e2 for 2
+      note c2 for 5
+      rest
+      note g2 for 2
+      rest for 2
+      note c3 for 2
+      rest
+      note g1
+      note a1 for 2
+    phrase chorus
+      note bb1 for 3
+      rest
+      note bb2 for 2
+      rest
+      note f2 for 3
+      note bb1 for 3
+      rest
+      note g1 for 2
+      note a1 for 3
+      rest
+      note a2 for 2
+      rest
+      note c3 for 3
+      note a1 for 3
+      rest
+      note bb1 for 2
+      note c2 for 3
+      rest
+      note g2 for 2
+      rest
+      note c3 for 3
+      note c2 for 3
+      rest
+      note e2 for 2
+      note d2 for 4
+      rest for 2
+      note d3 for 2
+      rest
+      note a2 for 3
+      rest
+      note c3 for 2
+      rest
+    phrase fog
+      note g1 for 11
+      rest
+      note d2 for 3
+      rest
+      note a1 for 11
+      rest
+      note e2 for 3
+      rest
+      note bb1 for 11
+      rest
+      note f2 for 3
+      rest
+      note a1 for 8
+      rest for 8
+    phrase home
+      note d2 for 8
+      rest for 8
+      note bb1 for 8
+      rest for 8
+      note c2 for 8
+      rest for 8
+      note d2 for 9
+      rest for 7
+
+  track pulse
+    instrument wake
+    volume 69
+    phrase deck
+      note d2 for 3
+      rest for 3
+      note d2 for 2
+      rest for 2
+      note d2 for 3
+      rest for 3
+      note d2 for 3
+      rest for 4
+      note d2 for 2
+      rest for 3
+      note d2 for 2
+      rest for 2
+    phrase chorus
+      note d2 for 3
+      rest
+      note d2 for 2
+      rest
+      note d2 for 2
+      rest for 2
+      note d2 for 2
+      rest for 3
+      note d2 for 3
+      rest
+      note d2 for 2
+      rest for 2
+      note d2 for 3
+      rest
+      note d2 for 2
+      rest for 2
+    phrase half
+      note d2 for 4
+      rest for 12
+
+  track rim
+    instrument oak
+    volume 45
+    phrase deck
+      rest for 4
+      note a3 for 2
+      rest for 6
+      note a3 for 2
+      rest for 2
+      rest for 4
+      note a3 for 2
+      rest for 6
+      note a3 for 2
+      rest
+      note a4
+    phrase half
+      rest for 8
+      note a3 for 2
+      rest for 6
+
+  track spark
+    instrument spray
+    volume 36
+    phrase ticks
+      rest for 2
+      note g6
+      rest for 3
+      note g6
+      rest for 3
+      note b6
+      rest for 3
+      note g6
+      rest
+      rest for 2
+      note g6
+      rest for 3
+      note g6
+      rest for 2
+      note b6
+      note g6
+      rest for 3
+      note b6
+      note g6
+    phrase skip
+      rest for 2
+      note g6
+      rest for 3
+      note b6
+      rest for 9
+
+  track reply
+    volume 36
+    phrase deck
+      rest for 10
+      note d6 for 2
+      rest for 4
+      rest for 4
+      note c6 for 3
+      note a5
+      rest for 8
+      rest for 8
+      note e5 for 2
+      note g5 for 3
+      rest for 3
+      rest for 4
+      note d5 for 2
+      note c5 for 2
+      rest for 8
+    phrase lift
+      rest for 7
+      note f4 for 3
+      note d4 for 3
+      rest for 3
+      rest for 7
+      note e4 for 3
+      note f4 for 3
+      rest for 3
+      rest for 7
+      note g4 for 3
+      note e4 for 3
+      rest for 3
+      rest for 4
+      note d4 for 3
+      note a4
+      rest for 8
+
+  track signal
+    instrument shoal
+    volume 51
+    phrase call
+      rest for 8
+      note a4 for 7
+      rest
+      note b4 for 3
+      note c5 for 9
+      rest for 2
+      note e5 for 2
+      note d5 for 7
+      rest
+      note f5 for 4
+      note e5 for 4
+      note c#5 for 5
+      note a4 for 5
+      rest for 6
+    phrase lift
+      note d4 for 7
+      rest for 5
+      note f4 for 4
+      note e4 for 8
+      rest for 4
+      note c4 for 4
+      note g4 for 7
+      note e4 for 8
+      rest
+      note f4 for 6
+      rest for 4
+      note a4 for 6
+
+oscillator heart
+  wave sine
+  volume 19
+    modulation felt
+  attack 7
+    modulation velocity * -0.55
+  decay 510 + bloom * 8
+  sustain 11
+  release 115 + bloom * 3
+  pitch 0
+    modulation knock
+
+oscillator grain
+  wave triangle
+  volume 12
+  attack 3
+  decay 170
+  sustain 0
+  release 82
+  detune -4
+
+oscillator fork
+  wave sine
+  octave 1
+  pitch 3
+  unison 2
+  spread 5
+  width 68
+  volume 2 + bloom * 0.031
+    modulation velocity * 1.35
+  attack 9
+  decay 160 + bloom * 4
+  sustain 5
+  release 155
+
+oscillator brass
+  wave sine
+  octave 1
+  pitch 754
+  volume 3
+    modulation velocity * 2
+  attack 3
+  decay 111
+  sustain 0
+  release 86
+
+oscillator edge
+  wave sine
+  octave 2
+  pitch 772
+  volume 1 + bloom * 0.024
+    modulation velocity * 2.8
+  attack 3
+  decay 53
+  sustain 0
+  release 32
+
+oscillator ghost
+  wave sine
+  detune 7
+  volume 5
+    modulation pressure * 1.8
+  attack 115
+  decay 1600
+  sustain 10
+  release 540
+
+oscillator hammer
+  wave triangle
+  octave 2
+  pitch 307
+    modulation key * -12
+  detune 0
+    modulation knock * 9
+  volume 5
+    modulation velocity * 1.5
+  attack 3
+  decay 19
+  sustain 0
+  release 12
+
+oscillator board
+  wave sine
+  pitch -362
+    modulation key * -12
+  volume 6
+  attack 4
+  decay 42
+  sustain 0
+  release 23
+
+envelope felt
+  attack 4
+  decay 186
+  sustain 0
+  release 60
+  depth 76
+
+envelope knock
+  attack 3
+  decay 33
+  sustain 0
+  release 17
+  depth 48
+
+instrument shoal
+  oscillator air
+    wave triangle
+    unison 3
+    spread 11
+    width 92
+    volume 15
+      modulation swell
+    pitch 0
+      modulation wander
+    attack 320
+      modulation velocity * -0.72
+    decay 1450
+    sustain 76
+    release 1180
+
+  oscillator reed
+    wave sawtooth
+    filter velvet
+    unison 2
+    spread 17
+    width 76
+    detune -4
+      modulation wander * -0.64
+    volume 3 + tide * 0.08
+      modulation pressure * 0.75
+    attack 850
+      modulation velocity * -0.58
+    decay 1860
+    sustain 67
+    release 1480
+
+  oscillator vowel
+    wave sine
+    octave 1
+    unison 2
+    spread 9
+    width 98
+    volume 4
+      modulation swell * -1.2
+    attack 720
+    decay 1490
+    sustain 48
+    release 1730
+
+  oscillator silver
+    wave sine
+    octave 1
+    pitch 702
+      modulation wander
+    volume 1 + tide * 0.025
+      modulation swell * 1.9
+    attack 1320
+    decay 1740
+    sustain 37
+    release 1640
+
+  oscillator bow
+    wave sine
+    unison 2
+    spread 3
+    width 64
+    volume 7
+      modulation velocity * 0.9
+    attack 49
+    decay 410
+    sustain 0
+    release 210
+    pitch 0
+      modulation draw * -1
+
+  envelope draw
+    attack 3
+    decay 96
+    sustain 0
+    release 50
+    depth 16
+
+  noise wander
+    rate 0.71
+    depth 5
+
+  lfo swell
+    wave sine
+    rate 0.29
+    depth 22
+
+lowpass velvet
+  frequency 620 + tide * 13
+    modulation pressure * 0.85
+  resonance 0.6
+
+instrument hull
+  oscillator keel
+    wave sine
+    volume 32
+    attack 5
+    decay 420
+    sustain 68
+    release 92
+    pitch 0
+      modulation pull
+
+  oscillator rope
+    wave triangle
+    octave 1
+    detune -3
+    volume 11
+      modulation pressure * 0.9
+    attack 7
+    decay 290
+    sustain 37
+    release 84
+
+  oscillator skin
+    wave sawtooth
+    filter leather
+    volume 5 + bite * 0.12
+      modulation velocity * 0.75
+    attack 3
+    decay 143
+    sustain 9
+    release 45
+    pitch 0
+      modulation pull
+
+  oscillator pin
+    wave sine
+    octave 2
+    pitch 450
+    volume 2 + bite * 0.05
+      modulation velocity
+    attack 3
+    decay 41
+    sustain 0
+    release 25
+
+  envelope pull
+    attack 3
+    decay 46
+    sustain 0
+    release 30
+    depth 58
+
+lowpass leather
+  frequency 460 + bite * 6
+    modulation velocity * 0.8
+  resonance 1
+
+instrument wake
+  oscillator drum
+    wave sine
+    pitch -430
+      modulation drop * 20
+    volume 49
+    attack 3
+    decay 186
+    sustain 0
+    release 39
+  oscillator tap
+    wave triangle
+    octave 2
+    volume 17
+    attack 3
+    decay 24
+    sustain 0
+    release 10
+  envelope drop
+    attack 3
+    decay 39
+    sustain 0
+    release 14
+    depth 93
+
+instrument oak
+  oscillator stick
+    wave triangle
+    pitch 267
+    volume 19
+    attack 3
+    decay 69
+    sustain 0
+    release 35
+  oscillator rim
+    wave square
+    octave 2
+    pitch 768
+    volume 6
+    attack 3
+    decay 26
+    sustain 0
+    release 17
+  oscillator shell
+    wave sine
+    octave 1
+    pitch 404
+    volume 10
+    attack 8
+    decay 52
+    sustain 0
+    release 22
+
+instrument spray
+  oscillator sand
+    wave square
+    unison 4
+    spread 91
+    width 88
+    octave 2
+    pitch 171
+    volume 5
+    attack 3
+    decay 34
+    sustain 0
+    release 16
+  oscillator hiss
+    wave square
+    octave 1
+    pitch 643
+    volume 4
+    attack 3
+    decay 18
+    sustain 0
+    release 17
+
+master
+  tempo 104
+  volume 61
+  effect room
+
+reverb room
+  mix 17
+  decay 1880

@@ -108,20 +108,38 @@ impl Envelope {
         matches!(self.stage, Stage::Done | Stage::Idle)
     }
 
+    /// An oscillator's ADSR cannot be edited during a note. Test both the
+    /// stage and the last value: tick can enter Sustain or Done while still
+    /// returning a nonzero sample, and release starts at that last value.
+    #[inline]
+    pub fn silent_until_restart(&self) -> bool {
+        self.value == 0.0 && match self.stage {
+            Stage::Sustain => self.sustain == 0.0,
+            Stage::Release => self.from == 0.0,
+            Stage::Done | Stage::Idle => true,
+            Stage::Attack | Stage::Decay => false,
+        }
+    }
+
     pub fn value(&self) -> f64 {
         self.value
     }
 
-    /// The value at this sample, then one sample on
     #[inline]
-    pub fn tick(&mut self) -> f64 {
-        self.value = match self.stage {
+    fn at_position(&self) -> f64 {
+        match self.stage {
             Stage::Idle | Stage::Done => 0.0,
             Stage::Attack => self.pos / self.attack,
             Stage::Decay => 1.0 + (self.sustain - 1.0) * (self.pos / self.decay),
             Stage::Sustain => self.sustain,
             Stage::Release => self.from * (1.0 - self.pos / self.release),
-        };
+        }
+    }
+
+    /// The value at this sample, then one sample on
+    #[inline]
+    pub fn tick(&mut self) -> f64 {
+        self.value = self.at_position();
         self.pos += 1.0;
         match self.stage {
             Stage::Attack if self.pos >= self.attack => {
@@ -139,8 +157,45 @@ impl Envelope {
         self.value
     }
 
+    // Leave a frame of margin for rounding near fractional boundaries.
+    // At and around a transition, tick handles the exact sample and carries
+    // any fractional remainder into the next stage.
+    #[inline]
+    fn same_stage(&self, n: usize) -> bool {
+        let end = match self.stage {
+            Stage::Attack => self.attack,
+            Stage::Decay => self.decay,
+            Stage::Release => self.release,
+            _ => return true,
+        };
+        self.pos + n as f64 + 1.0 < end
+    }
+
+    #[inline]
+    pub(super) fn fill(&mut self, out: &mut [f64]) {
+        if self.same_stage(out.len()) {
+            for x in out {
+                self.value = self.at_position();
+                self.pos += 1.0;
+                *x = self.value;
+            }
+        } else {
+            for x in out {
+                *x = self.tick();
+            }
+        }
+    }
+
     /// `n` samples on; the value at the last
     pub fn advance(&mut self, n: usize) -> f64 {
+        // Silent layers and control envelopes only need the last value.
+        // Keep each fractional clock increment in the original order.
+        if n > 1 && self.same_stage(n) {
+            for _ in 1..n {
+                self.pos += 1.0;
+            }
+            return self.tick();
+        }
         for _ in 0..n {
             self.tick();
         }
@@ -173,5 +228,43 @@ impl SmoothNoise {
         let t = self.pos;
         let s = t * t * (3.0 - 2.0 * t);
         self.a + (self.b - self.a) * s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Envelope;
+
+    #[test]
+    fn spans_and_silent_advances_keep_every_boundary_and_release_value() {
+        for rate in [44100.0, 48000.0, 96000.0] {
+            for (release_frame, cap) in [(0, 1.0), (113, 47.25), (317, 143.0), (937, f64::INFINITY)] {
+                let mut scalar = Envelope::idle();
+                scalar.start(rate, 0.00375, 0.00423, 0.37, 0.00552);
+                let (mut audio, mut control) = (scalar, scalar);
+                let mut frame = 0;
+                for n in [8, 1, 5, 7, 2].into_iter().cycle().take(410) {
+                    if frame == release_frame {
+                        for env in [&mut scalar, &mut audio, &mut control] {
+                            env.release_within(cap);
+                        }
+                    }
+                    let n = if frame < release_frame { n.min(release_frame - frame) } else { n };
+                    let mut samples = [0.0; 8];
+                    audio.fill(&mut samples[..n]);
+                    for &x in &samples[..n] {
+                        assert_eq!(x, scalar.tick());
+                    }
+                    assert_eq!(control.advance(n), scalar.value());
+                    for env in [audio, control] {
+                        assert_eq!(env.stage, scalar.stage);
+                        assert_eq!(env.pos, scalar.pos);
+                        assert_eq!(env.value(), scalar.value());
+                    }
+                    frame += n;
+                }
+                assert!(scalar.finished());
+            }
+        }
     }
 }

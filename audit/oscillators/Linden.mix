@@ -1,0 +1,118 @@
+# Linden
+# Play softly for wood. Strike harder for bronze.
+# Raise bloom to lengthen the ring and open the upper pair.
+
+variable bloom = 54 [0, 100]
+
+oscillator heart
+  wave sine
+  volume 19
+    modulation felt
+  attack 7
+    modulation velocity * -0.55
+  decay 510 + bloom * 8
+  sustain 11
+  release 115 + bloom * 3
+  pitch 0
+    modulation knock
+
+oscillator grain
+  wave triangle
+  volume 12
+  attack 3
+  decay 170
+  sustain 0
+  release 82
+  detune -4
+
+oscillator fork
+  wave sine
+  octave 1
+  pitch 3
+  unison 2
+  spread 5
+  width 68
+  volume 2 + bloom * 0.031
+    modulation velocity * 1.35
+  attack 9
+  decay 160 + bloom * 4
+  sustain 5
+  release 155
+
+oscillator brass
+  wave sine
+  octave 1
+  pitch 754
+  volume 3
+    modulation velocity * 2
+  attack 3
+  decay 111
+  sustain 0
+  release 86
+
+oscillator edge
+  wave sine
+  octave 2
+  pitch 772
+  volume 1 + bloom * 0.024
+    modulation velocity * 2.8
+  attack 3
+  decay 53
+  sustain 0
+  release 32
+
+oscillator ghost
+  wave sine
+  detune 7
+  volume 5
+    modulation pressure * 1.8
+  attack 115
+  decay 1600
+  sustain 10
+  release 540
+
+oscillator hammer
+  wave triangle
+  octave 2
+  pitch 307
+    modulation key * -12
+  detune 0
+    modulation knock * 9
+  volume 5
+    modulation velocity * 1.5
+  attack 3
+  decay 19
+  sustain 0
+  release 12
+
+oscillator board
+  wave sine
+  pitch -362
+    modulation key * -12
+  volume 6
+  attack 4
+  decay 42
+  sustain 0
+  release 23
+
+envelope felt
+  attack 4
+  decay 186
+  sustain 0
+  release 60
+  depth 76
+
+envelope knock
+  attack 3
+  decay 33
+  sustain 0
+  release 17
+  depth 48
+
+master
+  volume 66
+  effect room
+
+reverb room
+  mix 15
+  decay 1680

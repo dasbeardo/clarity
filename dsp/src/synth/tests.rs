@@ -84,6 +84,44 @@ fn envelope_ramps_as_scheduled_and_release_ends_the_note() {
 }
 
 #[test]
+fn unison_tuning_tracks_edits_and_resets_on_reuse() {
+    // Compare a cached voice with the same input after forcing recalculation
+    // at each control boundary, including a change of octave and copy count.
+    let run = |refresh| {
+        let mut s = Synth::new(SR, 1);
+        let mut layer = osc(Wave::Sawtooth);
+        layer.unison = 2;
+        let mut sound = patch(vec![layer]);
+        sound.bend_range = 200.0;
+        s.set_patch(0, sound);
+        let mut stereo = Vec::new();
+        for (id, count) in [(1, 1), (2, 8), (3, 2)] {
+            let mut own = Overrides::none();
+            own.0[0][0] = id as f32 - 2.0;
+            own.0[0][5] = count as f32;
+            s.note_on(id, 0, 323.0, 1.0, 100.0, 60.0, s.frame(), own);
+            for block in 0..160 {
+                match (id, block) {
+                    (2, 30) => s.set_param(0, 0, 0, super::OSC_WIDTH, 0.0),
+                    (2, 54) => s.set_param(0, 0, 0, super::OSC_SPREAD, 43.0),
+                    (2, 80) => s.set_bend(0.3),
+                    (2, 96) => s.set_param(0, 0, 0, super::OSC_DETUNE, 45.0),
+                    _ => {}
+                }
+                if refresh {
+                    s.voices[0].oscs[0].invalidate_tuning();
+                }
+                stereo.push(render(&mut s, 8));
+            }
+            s.stop(id, s.frame());
+            render(&mut s, 512);
+        }
+        stereo
+    };
+    assert_eq!(run(false), run(true));
+}
+
+#[test]
 fn stages_are_at_least_3_ms() {
     let mut s = Synth::new(SR, 1);
     let mut p = osc(Wave::Square);
@@ -110,6 +148,30 @@ fn notes_start_on_their_sample_and_stop_fades_in_8_ms() {
     assert!(l[200].abs() < l[10].abs());
     assert!(l[400..].iter().all(|v| *v == 0.0));
     assert_eq!(s.active_voices(), 0);
+}
+
+#[test]
+fn configured_controls_glide_without_notes_and_new_lanes_start_fresh() {
+    let mut s = Synth::new(SR, 1);
+    let slot = super::MAX_PATCHES - 1;
+    let mut sound = patch(vec![osc(Wave::Square), osc(Wave::Triangle)]);
+    sound.mods.push(ModPatch { kind: ModKind::Lfo, wave: 1, rate: 1.0, depth: 100.0, envelope: Adsr::default() });
+    sound.routes.push(Route { source: 0, target: Target::Osc(1, OscParam::Volume), unit: Unit::Percentage, amount: 1.0 });
+    s.set_patch(slot, sound);
+    s.set_param(slot, 0, 1, super::OSC_VOLUME, 0.0);
+    s.set_param(slot, 1, 0, super::MOD_DEPTH, 0.0);
+    s.set_param(slot, 2, 0, 0, 0.0);
+    render(&mut s, 960); // one 20 ms time constant, still no notes
+    let live = &s.lives[slot];
+    let fraction = (-1.0_f64).exp();
+    assert!((live.osc_volume(1) / 100.0 - fraction).abs() < 1e-12);
+    assert!((live.mod_depth(0) / 100.0 - fraction).abs() < 1e-12);
+    assert!((live.amount(0) - fraction).abs() < 1e-12);
+    s.set_patch(slot, patch(vec![osc(Wave::Square)]));
+    s.set_param(slot, 0, 1, super::OSC_VOLUME, 1.0);
+    render(&mut s, 128);
+    s.set_patch(slot, patch(vec![osc(Wave::Square), osc(Wave::Sine)]));
+    assert_eq!(s.lives[slot].osc_volume(1), 100.0);
 }
 
 #[test]
@@ -340,6 +402,37 @@ fn unread_completions_limit_admission_until_cancelled_or_drained() {
     ids.sort_unstable();
     assert_eq!(ids, (1..=limit + 2).filter(|&id| id != limit).collect::<Vec<_>>());
     assert_eq!(s.reserved_ends, 0);
+}
+
+#[test]
+fn an_instant_glide_changes_the_phase_step_between_control_updates() {
+    // The voice prepares pitch every eight samples. The standalone
+    // oscillator is the per-sample reference, even at off-grid events.
+    let mut s = Synth::new(SR, 1);
+    let mut layer = osc(Wave::Pulse);
+    layer.duty = 23.0;
+    layer.envelope = Adsr { attack: 0.003, decay: 0.003, sustain: 1.0, release: 0.01 };
+    s.set_patch(0, patch(vec![layer]));
+    s.note_on(1, 0, 3521.0, 1.0, 100.0, 60.0, 0, Overrides::none());
+    s.glide(1, 7043.0, 355, 0.0);
+    s.glide(1, 439.0, 511, 0.0);
+    s.glide(1, 13031.0, 769, 0.0);
+    let (left, right) = render(&mut s, 1025);
+    let mut reference = crate::Oscillator::new(SR, Wave::Pulse);
+    reference.set_duty(0.23);
+    for (i, &x) in left.iter().enumerate() {
+        let hz = match i {
+            0..355 => 3521.0,
+            355..511 => 7043.0,
+            511..769 => 439.0,
+            _ => 13031.0,
+        };
+        let expected = reference.tick(hz) as f32;
+        if i >= 288 {
+            assert_eq!(x, expected, "frame {i}");
+        }
+    }
+    assert_eq!(left, right);
 }
 
 #[test]
@@ -638,6 +731,35 @@ fn sample_osc(slot: Option<usize>, looped: bool) -> OscPatch {
 }
 
 #[test]
+fn reused_cursors_match_fresh_voices_across_wave_and_recording_changes() {
+    let mut pulse = osc(Wave::Pulse);
+    pulse.unison = MAX_UNISON;
+    pulse.duty = 23.0;
+    let mut sample = sample_osc(Some(0), true);
+    sample.unison = MAX_UNISON;
+    let mut narrow = pulse;
+    narrow.duty = 3.0;
+    narrow.unison = 1;
+    let mut reused = Synth::new(SR, 37);
+    for layer in [pulse, sample, narrow, sample, pulse] {
+        let play = |s: &mut Synth| {
+            assert!(s.set_sample(0, &sine_recording(373.0, 0.007, 44100.0), 44100.0));
+            s.set_patch(0, patch(vec![layer]));
+            let freq = if layer.sample.is_some() { 371.0 } else { 7043.0 };
+            s.note_on(1, 0, freq, 0.1, 100.0, 60.0, s.frame(), Overrides::none());
+            let audio = render(s, 1411);
+            assert!(peak(&audio.0) > 0.0);
+            s.stop(1, s.frame());
+            render(s, 512);
+            assert_eq!(s.active_voices(), 0);
+            assert_eq!(s.take_ended(&mut [0; 2]), 1);
+            audio
+        };
+        assert_eq!(play(&mut reused), play(&mut Synth::new(SR, 37)));
+    }
+}
+
+#[test]
 fn a_sample_plays_at_its_recorded_pitch_on_c4_and_an_octave_up_on_c5() {
     let mut s = Synth::new(SR, 1);
     // Recorded at 44.1 kHz: the synth reads it at its own rate
@@ -699,4 +821,109 @@ fn the_flat_form_carries_a_sample_slot_and_loop() {
     assert_eq!(p.oscs[0].sample, Some(SampleSource { slot: Some(3), looped: true }));
     data[HEADER + 15] = 0.0;
     assert_eq!(Patch::decode(&data).unwrap().oscs[0].sample, None);
+}
+
+#[test]
+fn silent_layers_keep_the_last_decay_and_release_samples_and_finish_on_time() {
+    for duration in [288, 289, 400] {
+        let mut s = Synth::new(SR, 1);
+        let mut layer = osc(Wave::Square);
+        layer.envelope = Adsr { attack: 0.003, decay: 0.003, sustain: 0.0, release: 0.003 };
+        s.set_patch(0, patch(vec![layer]));
+        s.note_on(1, 0, 100.0, 1.0, 100.0, 60.0, 0, Overrides::none());
+        let (l, _) = render(&mut s, duration);
+        assert_ne!(l[287], 0.0);
+        assert!(l[288..].iter().all(|&x| x == 0.0));
+        s.note_off(1, duration as u64, f64::INFINITY);
+        let (tail, _) = render(&mut s, 143);
+        assert_eq!(s.active_voices(), 1);
+        let (last, _) = render(&mut s, 1);
+        assert_eq!(s.active_voices(), 0);
+        assert_eq!(peak(&tail) > 0.0, duration == 288);
+        assert_eq!(last[0] != 0.0, duration == 288);
+        let mut ids = [0; 2];
+        assert_eq!(s.take_ended(&mut ids), 1);
+        assert_eq!(ids[0], 1);
+        s.note_on(2, 0, 100.0, 1.0, 100.0, 60.0, s.frame(), Overrides::none());
+        assert!(peak(&render(&mut s, 144).0) > 0.5);
+    }
+}
+
+#[test]
+fn muted_layers_still_track_phase_and_filter_state() {
+    let run = |muted| {
+        let mut s = Synth::new(SR, 1);
+        let mut layer = osc(Wave::Sawtooth);
+        layer.filter = Some(Mode::Lowpass);
+        layer.volume = if muted { 0.0 } else { 100.0 };
+        s.set_patch(0, patch(vec![layer]));
+        s.note_on(1, 0, 373.0, 1.0, 100.0, 60.0, 0, Overrides::none());
+        render(&mut s, 813);
+        s.set_param(0, 0, 0, super::OSC_VOLUME, 100.0);
+        render(&mut s, 32000);
+        render(&mut s, 256)
+    };
+    let unmuted = run(true);
+    assert!(peak(&unmuted.0) > 0.1);
+    assert_eq!(unmuted, run(false));
+}
+
+#[test]
+fn layered_audio_is_independent_of_where_the_host_splits_a_control_step() {
+    let run = |block: usize| {
+        let mut s = Synth::new(SR, 37);
+        let mut pulse = osc(Wave::Pulse);
+        pulse.unison = MAX_UNISON;
+        pulse.filter = Some(Mode::Lowpass);
+        pulse.cutoff = 8500.0;
+        let mut saw = osc(Wave::Sawtooth);
+        saw.envelope = Adsr { attack: 0.003, decay: 0.003, sustain: 0.0, release: 0.003 };
+        let mut sound = patch(vec![pulse, sample_osc(Some(0), true), saw]);
+        sound.mods.push(ModPatch { kind: ModKind::Lfo, wave: 0, rate: 5.0, depth: 40.0, envelope: Adsr::default() });
+        sound.routes.push(Route { source: 0, target: Target::Osc(0, OscParam::Duty), unit: Unit::Absolute, amount: 1.0 });
+        s.set_sample(0, &[0.1, 0.5, -0.4, -0.3, 0.2], 44100.0);
+        s.set_patch(0, sound);
+        s.note_on(1, 0, 3521.0, 0.1, 86.0, 60.0, 3, Overrides::none());
+        s.glide(1, 7043.0, 355, 0.0);
+        s.glide(1, 440.0, 999, 0.01);
+        s.note_off(1, 2037, f64::INFINITY);
+        let (mut l, mut r) = (vec![0.0; 6400], vec![0.0; 6400]);
+        for (left, right) in l.chunks_mut(block).zip(r.chunks_mut(block)) {
+            s.render(left, right);
+        }
+        assert!(peak(&l) > 0.01 && l != r);
+        let mut ids = [0; 2];
+        assert_eq!(s.take_ended(&mut ids), 1);
+        assert_eq!(ids[0], 1);
+        (l, r)
+    };
+    assert_eq!(run(1), run(128));
+}
+
+#[test]
+fn a_single_unfiltered_wave_matches_the_standalone_oscillator_through_release() {
+    use super::modulator::Envelope;
+    for wave in [Wave::Sine, Wave::Triangle, Wave::Pulse, Wave::Square, Wave::Sawtooth] {
+        let mut s = Synth::new(SR, 19);
+        let mut layer = osc(wave);
+        layer.duty = 23.0;
+        layer.volume = 41.0;
+        let e = layer.envelope;
+        let mut env = Envelope::idle();
+        env.start(SR, e.attack, e.decay, e.sustain, e.release);
+        let mut reference = crate::Oscillator::new(SR, wave);
+        reference.set_duty(0.23);
+        s.set_patch(0, patch(vec![layer]));
+        s.note_on(1, 0, 3521.0, 0.7, 100.0, 60.0, 0, Overrides::none());
+        s.note_off(1, 913, f64::INFINITY);
+        let (left, right) = render(&mut s, 3457);
+        assert_eq!(left, right);
+        for (i, x) in left.iter().enumerate() {
+            if i == 913 {
+                env.release();
+            }
+            let expected = reference.tick(3521.0) * (env.tick() * 0.41) * 0.7;
+            assert_eq!(*x, expected as f32, "{wave:?} frame {i}");
+        }
+    }
 }

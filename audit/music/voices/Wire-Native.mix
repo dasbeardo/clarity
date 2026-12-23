@@ -1,0 +1,117 @@
+# Wire Native 01
+# Try quiet and firm notes, then play up an octave.
+# Raise point for a rounder pluck. Increase damp for shorter notes.
+# Pressure softens the upper strings. Pair widens the ringing notes.
+
+variable point = 41 [0, 100]
+variable hardness = 68 [0, 100]
+variable damp = 8 [0, 100]
+variable pair = 86 [0, 100]
+
+oscillator course
+  wave sine
+  volume 19
+    modulation velocity * 0.24
+    modulation pressure * -0.45
+    modulation push
+  unison 2
+  spread pair * 0.09
+  width pair * 0.54
+  attack 8 - hardness * 0.041
+    modulation velocity * -0.38
+  decay 1960 - damp * 18.8
+  sustain 0
+  release 335 - damp * 3
+  pitch 0
+    modulation spring
+
+oscillator octave
+  wave sine
+  octave 1
+  volume (5.7 - point * 0.055) * (0.38 + hardness * 0.009)
+    modulation velocity * 0.91
+    modulation pressure * -0.94
+  unison 2
+  spread pair * 0.104
+  width pair * 0.79
+  attack 5
+  decay 1150 - damp * 11
+  sustain 0
+  release 214 - damp * 1.88
+  pitch 1
+    modulation spring
+
+oscillator fifth
+  wave sine
+  octave 1
+  pitch 704
+    modulation spring
+  volume 1.4 + hardness * 0.017 - point * 0.011
+    modulation velocity * 1.12
+    modulation pressure * -0.92
+  attack 4
+  decay 735 - damp * 7
+  sustain 0
+  release 154 - damp * 1.3
+
+oscillator edge
+  wave triangle
+  octave 2
+  pitch 5
+  volume (1.1 + hardness * 0.016) * (1 - point * 0.009)
+    modulation velocity * 1.6
+    modulation pressure * -0.95
+  attack 3
+  decay 310 - damp * 2.9
+  sustain 0
+  release 84
+
+oscillator tip
+  wave sine
+  octave 2
+  pitch 399
+  volume 0.3 + hardness * 0.014
+    modulation velocity * 1.5
+  attack 3
+  decay 115 - damp
+  sustain 0
+  release 45
+
+oscillator pick
+  wave triangle
+  octave 2
+  pitch 930
+    modulation key * -12
+  volume 0.5 + hardness * 0.021
+    modulation velocity * 2.1
+  attack 3
+  decay 24
+  sustain 0
+  release 14
+
+oscillator wood
+  wave sine
+  pitch -430
+    modulation key * -12
+  volume 4
+  attack 4
+  decay 63
+  sustain 0
+  release 38
+
+envelope push
+  attack 3
+  decay 270
+  sustain 0
+  release 40
+  depth 34
+
+envelope spring
+  attack 3
+  decay 67
+  sustain 0
+  release 36
+  depth 3 + hardness * 0.07
+
+master
+  volume 68

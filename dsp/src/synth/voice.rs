@@ -5,7 +5,7 @@ use super::modulator::{lfo_shape, Envelope, Rng, SmoothNoise};
 use super::patch::{delta_for, ModKind, ModParam, OscParam, Patch, SampleSource, Target, MAX_MODS, MAX_OSCS, MAX_UNISON, SAMPLE_ROOT_HZ};
 use super::{Live, Overrides, SampleBuf};
 use crate::filter::{Mode, SvFilter};
-use crate::oscillator::{Oscillator, Wave};
+use crate::oscillator::{render_wave, Wave};
 use std::f64::consts::FRAC_PI_2;
 
 /// Samples between control updates (modulators, cutoff, pitch)
@@ -13,24 +13,185 @@ pub const CONTROL: usize = 8;
 /// A stolen or stopped note fades out over this long (voice.js STEAL_FADE)
 pub const STOP_FADE: f64 = 0.008;
 
+/// Index this render slice once. A route's bit is its original slot, so
+/// amount edits and floating-point additions keep their document order.
+#[derive(Default)]
+struct RouteIndex {
+    mods: [u32; MAX_MODS],
+    oscs: [u32; MAX_OSCS],
+}
+
+impl RouteIndex {
+    fn new(patch: &Patch) -> Self {
+        const { assert!(super::patch::MAX_ROUTES <= u32::BITS as usize) }
+        let mut index = Self::default();
+        for (r, route) in patch.routes.iter().enumerate() {
+            let slot = match route.target {
+                Target::Mod(i, _) => index.mods.get_mut(i),
+                Target::Osc(i, _) => index.oscs.get_mut(i),
+            };
+            if let Some(mask) = slot {
+                *mask |= 1 << r;
+            }
+        }
+        index
+    }
+
+    #[inline]
+    fn slots(mut mask: u32) -> impl Iterator<Item = usize> {
+        std::iter::from_fn(move || {
+            if mask == 0 {
+                return None;
+            }
+            let r = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            Some(r)
+        })
+    }
+}
+
 pub struct VoiceOsc {
     pub wave: Wave,
     pub octave_ratio: f64,
     pub unison: usize,
     pub filter: Option<Mode>,
     pub drift: f64,
-    copies: Vec<Oscillator>,
-    /// A sample oscillator's recording, and where each copy is in it (in
-    /// the recording's own samples)
-    pub sample: Option<SampleSource>,
+    // One cursor per copy, in cycles for waves or source frames for recordings.
+    // A new strike resets every cursor, even when the source changes.
     positions: [f64; MAX_UNISON],
+    duty: f64,
+    pub sample: Option<SampleSource>,
     filters: [SvFilter; 2],
     pub envelope: Envelope,
+    // Octave and copy count stay fixed between strikes.
+    tuning: Option<Tuning>,
     // per control step
     ratios: [f64; MAX_UNISON],
     pans: [(f64, f64); MAX_UNISON],
     tremolo_from: f64,
     tremolo_to: f64,
+}
+
+#[derive(Clone, Copy)]
+struct Tuning {
+    detune: f64,
+    spread: f64,
+    width: f64,
+}
+
+impl VoiceOsc {
+    #[inline]
+    fn gain(&self, remaining: usize, level: f64, envelope: f64) -> f64 {
+        let t = 1.0 - remaining as f64 / CONTROL as f64;
+        let tremolo = self.tremolo_from + (self.tremolo_to - self.tremolo_from) * t;
+        envelope * tremolo * level
+    }
+
+    // Layer, copies and mixing all see the same slice of the control clock.
+    fn render_span(
+        &mut self,
+        mix: &mut [(f64, f64)],
+        control_left: usize,
+        frequency: f64,
+        sample_rate: f64,
+        level: f64,
+        samples: &[Option<SampleBuf>],
+    ) {
+        let length = mix.len();
+        if self.envelope.silent_until_restart() {
+            self.envelope.advance(length);
+            return;
+        }
+        let mut env = [0.0; CONTROL];
+        self.envelope.fill(&mut env[..length]);
+        // A single unfiltered wave has identical left and right samples.
+        // Compute its gain once and mix it directly into both channels.
+        if self.unison == 1 && self.sample.is_none() && self.filter.is_none() {
+            let mut mono = [0.0; CONTROL];
+            render_wave(&mut self.positions[0], self.wave, self.duty,
+                frequency * self.ratios[0] / sample_rate, &mut mono[..length], |out, x| *out = x);
+            for j in 0..length {
+                let g = self.gain(control_left - j, level, env[j]);
+                let y = mono[j] * g;
+                mix[j].0 += y;
+                mix[j].1 += y;
+            }
+            return;
+        }
+        let count = self.unison;
+        let mut layer = [(0.0, 0.0); CONTROL];
+        let stereo = count > 1;
+        let norm = if stereo { 1.0 / (count as f64).sqrt() } else { 1.0 };
+        // Accumulate in copy order for every frame. The filters still see
+        // the complete layer, in time order, before its gain is applied.
+        for c in 0..count {
+            let pan = if stereo { self.pans[c] } else { (1.0, 1.0) };
+            if let Some(src) = self.sample {
+                let Some(buf) = src.slot.and_then(|s| samples.get(s)?.as_ref()) else { continue };
+                let step = frequency * self.ratios[c] / SAMPLE_ROOT_HZ * buf.rate / sample_rate;
+                let pos = &mut self.positions[c];
+                for (l, r) in &mut layer[..length] {
+                    let x = read_sample(&buf.data, *pos, src.looped);
+                    *pos += step;
+                    if src.looped && !buf.data.is_empty() && *pos >= buf.data.len() as f64 {
+                        *pos %= buf.data.len() as f64;
+                    }
+                    *l += x * pan.0;
+                    *r += x * pan.1;
+                }
+            } else {
+                render_wave(&mut self.positions[c], self.wave, self.duty,
+                    frequency * self.ratios[c] / sample_rate, &mut layer[..length], |out, x| {
+                        out.0 += x * pan.0;
+                        out.1 += x * pan.1;
+                    });
+            }
+        }
+        for j in 0..length {
+            let g = self.gain(control_left - j, level, env[j]);
+            let mut l = layer[j].0 * norm;
+            let mut r = layer[j].1 * norm;
+            if self.filter.is_some() {
+                l = self.filters[0].tick(l);
+                r = if stereo { self.filters[1].tick(r) } else { l };
+            }
+            mix[j].0 += l * g;
+            mix[j].1 += r * g;
+        }
+    }
+
+    pub(super) fn invalidate_tuning(&mut self) {
+        self.tuning = None;
+    }
+
+    /// Cache only the derived ratios and stereo gains. Re-evaluate all
+    /// routes each step, and keep the current glide frequency out of here.
+    fn tune(&mut self, detune: f64, spread: f64, width: f64) {
+        let count = self.unison;
+        let pitch = self.tuning.is_none_or(|t| t.detune != detune || (count > 1 && t.spread != spread));
+        let pan = count > 1 && self.tuning.is_none_or(|t| t.width != width);
+        if !pitch && !pan {
+            return;
+        }
+        self.tuning = Some(Tuning { detune, spread, width });
+        if count == 1 {
+            self.ratios[0] = self.octave_ratio * (detune / 1200.0).exp2();
+            return;
+        }
+        for c in 0..count {
+            // Evenly placed: -1 for the lowest (and leftmost), 1 for the highest
+            let place = (c as f64 / (count - 1) as f64) * 2.0 - 1.0;
+            if pitch {
+                let cents = detune + place * spread / 2.0;
+                self.ratios[c] = self.octave_ratio * (cents / 1200.0).exp2();
+            }
+            if pan {
+                // An equal-power pan, as StereoPannerNode places a mono input
+                let x = ((place * width).clamp(-1.0, 1.0) + 1.0) / 2.0;
+                self.pans[c] = ((x * FRAC_PI_2).cos(), (x * FRAC_PI_2).sin());
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -75,11 +236,12 @@ impl Voice {
                 unison: 1,
                 filter: None,
                 drift: 0.0,
-                copies: (0..MAX_UNISON).map(|_| Oscillator::new(sample_rate, Wave::Sine)).collect(),
-                sample: None,
                 positions: [0.0; MAX_UNISON],
+                duty: 0.5,
+                sample: None,
                 filters: [SvFilter::new(sample_rate, Mode::Lowpass), SvFilter::new(sample_rate, Mode::Lowpass)],
                 envelope: Envelope::idle(),
+                tuning: None,
                 ratios: [1.0; MAX_UNISON],
                 pans: [(1.0, 1.0); MAX_UNISON],
                 tremolo_from: 1.0,
@@ -149,14 +311,11 @@ impl Voice {
             o.wave = p.wave;
             o.octave_ratio = 2f64.powi(or(0, p.octave as f64).round() as i32);
             o.unison = (or(5, p.unison as f64).round() as usize).clamp(1, MAX_UNISON);
+            o.invalidate_tuning();
             o.filter = p.filter;
             o.sample = p.sample;
-            o.positions = [0.0; MAX_UNISON];
             o.drift = (self.rng.next() * 2.0 - 1.0) * patch.drift;
-            for c in o.copies.iter_mut() {
-                c.set_wave(p.wave);
-                c.reset();
-            }
+            o.positions.fill(0.0);
             for f in o.filters.iter_mut() {
                 f.set_mode(p.filter.unwrap_or(Mode::Lowpass));
                 f.reset();
@@ -224,7 +383,7 @@ impl Voice {
     }
 
     /// Modulators and the controls they move, for the next CONTROL samples
-    fn control(&mut self, patch: &Patch, live: &Live, globals: &Globals) {
+    fn control(&mut self, routes: &RouteIndex, patch: &Patch, live: &Live, globals: &Globals) {
         let sr = globals.sample_rate;
         let step = CONTROL as f64 / sr;
         // Glide moves the pitch (exponentially, as exponentialRamp does)
@@ -247,7 +406,8 @@ impl Voice {
             let p = &patch.mods[m];
             let mut rate = live.mod_rate(m);
             let mut depth = live.mod_depth(m);
-            for (r, route) in patch.routes.iter().enumerate() {
+            for r in RouteIndex::slots(routes.mods[m]) {
+                let route = &patch.routes[r];
                 if let Target::Mod(i, param) = route.target {
                     if i != m || route.source >= n_mods {
                         continue;
@@ -284,12 +444,16 @@ impl Voice {
 
         let n_oscs = self.osc_count.min(patch.oscs.len());
         for i in 0..n_oscs {
+            if self.oscs[i].envelope.silent_until_restart() {
+                continue;
+            }
             let mut detune = live.osc_detune(i) + self.oscs[i].drift + globals.bend * patch.bend_range;
             let mut tremolo = 1.0;
             let mut cutoff = live.osc_cutoff(i);
             let mut resonance = live.osc_resonance(i);
             let mut duty = live.osc_duty(i);
-            for (r, route) in patch.routes.iter().enumerate() {
+            for r in RouteIndex::slots(routes.oscs[i]) {
+                let route = &patch.routes[r];
                 if let Target::Osc(o, param) = route.target {
                     if o != i || route.source >= n_mods {
                         continue;
@@ -306,22 +470,9 @@ impl Voice {
             }
             let o = &mut self.oscs[i];
             if o.wave == Wave::Pulse {
-                for c in o.copies.iter_mut().take(o.unison) {
-                    c.set_duty(duty / 100.0);
-                }
+                o.duty = (duty / 100.0).clamp(0.01, 0.99);
             }
-            let count = o.unison;
-            let spread = live.osc_spread(i);
-            let width = live.osc_width(i) / 100.0;
-            for c in 0..count {
-                // Evenly placed: -1 for the lowest (and leftmost), 1 for the highest
-                let place = if count > 1 { (c as f64 / (count - 1) as f64) * 2.0 - 1.0 } else { 0.0 };
-                let cents = detune + if count > 1 { place * spread / 2.0 } else { 0.0 };
-                o.ratios[c] = o.octave_ratio * (cents / 1200.0).exp2();
-                // An equal-power pan, as StereoPannerNode places a mono input
-                let x = ((place * width).clamp(-1.0, 1.0) + 1.0) / 2.0;
-                o.pans[c] = ((x * FRAC_PI_2).cos(), (x * FRAC_PI_2).sin());
-            }
+            o.tune(detune, live.osc_spread(i), live.osc_width(i) / 100.0);
             o.tremolo_from = o.tremolo_to;
             o.tremolo_to = tremolo;
             if o.filter.is_some() {
@@ -345,75 +496,31 @@ impl Voice {
     ) {
         let n = out_l.len();
         let n_oscs = self.osc_count.min(patch.oscs.len());
-        for s in 0..n {
+        let routes = RouteIndex::new(patch);
+        let mut start = 0;
+        while start < n {
             if self.control_left == 0 {
-                self.control(patch, live, globals);
+                self.control(&routes, patch, live, globals);
                 self.control_left = CONTROL;
             }
-            let t = 1.0 - self.control_left as f64 / CONTROL as f64;
-            self.control_left -= 1;
-            let (mut l, mut r) = (0.0, 0.0);
-            for i in 0..n_oscs {
-                let o = &mut self.oscs[i];
-                let env = o.envelope.tick();
-                let tremolo = o.tremolo_from + (o.tremolo_to - o.tremolo_from) * t;
-                let level = live.osc_volume(i) / 100.0;
-                let count = o.unison;
-                let (mut xl, mut xr);
-                let freq = self.freq;
-                let sr = globals.sample_rate;
-                // A sample oscillator reads its recording; a wave, its oscillator
-                let recording = o.sample.and_then(|src| src.slot.and_then(|s| samples.get(s)?.as_ref()).map(|b| (b, src.looped)));
-                let is_sample = o.sample.is_some();
-                let tick = |o: &mut VoiceOsc, c: usize| -> f64 {
-                    if !is_sample {
-                        return o.copies[c].tick(freq * o.ratios[c]);
-                    }
-                    let Some((buf, looped)) = recording else { return 0.0 };
-                    let x = read_sample(&buf.data, o.positions[c], looped);
-                    o.positions[c] += freq * o.ratios[c] / SAMPLE_ROOT_HZ * buf.rate / sr;
-                    if looped && !buf.data.is_empty() {
-                        let len = buf.data.len() as f64;
-                        if o.positions[c] >= len {
-                            o.positions[c] %= len;
-                        }
-                    }
-                    x
-                };
-                if count == 1 {
-                    let x = tick(o, 0);
-                    xl = x;
-                    xr = x;
-                    if o.filter.is_some() {
-                        xl = o.filters[0].tick(xl);
-                        xr = xl;
-                    }
-                } else {
-                    xl = 0.0;
-                    xr = 0.0;
-                    for c in 0..count {
-                        let x = tick(o, c);
-                        xl += x * o.pans[c].0;
-                        xr += x * o.pans[c].1;
-                    }
-                    let norm = 1.0 / (count as f64).sqrt();
-                    xl *= norm;
-                    xr *= norm;
-                    if o.filter.is_some() {
-                        xl = o.filters[0].tick(xl);
-                        xr = o.filters[1].tick(xr);
-                    }
+            // The caller already split at scheduled events. Never run a copy
+            // beyond the next modulation update or the end of this slice.
+            let length = self.control_left.min(n - start);
+            let mut mix = [(0.0, 0.0); CONTROL];
+            for (i, o) in self.oscs[..n_oscs].iter_mut().enumerate() {
+                o.render_span(&mut mix[..length], self.control_left, self.freq,
+                    globals.sample_rate, live.osc_volume(i) / 100.0, samples);
+            }
+            for j in 0..length {
+                let g = self.gain * self.fade;
+                if self.fade_step > 0.0 {
+                    self.fade = (self.fade - self.fade_step).max(0.0);
                 }
-                let g = env * tremolo * level;
-                l += xl * g;
-                r += xr * g;
+                out_l[start + j] += (mix[j].0 * g) as f32;
+                out_r[start + j] += (mix[j].1 * g) as f32;
             }
-            let g = self.gain * self.fade;
-            if self.fade_step > 0.0 {
-                self.fade = (self.fade - self.fade_step).max(0.0);
-            }
-            out_l[s] += (l * g) as f32;
-            out_r[s] += (r * g) as f32;
+            self.control_left -= length;
+            start += length;
         }
         if self.done() {
             self.active = false;
@@ -451,4 +558,37 @@ pub struct Globals {
     pub sample_rate: f64,
     pub bend: f64,     // -1..1
     pub pressure: f64, // 0..1, the channel's
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::*;
+    use crate::synth::patch::{Route, Unit, MAX_ROUTES};
+
+    #[test]
+    fn indexed_routes_match_full_scans_including_live_retargeting_and_slot_31() {
+        let mut patch = Patch::default();
+        for r in 0..MAX_ROUTES {
+            let target = if r % 3 == 0 {
+                Target::Mod(r % 4, ModParam::Depth)
+            } else {
+                Target::Osc(r % 5, OscParam::Volume)
+            };
+            patch.routes.push(Route { source: 0, target, unit: Unit::Percentage, amount: r as f64 });
+        }
+        for target in [Target::Osc(7, OscParam::Duty), Target::Mod(0, ModParam::Rate)] {
+            patch.routes[31].target = target;
+            let index = RouteIndex::new(&patch);
+            for (i, mask) in index.oscs.iter().enumerate() {
+                let expected = patch.routes.iter().enumerate()
+                    .filter_map(|(r, a)| matches!(a.target, Target::Osc(o, _) if o == i).then_some(r));
+                assert!(RouteIndex::slots(*mask).eq(expected));
+            }
+            for (i, mask) in index.mods.iter().enumerate() {
+                let expected = patch.routes.iter().enumerate()
+                    .filter_map(|(r, a)| matches!(a.target, Target::Mod(m, _) if m == i).then_some(r));
+                assert!(RouteIndex::slots(*mask).eq(expected));
+            }
+        }
+    }
 }
