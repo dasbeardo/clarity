@@ -73,6 +73,7 @@ export default {
 | `from`, `to` | For `keys` only: the lowest and highest MIDI note (middle C is 60). |
 | `channel` | Optional, 1 to 16 as manuals number them. Leave it out to accept any channel. |
 | `bank` | Optional: the `id` of the bank it belongs to. |
+| `pad` | Optional, for a `pad` only: its number in the document (`pad 13`), 1 to 64. Use it when the pads don't send the usual channel 10, notes 36-51 (the EP-133 sends channel 1, notes 36-83). |
 
 Kinds, and what they must send:
 
@@ -89,7 +90,8 @@ Kinds, and what they must send:
 How a part maps into the document:
 
 - a `cc` part binds a `cc <number>` section, whose `controls` names a variable;
-- a note on channel 10, numbers 36 to 51, is a pad: `pad 1` to `pad 16`;
+- a pad that names its number (`pad: 13`) is that pad, from this controller;
+- otherwise a note on channel 10, numbers 36 to 51, is a pad: `pad 1` to `pad 16`;
 - any other note, and every key, is a `note <name>` section (`note c4`);
 - pitch bend sets `bend` (its range in semitones) on `master`.
 

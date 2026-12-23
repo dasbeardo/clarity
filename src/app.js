@@ -49,6 +49,9 @@ import { initTray } from './ui/tray.js';
 import { variableLinks, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
 import { createSequencer } from './ui/sequencer.js';
 import { setupController, toggleController, refreshController, controllerMIDI, controllerDevices } from './ui/controller-view.js';
+import { inputsOff, setInputOn, learnedPads } from './midi-inputs.js';
+import { padFor } from './midi-pads.js';
+import { matchController } from './controllers/index.js';
 
 let palette = null; // the component palette, which follows the cursor (src/ui/tray.js)
 
@@ -505,8 +508,6 @@ function masterChordHTML() {
 //   mod strip  CC 1, mappable like any knob with `cc 1`
 //   pedal      CC 64 sustain holds released notes until it lifts
 
-const PAD_CHANNEL = 9; // MIDI channel 10, zero-based
-const PAD_BASE_NOTE = 36; // pad 1
 
 let sustainDown = false;
 const sustainedNotes = new Set(); // inputIds released while the pedal is down
@@ -575,11 +576,19 @@ function midiNoteOff(inputId) {
 }
 
 // A pad with a `pad N` section is a modifier (like a chord key); a pad
-// without one just plays its note
-function padScope(channel, note) {
-  if (channel !== PAD_CHANNEL) return null;
-  const pad = note - PAD_BASE_NOTE + 1;
-  if (pad < 1 || pad > 16) return null;
+// without one just plays its note. Which note is which pad depends on the
+// device (src/midi-pads.js): channel 10 notes 36-51, unless its drawing or
+// pads learned for it say otherwise
+function padNumber(channel, note, portName) {
+  return padFor({
+    controller: portName ? matchController(portName) : null,
+    learned: portName ? learnedPads(portName) : [],
+    channel: channel + 1,
+    note,
+  });
+}
+function padScope(pad) {
+  if (!pad) return null;
   const scope = `pad_${pad}`;
   return instanceStore.components.triggers[scope] ? scope : null;
 }
@@ -611,8 +620,9 @@ function isChordScope(scope) {
   return !!((chord && chord !== 'none') || instanceStore.getTriggerAttribute(scope, 'mode'));
 }
 
-function handleMIDIMessage(message) {
-  controllerMIDI(message.data); // the controller drawing lights what moved
+function handleMIDIMessage(message, portName = '') {
+  // The controller drawing lights what moved; while it learns pads it keeps the note
+  if (controllerMIDI(message.data, portName)) return;
   const [status, data1 = 0, data2 = 0] = message.data;
   const kind = status & 0xf0;
   const channel = status & 0x0f;
@@ -620,10 +630,11 @@ function handleMIDIMessage(message) {
   const noteOff = kind === 0x80 || (kind === 0x90 && data2 === 0);
 
   if (noteOn || noteOff) {
-    const scope = padScope(channel, data1);
+    const pad = padNumber(channel, data1, portName);
+    const scope = padScope(pad);
     if (scope) {
       holdModifier(scope, noteOn);
-      showMIDIActivity(`pad ${data1 - PAD_BASE_NOTE + 1}`);
+      showMIDIActivity(`pad ${pad}`);
       return;
     }
     // A MIDI key with a `key c1` section holds its chord instead of playing
@@ -701,17 +712,35 @@ function releaseMIDIState() {
   }
 }
 
-// Bind every input, and again whenever a device is plugged in or removed
+// Bind every input, and again whenever a device is plugged in or removed,
+// or turned on or off. An input turned off is ignored, and still listed
 function bindMIDIInputs(midiAccess) {
+  const off = inputsOff();
   const names = [];
   for (const input of midiAccess.inputs.values()) {
-    input.onmidimessage = handleMIDIMessage;
+    const on = !off.has(input.name);
+    input.onmidimessage = on ? (message) => handleMIDIMessage(message, input.name) : null;
     if (input.state !== 'disconnected') names.push(input.name);
   }
-  midiDeviceLabel = names.length ? names.join(', ') : '';
+  midiDeviceLabel = midiLabel(names, off);
   if (!names.length) midiActivity = '';
   renderMIDIStatus();
-  controllerDevices(names);
+  controllerDevices(names, off);
+}
+
+function midiLabel(names, off) {
+  const on = names.filter(n => !off.has(n));
+  const offCount = names.length - on.length;
+  if (!names.length) return '';
+  if (!on.length) return `MIDI off (${offCount})`;
+  return offCount ? `${on.join(', ')} (${offCount} off)` : on.join(', ');
+}
+
+// From the controller dialog: turn one input on or off
+function setMIDIInputOn(name, on) {
+  setInputOn(name, on);
+  releaseMIDIState();
+  if (midiAccess) bindMIDIInputs(midiAccess);
 }
 
 // MIDI asks the browser's permission only when someone chooses "Connect
@@ -1750,12 +1779,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     window.hotmixEditor = editorView; // debug/e2e handle
     // e2e handle: feed MIDI bytes and devices as a controller would
-    window.hotmixMIDI = { message: (data) => handleMIDIMessage({ data }), bind: bindMIDIInputs };
+    window.hotmixMIDI = { message: (data, port) => handleMIDIMessage({ data }, port), bind: bindMIDIInputs };
     setupController({
       getView: () => editorView,
       getStore: () => instanceStore,
       getSourceMap: () => lastParseResult?.sourceMap || null,
       getColors: () => currentSectionColors,
+      setInputOn: setMIDIInputOn,
     });
 
     // First parse + panel + audio configuration

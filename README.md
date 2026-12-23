@@ -38,10 +38,10 @@ changes with it: the text is always the instrument.
   line under them (`mode walk` walks through the chord). Both step on one
   beat of `master` `tempo`, shared with the loop, and start on the next
   step; `sync off` starts them the moment the key goes down instead.
-- MIDI works once you choose *Connect MIDI* in the commands: notes with velocity (its curve set by
+- MIDI works once you choose *Connect MIDI* in the commands (each input can be turned off in the Controller drawing): notes with velocity (its curve set by
   `master` `velocity`), aftertouch (`modulation pressure`), pitch bend (range set by
-  `master` `bend`), the sustain pedal, pads on channel 10 (`pad 1` to
-  `pad 16`, held like chord keys) and knobs (`cc 74` with `controls cutoff`
+  `master` `bend`), the sustain pedal, pads (`pad 1`, `pad 2`..., held like chord keys:
+  channel 10 notes 36-51, the EP-133's own pads, or pads learned in the Controller drawing) and knobs (`cc 74` with `controls cutoff`
   drives a variable across its range). A MIDI key can be a chord key by its
   note (`key c1` with `chord minor`), and so can a button that sends a CC
   (`cc 20` with `chord minor7`), so a controller alone can play chords.

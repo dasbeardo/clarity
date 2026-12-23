@@ -1224,7 +1224,8 @@ const TRIGGER_SCHEMAS = {
   }
 };
 
-// A controller pad (MIDI channel 10, numbered from 1) acts like a held key:
+// A controller pad (numbered from 1: MIDI channel 10, notes 36-51, unless its
+// drawing in src/controllers/ says otherwise) acts like a held key:
 // hold it to pick a chord, play mode or pitch shift for the notes you play
 // A named instrument owns its oscillators and can override single stages
 // of the master envelope. Output level and tempo stay on master. A loop
@@ -1244,7 +1245,7 @@ TRIGGER_SCHEMAS.instrument = {
 TRIGGER_SCHEMAS.pad = {
   ...TRIGGER_SCHEMAS.key,
   description: 'A MIDI controller pad, numbered from 1: held, it works like a key section',
-  validateName: integerIn(1, 16),
+  validateName: integerIn(1, 64),
   attributes: Object.fromEntries(Object.entries(TRIGGER_SCHEMAS.key.attributes)
     .map(([name, attr]) => [name, { ...attr }])),
 };

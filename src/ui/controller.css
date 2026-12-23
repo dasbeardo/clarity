@@ -58,13 +58,24 @@
 .ctl-status { min-height: 1.4em; color: var(--text); }
 .ctl-help { color: var(--text-faint); margin: 0; }
 
+/* Each input on or off, and learning pads: plain words, underlined when on */
+.ctl-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+}
+.ctl-inputs:empty { display: none; }
+
 .ctl-banks {
   display: flex;
   gap: var(--space-3);
   min-height: 1.6em;
 }
 
-.ctl-banks button {
+.ctl-banks button,
+.ctl-inputs button {
   font: inherit;
   background: none;
   border: none;
@@ -74,7 +85,8 @@
   cursor: pointer;
 }
 
-.ctl-banks button[aria-pressed="true"] {
+.ctl-banks button[aria-pressed="true"],
+.ctl-inputs button[aria-pressed="true"] {
   color: var(--text);
   border-bottom-color: var(--text);
 }
