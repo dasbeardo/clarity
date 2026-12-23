@@ -158,7 +158,11 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
         case 'off': s.noteOff(c[1], c[2], c[3] ?? Infinity); break;
         case 'stop': s.stop(c[1], c[2]); break;
         case 'glide': s.glide(c[1], c[2], c[3], c[4]); break;
-        case 'unschedule': s.unschedule(c[1], c[2]); break;
+        case 'unschedule':
+          // The page clock can already be past a start still in our queue.
+          // Only that start needs an acknowledgement. A playing note fades.
+          if (s.unschedule(c[1], c[2])) this.port.postMessage({ ended: [c[1]] });
+          break;
         case 'sample': try { s.setSample(c[1], c[2], c[3]); } catch (e) { /* a bad slot or rate: it stays silent */ } break;
         case 'clearSample': s.clearSample(c[1]); break;
         case 'bend': s.setBend(c[1]); break;

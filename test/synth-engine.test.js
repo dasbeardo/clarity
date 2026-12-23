@@ -213,6 +213,56 @@ describe('The synth engine', () => {
     expect(engine.voices.has(later.id)).toBe(false);
   });
 
+  it('reaps a cancelled start exactly once, including a cut that races the first render', async () => {
+    let Processor;
+    vi.stubGlobal('sampleRate', 48000);
+    vi.stubGlobal('currentFrame', 48000);
+    vi.stubGlobal('AudioWorkletProcessor', class { constructor() { this.port = {}; } });
+    vi.stubGlobal('registerProcessor', (name, ctor) => { if (name === 'hotmix-synth') Processor = ctor; });
+    try {
+      await import('../src/engine/dsp/worklet.js');
+      for (const sounding of [false, true]) {
+        const { engine, ctx } = setup(SIMPLE);
+        const node = new Processor();
+        const ended = [];
+        const render = () => {
+          const left = new Float32Array(128);
+          node.process([], [[left, new Float32Array(128)]]);
+          globalThis.currentFrame += 128;
+          return left.some(x => x !== 0);
+        };
+        ctx.currentTime = globalThis.currentFrame / ctx.sampleRate;
+        const handle = engine.noteOn(60);
+        const [voice] = voicesOf(engine, handle);
+        const host = engine._synthHost;
+        host.node.port.postMessage = data => node.port.onmessage({ data });
+        node.port.postMessage = data => {
+          ended.push(...data.ended);
+          host._receive(data);
+        };
+        if (sounding) {
+          host.flush();
+          expect(render()).toBe(true);
+          ctx.currentTime = globalThis.currentFrame / ctx.sampleRate;
+        }
+        // The cut was scheduled before this note. The page clock has
+        // already reached it while the worklet may still have it queued.
+        engine.allOff({ when: voice.startTime - 0.001 });
+        host.flush();
+        if (sounding) expect(host.notes.has(voice.synthId)).toBe(true);
+        expect(render()).toBe(sounding);
+        for (let i = 0; i < 4; i++) render();
+        expect(ended).toEqual([voice.synthId]);
+        expect(engine.voices.size).toBe(0);
+        expect(host.notes.size).toBe(0);
+        expect(host.slots.get(voice.slotKey).live).toBe(0);
+        host.dispose();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('brings a booked release forward, and can take that back', () => {
     const { engine } = setup(SIMPLE);
     const voice = engine.voices.get(engine.voiceOn('c4', 261.6));

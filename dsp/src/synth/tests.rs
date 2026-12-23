@@ -468,7 +468,10 @@ fn a_release_can_be_shortened_and_a_queued_start_taken_back() {
     let mut ended = [0u32; 4];
     assert_eq!(s.take_ended(&mut ended), 1);
     s.note_on(2, 0, 220.0, 1.0, 100.0, 60.0, 4800, Overrides::none());
-    s.unschedule(2, 1);
+    assert!(!s.unschedule(2, 2)); // release only
+    assert!(!s.unschedule(3, 15)); // another note
+    assert!(s.unschedule(2, 1));
+    assert!(!s.unschedule(2, 1)); // already cancelled
     let (l, _) = render(&mut s, 4800);
     assert_eq!(peak(&l), 0.0);
 }

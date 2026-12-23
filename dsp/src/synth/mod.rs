@@ -363,11 +363,16 @@ impl Synth {
 
     /// Take back events still queued for note `id`: mask 1 its start, 2 its
     /// release, 4 a stop, 8 a glide (a cancelled arpeggio step; a release
-    /// booked early and then withdrawn)
-    pub fn unschedule(&mut self, id: u32, mask: u32) {
+    /// booked early and then withdrawn). Return true if a queued start was
+    /// removed. A voice already sounding must still finish its fade.
+    pub fn unschedule(&mut self, id: u32, mask: u32) -> bool {
+        let mut pending = false;
         self.events.retain(|e| {
             let bit = match e.action {
-                Action::On { .. } => 1,
+                Action::On { .. } => {
+                    pending |= e.id == id;
+                    1
+                }
                 Action::Off { .. } => 2,
                 Action::Stop => 4,
                 Action::Glide { .. } => 8,
@@ -380,6 +385,7 @@ impl Synth {
             }
             !remove
         });
+        pending && mask & 1 != 0
     }
 
     /// Fade note `id` out in 8 ms and end it

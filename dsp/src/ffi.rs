@@ -376,6 +376,12 @@ pub unsafe extern "C" fn synth_unschedule(s: *mut Synth, id: u32, mask: u32) {
     (*s).unschedule(id, mask);
 }
 
+/// As synth_unschedule, returning 1 only if a pending start was removed.
+#[no_mangle]
+pub unsafe extern "C" fn synth_unschedule_checked(s: *mut Synth, id: u32, mask: u32) -> u32 {
+    (*s).unschedule(id, mask) as u32
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn synth_stop(s: *mut Synth, id: u32, frame: f64) {
     (*s).stop(id, frame.max(0.0) as u64);

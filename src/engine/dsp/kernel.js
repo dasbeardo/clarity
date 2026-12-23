@@ -382,9 +382,10 @@ export class Synth extends Native {
     kernel().synth_note_off(this.ptr, id, frame, maxRelease);
   }
 
-  /** Take back queued events for note `id` (mask: 1 start, 2 release, 4 stop, 8 glide) */
+  /** Take back queued events (mask: 1 start, 2 release, 4 stop, 8 glide).
+   * Returns true only when the note's start was removed. */
   unschedule(id, mask = 15) {
-    kernel().synth_unschedule(this.ptr, id, mask);
+    return !!kernel().synth_unschedule_checked(this.ptr, id, mask);
   }
 
   stop(id, frame = this.frame) {
