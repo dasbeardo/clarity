@@ -39,6 +39,7 @@ import { toggleCheatsheet } from './ui/cheatsheet.js';
 import { toggleHelp } from './ui/help.js';
 import { initClaudePanel } from './ui/claude-panel.js';
 import { readoutHTML, chordHTML, fitChordSize } from './ui/readout.js';
+import { setupMediaSession } from './ui/media-session.js';
 import { tempoOf } from './engine/resolve.js';
 import { initTheme, themeCommands, themeIsDark, currentTheme, onThemeApplied, setClassicLook, nightOn, setNight } from './ui/themes.js';
 import { mountWordmarks } from './ui/wordmark.js';
@@ -470,6 +471,9 @@ function sequencerChordLabels() {
   return (sequencer?.events ?? []).filter(e => e.chord)
     .map(e => e.pitch.replace(/-?\d+$/, '') + ' ' + e.chord);
 }
+// The lock screen's media control (src/ui/media-session.js)
+let mediaSession = null;
+
 function updateNoteDisplay() {
   const noteDisplayText = document.getElementById('note-display-text');
   if (!noteDisplayText || !audioEngine) return;
@@ -481,6 +485,7 @@ function updateNoteDisplay() {
   });
   if (html === lastNoteDisplay) return;
   lastNoteDisplay = html;
+  mediaSession?.update();
   // At rest the readout shows master's chord, if it names one, quietly
   noteDisplayText.innerHTML = html === '--' ? (masterChordHTML() || '<span class="note-idle">--</span>') : html;
   fitChord(noteDisplayText);
@@ -1788,6 +1793,12 @@ document.addEventListener('DOMContentLoaded', () => {
     wireTopBar();
     wireFileDrop();
     connectMIDIIfAllowed();
+    mediaSession = setupMediaSession({
+      getContext: () => audioContext,
+      isSounding: () => (audioEngine?.activeVoiceInfo().length ?? 0) > 0 || !!sequencer?.running,
+      getName: () => library.current() || fileName,
+      stop: stopAllNotes,
+    });
     initLayout({
       starters: PRESETS.map(preset => ({
         name: preset.name,
