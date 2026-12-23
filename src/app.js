@@ -1276,7 +1276,7 @@ async function startRecording() {
   const current = recording;
   startPcmCapture(audioContext, audioEngine.masterGain).then((pcm) => {
     if (recording === current) current.pcm = pcm;
-    else pcm?.stop(); // stopped before the capture was ready
+    else return pcm?.stop({ discard: true }); // stopped before the capture was ready
   }).catch(() => {});
   const tick = () => holdStatus(`recording ${formatElapsed(performance.now() - current.started)}`, {
     label: 'stop', run: () => askRecordingFormat(),

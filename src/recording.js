@@ -36,7 +36,7 @@ export function startTake(recorder) {
     async stop(format, pcm) {
       if (recorder.state !== 'inactive') recorder.stop();
       try {
-        const captured = await pcm?.stop();
+        const captured = await pcm?.stop({ discard: format !== 'wav' });
         if (format === 'wav' && captured?.channels[0]?.length) {
           const bytes = encodeWav(captured.channels, captured.sampleRate);
           return new Blob([bytes], { type: 'audio/wav' });
@@ -103,15 +103,23 @@ export function joinBlocks(blocks, channelCount = 2) {
 
 const WORKLET = `
 class HotmixPcmTap extends AudioWorkletProcessor {
-  constructor() { super(); this.on = true; this.port.onmessage = () => { this.on = false; }; }
+  constructor() {
+    super();
+    this.on = true;
+    this.port.onmessage = () => {
+      this.on = false;
+      this.port.postMessage('stopped');
+    };
+  }
   process(inputs) {
+    if (!this.on) return false;
     const input = inputs[0];
     if (input && input.length) {
       const left = input[0].slice();
       const right = (input[1] || input[0]).slice();
       this.port.postMessage([left, right], [left.buffer, right.buffer]);
     }
-    return this.on;
+    return true;
   }
 }
 registerProcessor('hotmix-pcm-tap', HotmixPcmTap);
@@ -121,8 +129,9 @@ const tapLoaded = new WeakSet();
 
 /**
  * Start capturing `source` (an AudioNode) as raw samples. Resolves to
- * { stop() → { channels, sampleRate } }, or null where the browser
- * can't capture.
+ * a tap or null. Await tap.stop() for { channels, sampleRate } or null
+ * if the tap failed. Pass { discard: true } to release a compressed take
+ * without waiting for or joining the PCM blocks.
  */
 export async function startPcmCapture(ctx, source) {
   const blocks = [];
@@ -136,13 +145,33 @@ export async function startPcmCapture(ctx, source) {
       const node = new AudioWorkletNode(ctx, 'hotmix-pcm-tap', {
         numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit',
       });
-      node.port.onmessage = (e) => blocks.push(e.data);
+      // Blocks posted by the renderer can still be queued on a busy page
+      // at stop time. Its final message shares their port and follows them.
+      let finish;
+      const drained = new Promise(resolve => { finish = resolve; });
+      node.port.onmessage = (e) => {
+        if (e.data === 'stopped') finish(true);
+        else blocks.push(e.data);
+      };
+      node.onprocessorerror = () => finish(false);
       source.connect(node);
       return {
-        stop() {
-          node.port.postMessage('stop');
-          try { source.disconnect(node); } catch (e) { /* already gone */ }
-          return { channels: joinBlocks(blocks), sampleRate: ctx.sampleRate };
+        async stop({ discard = false } = {}) {
+          let timeout;
+          try {
+            node.port.postMessage('stop');
+            if (discard) return null;
+            // A suspended context may never acknowledge. Keep the browser
+            // recording available instead of saving a truncated WAV.
+            timeout = setTimeout(() => finish(false), 1000);
+            if (!await drained) return null;
+            return { channels: joinBlocks(blocks), sampleRate: ctx.sampleRate };
+          } finally {
+            clearTimeout(timeout);
+            node.port.onmessage = null;
+            node.onprocessorerror = null;
+            try { source.disconnect(node); } catch (e) { /* already gone */ }
+          }
         },
       };
     } catch (e) {
@@ -158,8 +187,9 @@ export async function startPcmCapture(ctx, source) {
   source.connect(node);
   node.connect(ctx.destination); // silent: it writes nothing to its output
   return {
-    stop() {
+    stop({ discard = false } = {}) {
       try { source.disconnect(node); node.disconnect(); } catch (e) { /* already gone */ }
+      if (discard) return null;
       return { channels: joinBlocks(blocks), sampleRate: ctx.sampleRate };
     },
   };
