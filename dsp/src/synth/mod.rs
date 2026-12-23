@@ -226,9 +226,17 @@ impl Synth {
         if slot >= MAX_PATCHES {
             return;
         }
-        let glide = self.patches[slot].same_shape(&patch) && self.voices.iter().any(|v| v.active && v.slot == slot);
+        let old = &self.patches[slot];
+        let glide = old.same_shape(&patch) && self.voices.iter().any(|v| v.active && v.slot == slot);
+        if patch.oscs.len() < old.oscs.len() || patch.mods.len() < old.mods.len() {
+            // A removed oscillator no longer advances its envelope. Stop
+            // waiting for it, even if the patch grows again before render.
+            for voice in self.voices.iter_mut().filter(|v| v.active && v.slot == slot) {
+                voice.osc_count = voice.osc_count.min(patch.oscs.len());
+                voice.mod_count = voice.mod_count.min(patch.mods.len());
+            }
+        }
         self.lives[slot].set(&patch, glide);
-        // A note started under a patch with fewer parts reads only those
         self.patches[slot] = patch;
     }
 

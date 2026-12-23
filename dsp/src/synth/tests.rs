@@ -202,6 +202,52 @@ fn unison_spreads_pitch_and_places_copies_across_the_field() {
 }
 
 #[test]
+fn a_smaller_patch_keeps_the_remaining_envelope_and_ends_once() {
+    // Remove one oscillator during sustain, then repeat during release.
+    for edit_at in [6600, 7500] {
+        let mut s = Synth::new(SR, 1);
+        s.set_patch(0, patch(vec![osc(Wave::Sine), osc(Wave::Square)]));
+        s.note_on(7, 0, 440.0, 1.0, 100.0, 69.0, 0, Overrides::none());
+        s.note_off(7, 7200, f64::INFINITY);
+        render(&mut s, edit_at);
+        s.set_patch(0, patch(vec![osc(Wave::Sine)]));
+        let (tail, _) = render(&mut s, 8400 - edit_at);
+        assert!(peak(&tail) > 0.1);
+        assert_eq!(s.active_voices(), 1);
+        let (end, _) = render(&mut s, 2400);
+        assert_eq!(peak(&end[1300..]), 0.0);
+        assert_eq!(s.active_voices(), 0);
+        let mut ended = [0; 2];
+        assert_eq!(s.take_ended(&mut ended), 1);
+        assert_eq!(ended[0], 7);
+    }
+}
+
+#[test]
+fn restoring_removed_parts_only_affects_new_notes() {
+    let mut s = Synth::new(SR, 1);
+    let mut tone = osc(Wave::Sine);
+    tone.envelope.sustain = 1.0;
+    let mut rich = patch(vec![tone, tone]);
+    rich.mods.push(ModPatch { kind: ModKind::Velocity, wave: 0, rate: 0.0, depth: 100.0, envelope: Adsr::default() });
+    rich.routes.push(Route { source: 0, target: Target::Osc(0, OscParam::Volume), unit: Unit::Percentage, amount: 1.0 });
+    s.set_patch(0, rich.clone());
+    s.note_on(1, 0, 100.0, 1.0, 127.0, 60.0, 0, Overrides::none());
+    render(&mut s, 9600);
+    // Remove and restore between render calls. The old velocity route
+    // and second oscillator must not resume on the surviving note.
+    s.set_patch(0, patch(vec![tone]));
+    s.set_patch(0, rich);
+    let (held, _) = render(&mut s, 960);
+    assert!((peak(&held[128..]) - 1.0).abs() < 0.01);
+    s.note_off(1, s.frame(), f64::INFINITY);
+    render(&mut s, 3600);
+    s.note_on(2, 0, 100.0, 1.0, 127.0, 60.0, s.frame(), Overrides::none());
+    let (new, _) = render(&mut s, 9600);
+    assert!((peak(&new[6000..]) - 3.0).abs() < 0.01);
+}
+
+#[test]
 fn typed_edits_glide_while_notes_sound() {
     let mut s = Synth::new(SR, 1);
     let mut p = osc(Wave::Square);

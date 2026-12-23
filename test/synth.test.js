@@ -63,6 +63,27 @@ describe('the Rust synth', () => {
     expect(synth.takeEnded()).toEqual([42]);
   });
 
+  it('reaps a note after one of its oscillators is removed, leaving other slots alone', () => {
+    const synth = new Synth(SR);
+    const pair = { oscillators: [square(), square()] };
+    synth.setPatch(pair, 0);
+    synth.setPatch(pair, 1);
+    synth.noteOn(1, 100, { slot: 0 });
+    synth.noteOn(2, 100, { slot: 1 });
+    render(synth, 19200);
+    synth.setPatch({ oscillators: [square()] }, 0);
+    synth.noteOff(1);
+    const { l } = render(synth, 6000);
+    expect(synth.takeEnded()).toEqual([1]);
+    expect(synth.active).toBe(1);
+    expect(peak(l.subarray(5000))).toBeCloseTo(2 * 0.4 * SQUARE, 2);
+    synth.noteOff(2);
+    render(synth, 6000);
+    expect(synth.takeEnded()).toEqual([2]);
+    expect(synth.active).toBe(0);
+    synth.free();
+  });
+
   it('moves controls by the same units as the JS engine', () => {
     // An lfo (square, so it holds still for half a cycle) of depth 30 on
     // detune, in cents, amount 2: up 60 cents
