@@ -370,7 +370,7 @@ export class Synth extends Native {
       const data = overrides instanceof Float32Array ? overrides : encodeOverrides(overrides);
       const buf = this.buffers[3];
       len = Math.min(data.length, buf.n);
-      buf.view.set(data.subarray(0, len));
+      buf.view.set(len === data.length ? data : data.subarray(0, len));
       ptr = buf.ptr;
     }
     k.synth_note_on(this.ptr, id, slot, frequency, gain, velocity, midi, frame, ptr, len);
@@ -414,8 +414,9 @@ export class Synth extends Native {
     for (let start = 0; start < outL.length; start += BLOCK) {
       const n = Math.min(BLOCK, outL.length - start);
       k.synth_render(this.ptr, l.ptr, r.ptr, n);
-      outL.set(l.view.subarray(0, n), start);
-      outR.set(r.view.subarray(0, n), start);
+      // Read the current Wasm views after rendering. Only a partial block needs a slice.
+      outL.set(n === BLOCK ? l.view : l.view.subarray(0, n), start);
+      outR.set(n === BLOCK ? r.view : r.view.subarray(0, n), start);
     }
   }
 }
