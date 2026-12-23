@@ -1,0 +1,640 @@
+{
+  "rev": {
+    "base": "1788b75201def7782bd0ec53dc6fee18e82955ba",
+    "lean": "35382cecdb8514f0d24cdebb895f1ce76ba1fa8c",
+    "player": "9907ba9089acbf0ac16e75ed6f8983318dd4f8ab"
+  },
+  "matchedChannelValues": 10938408,
+  "frames": 5469204,
+  "changedPhrasesAgainstBase": [
+    "filament",
+    "lift"
+  ],
+  "general": [
+    {
+      "kind": "Linden",
+      "rate": 44100,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        81
+      ]
+    },
+    {
+      "kind": "sine",
+      "rate": 44100,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "sample",
+      "rate": 44100,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "triangle",
+      "rate": 44100,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "pulse",
+      "rate": 44100,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "square",
+      "rate": 44100,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "sawtooth",
+      "rate": 44100,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "Linden",
+      "rate": 48000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        81
+      ]
+    },
+    {
+      "kind": "sine",
+      "rate": 48000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "sample",
+      "rate": 48000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "triangle",
+      "rate": 48000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "pulse",
+      "rate": 48000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "square",
+      "rate": 48000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "sawtooth",
+      "rate": 48000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "Linden",
+      "rate": 96000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        81
+      ]
+    },
+    {
+      "kind": "sine",
+      "rate": 96000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "sample",
+      "rate": 96000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "triangle",
+      "rate": 96000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "pulse",
+      "rate": 96000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "square",
+      "rate": 96000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    },
+    {
+      "kind": "sawtooth",
+      "rate": 96000,
+      "total": 159384,
+      "changed": 0,
+      "relative": 0,
+      "max": 0,
+      "ended": [
+        1,
+        2,
+        81
+      ]
+    }
+  ],
+  "high": [
+    {
+      "rate": 44100,
+      "wave": "sawtooth",
+      "copies": 1,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 44100,
+      "wave": "sawtooth",
+      "copies": 8,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 44100,
+      "wave": "square",
+      "copies": 1,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 44100,
+      "wave": "square",
+      "copies": 8,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 44100,
+      "wave": "pulse",
+      "copies": 1,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 44100,
+      "wave": "pulse",
+      "copies": 8,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 48000,
+      "wave": "sawtooth",
+      "copies": 1,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 48000,
+      "wave": "sawtooth",
+      "copies": 8,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 48000,
+      "wave": "square",
+      "copies": 1,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 48000,
+      "wave": "square",
+      "copies": 8,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 48000,
+      "wave": "pulse",
+      "copies": 1,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 48000,
+      "wave": "pulse",
+      "copies": 8,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 96000,
+      "wave": "sawtooth",
+      "copies": 1,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 96000,
+      "wave": "sawtooth",
+      "copies": 8,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 96000,
+      "wave": "square",
+      "copies": 1,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 96000,
+      "wave": "square",
+      "copies": 8,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 96000,
+      "wave": "pulse",
+      "copies": 1,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    },
+    {
+      "rate": 96000,
+      "wave": "pulse",
+      "copies": 8,
+      "total": 120408,
+      "different": 0,
+      "max": 0,
+      "relativeRms": 0
+    }
+  ],
+  "music": [
+    {
+      "name": "filament",
+      "notes": 24,
+      "seconds": 10,
+      "values": 960000,
+      "differences": 114228,
+      "deltaDb": -52.927120881661864,
+      "previousToCurrentDifferences": 0,
+      "levels": [
+        {
+          "peak": 0.3414587676525116,
+          "rms": 0.06502826607825757
+        },
+        {
+          "peak": 0.34208038449287415,
+          "rms": 0.06502588613734818
+        }
+      ],
+      "trimDb": [
+        -0.26204348160832347,
+        -0.26172558473637925
+      ],
+      "targetRmsDb": -24,
+      "identicalWav": false
+    },
+    {
+      "name": "lift",
+      "notes": 19,
+      "seconds": 10.5,
+      "values": 1008000,
+      "differences": 266482,
+      "deltaDb": -36.103009610890055,
+      "previousToCurrentDifferences": 0,
+      "levels": [
+        {
+          "peak": 0.7940237522125244,
+          "rms": 0.20908527307129748
+        },
+        {
+          "peak": 0.7933838367462158,
+          "rms": 0.20872935010413665
+        }
+      ],
+      "trimDb": [
+        -10.40646888695022,
+        -10.391670418018087
+      ],
+      "targetRmsDb": -24,
+      "identicalWav": false
+    },
+    {
+      "name": "linden",
+      "notes": 24,
+      "seconds": 9,
+      "values": 864000,
+      "differences": 0,
+      "deltaDb": null,
+      "previousToCurrentDifferences": 0,
+      "levels": [
+        {
+          "peak": 0.6740471720695496,
+          "rms": 0.1106395648653125
+        },
+        {
+          "peak": 0.6740471720695496,
+          "rms": 0.1106395648653125
+        }
+      ],
+      "trimDb": [
+        -4.878209181329985,
+        -4.878209181329985
+      ],
+      "targetRmsDb": -24,
+      "identicalWav": true
+    },
+    {
+      "name": "wire",
+      "notes": 32,
+      "seconds": 8.5,
+      "values": 816000,
+      "differences": 0,
+      "deltaDb": null,
+      "previousToCurrentDifferences": 0,
+      "levels": [
+        {
+          "peak": 0.43611857295036316,
+          "rms": 0.1083949332183013
+        },
+        {
+          "peak": 0.43611857295036316,
+          "rms": 0.1083949332183013
+        }
+      ],
+      "trimDb": [
+        -4.700179642799918,
+        -4.700179642799918
+      ],
+      "targetRmsDb": -24,
+      "identicalWav": true
+    },
+    {
+      "name": "shoal",
+      "notes": 16,
+      "seconds": 10,
+      "values": 960000,
+      "differences": 0,
+      "deltaDb": null,
+      "previousToCurrentDifferences": 0,
+      "levels": [
+        {
+          "peak": 0.48791950941085815,
+          "rms": 0.0809152018459522
+        },
+        {
+          "peak": 0.48791950941085815,
+          "rms": 0.0809152018459522
+        }
+      ],
+      "trimDb": [
+        -2.160602436595072,
+        -2.160602436595072
+      ],
+      "targetRmsDb": -24,
+      "identicalWav": true
+    },
+    {
+      "name": "hull",
+      "notes": 20,
+      "seconds": 8.5,
+      "values": 816000,
+      "differences": 0,
+      "deltaDb": null,
+      "previousToCurrentDifferences": 0,
+      "levels": [
+        {
+          "peak": 0.40408703684806824,
+          "rms": 0.13267015632276086
+        },
+        {
+          "peak": 0.40408703684806824,
+          "rms": 0.13267015632276086
+        }
+      ],
+      "trimDb": [
+        -6.455464817199123,
+        -6.455464817199123
+      ],
+      "targetRmsDb": -24,
+      "identicalWav": true
+    }
+  ]
+}

@@ -16,12 +16,12 @@ Local review for Nick Pyati’s [Hot Mix at 1788b75](https://github.com/npyati/c
 
 ## Selection rules for a maintainer or coding agent
 
-Use the offline **Hot-Mix-Repairs.html** for a selection, or consult [the 17 refreshed repairs](../repairs/README.md). Changes to timing, samples, choice variables and effects in this upstream revision require the refreshed patches. Earlier bundles target `718d366`. Preserve historical measurements in their original notes.
+Choose changes from the [commit map](../PORTING.md), or consult [the 17 refreshed repairs](../repairs/README.md). Changes to timing, samples, choice variables and effects in this upstream revision require the refreshed patches. Earlier bundles target `718d366`. Preserve historical measurements in their original notes.
 
-1. Start from a clean test branch on the listed base. On a newer revision check which problems are already fixed. Apply only changes you want. The selector includes dependencies and composes adjacent Rust changes in the tested order.
+1. Start from a clean test branch on the listed base. On a newer revision check which problems are already fixed. Apply only changes you want. Check the listed dependencies before combining adjacent Rust changes.
 2. Read the selected patch. Use `git apply --stat path/to/file.patch`, then `git apply --check path/to/file.patch`. If clean, use `git apply path/to/file.patch`. Stop and inspect any failure before porting a change.
 3. Install the locked packages. For a rebuild selection use Rust with `wasm32-unknown-unknown`, run `npm run build:dsp`, then `cargo test --manifest-path dsp/Cargo.toml`. Keep the regenerated `src/engine/dsp/kernel.wasm.js` with the corresponding source change. Avoid copying this file from a later commit since it contains every earlier Rust pick.
-4. Run `npm test` and `npm run build`. Verify against the listening examples. For a separate downstream commit per selection, apply in the order in the manifest. For adjacent changes use the correct context for the already selected picks. The guide handles this when generating a combined patch.
+4. Run `npm test` and `npm run build`. Verify against the listening examples. Make separate downstream commits in the listed order. For adjacent changes check the surrounding code against the already selected picks.
 
 ## Results and decisions
 
@@ -79,4 +79,4 @@ npm run build:dsp
 node audit/output/compare-cost.mjs
 ```
 
-The separate upper-register study at local commit `0eb23d1` is excluded from the production selection. Its 23% pulse experiment reduced the measured 9,269 Hz reflection from −43 dB to below −110 dB at a 3,521 Hz fundamental, but median p99 rose from 4.94% to 36.88% of a block for 14 eight-copy voices. Listen to the matched takes before investigating a cheaper implementation.
+The separate upper-register study at local commit `0eb23d1` was an early discarded approach. The [later four-sample study](../oscillators/LEAN.md) uses different code. Its 23% pulse experiment reduced the measured 9,269 Hz reflection from −43 dB to below −110 dB at a 3,521 Hz fundamental, but median p99 rose from 4.94% to 36.88% of a block for 14 eight-copy voices. Listen to the matched takes before investigating a cheaper implementation.

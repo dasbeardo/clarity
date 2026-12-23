@@ -57,12 +57,13 @@ node audit/oscillators/listen.mjs
 - **Timeline.** The command below rotates five builds across five trials per case. It measures 600 blocks per trial, so the glides take half as long as in the moving suite. Extra labels follow the trial count and appear between the first two engines in the output. For two builds just omit the extra labels and use an even trial count.
 - **Muted browser check.** Start Vite on localhost. Open `/audit/oscillators/browser/probe.html` and then the same URL with `?pulse`. Click each test. The downstream worklet inspects the left input, writes zeros to all output channels, checks for silent sustain blocks and non-finite values, and waits for a silent tail and 14 unique ended IDs. It cannot detect device underruns or establish live CPU headroom.
 
-The comparison kit includes a renderer-only patch for the `fast` base. Prepare the `classic` directory in a disposable folder outside any Git working tree so Git applies paths relative to that folder. This label means the optimized Rust renderer with the old edges. The separate Web Audio engine is outside the test.
+This folder includes a [renderer-only patch](renderer.patch) for the `fast` base. Prepare the `classic` directory in a disposable folder outside any Git working tree so Git applies paths relative to that folder. This label means the optimized Rust renderer with the old edges. The separate Web Audio engine is outside the test.
 
 ```sh
 tmp=$(mktemp -d)
+patch="$PWD/audit/oscillators/renderer.patch"
 git archive 782a667 | tar -xf - -C "$tmp"
-(cd "$tmp" && git apply /absolute/path/to/patches/renderer.patch && npm run build:dsp)
+(cd "$tmp" && git apply --check "$patch" && git apply "$patch" && npm run build:dsp)
 mkdir -p "$dir/classic/src/engine"
 cp -R "$tmp/src/engine/dsp" "$dir/classic/src/engine/"
 cp -R "$tmp/dsp" "$dir/classic/"

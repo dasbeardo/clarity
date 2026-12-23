@@ -93,6 +93,6 @@ The original baseline is Nick Pyati’s Hot Mix at `1788b75`. Efficiency ends at
 | `d1ed853` | [Prepare pitch on a control or event boundary](steps.md) | Jump pitch partway through a control step. This is an intermediate implementation. |
 | `e9f6448` | [Render each copy up to that boundary](spans.md) | One sample versus 128, with filters, moving duty and a loop. Only the cursor persists per copy. |
 
-Use the three commits in order on the first highs branch. They include generated kernels for their own parent. On another branch, use the source patches from the kit and regenerate Wasm there. Keep the high correction a separate choice if exact recall of existing patches matters. This work changes no editor controls, .mix format, public API, external dependencies or playback limits.
+Use the three commits in order on the first highs branch. They include generated kernels for their own parent. On another branch, follow the [source-only porting notes](../PORTING.md) and regenerate Wasm there. Keep the high correction a separate choice if exact recall of existing patches matters. This work changes no editor controls, .mix format, public API, external dependencies or playback limits.
 
 [Reproduction instructions](README.md) · [How the high correction works](upper.md)

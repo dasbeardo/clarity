@@ -1,0 +1,221 @@
+--- a/dsp/src/synth/tests.rs
++++ b/dsp/src/synth/tests.rs
+@@ -573,4 +573,218 @@
+     let mut bare = data[..16].to_vec();
+     bare[6] = 0.0;
+     assert!(Patch::decode(&bare).is_none());
++}
++
++#[test]
++fn pressure_waits_for_the_right_strike_and_leaves_with_a_cancelled_one() {
++    let mut s = Synth::new(SR, 1);
++    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
++    for id in 1..=3 {
++        s.note_on(id, 0, 440.0, 1.0, 100.0, 69.0, 257, Overrides::none());
++    }
++    s.set_note_pressure(1, 0.9);
++    s.set_note_pressure(1, 0.6);
++    s.set_note_pressure(2, 1.0);
++    s.unschedule(2, 1);
++    s.note_on(2, 0, 440.0, 1.0, 100.0, 69.0, 257, Overrides::none());
++    assert_eq!(peak(&render(&mut s, 257).0), 0.0);
++    render(&mut s, 1);
++    let pressure = |s: &Synth, id| s.voices.iter().find(|v| v.active && v.id == id).unwrap().pressure;
++    assert_eq!(pressure(&s, 1), 0.6);
++    assert_eq!(pressure(&s, 2), 0.0);
++    assert_eq!(pressure(&s, 3), 0.0);
++    s.set_note_pressure(1, 2.0);
++    assert_eq!(pressure(&s, 1), 1.0);
++}
++
++#[test]
++fn a_smaller_patch_keeps_the_remaining_envelope_and_ends_once() {
++    // Remove one oscillator during sustain, then repeat during release.
++    for edit_at in [6600, 7500] {
++        let mut s = Synth::new(SR, 1);
++        s.set_patch(0, patch(vec![osc(Wave::Sine), osc(Wave::Square)]));
++        s.note_on(7, 0, 440.0, 1.0, 100.0, 69.0, 0, Overrides::none());
++        s.note_off(7, 7200, f64::INFINITY);
++        render(&mut s, edit_at);
++        s.set_patch(0, patch(vec![osc(Wave::Sine)]));
++        let (tail, _) = render(&mut s, 8400 - edit_at);
++        assert!(peak(&tail) > 0.1);
++        assert_eq!(s.active_voices(), 1);
++        let (end, _) = render(&mut s, 2400);
++        assert_eq!(peak(&end[1300..]), 0.0);
++        assert_eq!(s.active_voices(), 0);
++        let mut ended = [0; 2];
++        assert_eq!(s.take_ended(&mut ended), 1);
++        assert_eq!(ended[0], 7);
++    }
++}
++
++#[test]
++fn restoring_removed_parts_only_affects_new_notes() {
++    let mut s = Synth::new(SR, 1);
++    let mut tone = osc(Wave::Sine);
++    tone.envelope.sustain = 1.0;
++    let mut rich = patch(vec![tone, tone]);
++    rich.mods.push(ModPatch { kind: ModKind::Velocity, wave: 0, rate: 0.0, depth: 100.0, envelope: Adsr::default(), ext: ModExt::default() });
++    rich.routes.push(Route { source: 0, target: Target::Osc(0, OscParam::Volume), unit: Unit::Percentage, amount: 1.0 });
++    s.set_patch(0, rich.clone());
++    s.note_on(1, 0, 100.0, 1.0, 127.0, 60.0, 0, Overrides::none());
++    render(&mut s, 9600);
++    // Remove and restore between render calls. The old velocity route
++    // and second oscillator must not resume on the surviving note.
++    s.set_patch(0, patch(vec![tone]));
++    s.set_patch(0, rich);
++    let (held, _) = render(&mut s, 960);
++    assert!((peak(&held[128..]) - 1.0).abs() < 0.01);
++    s.note_off(1, s.frame(), f64::INFINITY);
++    render(&mut s, 3600);
++    s.note_on(2, 0, 100.0, 1.0, 127.0, 60.0, s.frame(), Overrides::none());
++    let (new, _) = render(&mut s, 9600);
++    assert!((peak(&new[6000..]) - 3.0).abs() < 0.01);
++}
++
++#[test]
++fn a_burst_returns_every_completion_without_growing_the_buffer() {
++    let mut s = Synth::new(SR, 1);
++    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
++    let capacity = s.ended.capacity();
++    for id in 1..=512 {
++        s.note_on(id, 0, 220.0, 0.001, 100.0, 60.0, 0, Overrides::none());
++    }
++    render(&mut s, 128);
++    for id in 1..=512 {
++        s.stop(id, 128);
++    }
++    render(&mut s, 512);
++    assert_eq!(s.active_voices(), 0);
++    assert_eq!(s.ended.capacity(), capacity);
++    let mut ended = [0; 512];
++    assert_eq!(s.take_ended(&mut ended), 512);
++    ended.sort_unstable();
++    assert_eq!(ended[..], (1..=512).collect::<Vec<_>>());
++}
++
++#[test]
++fn full_pool_tracks_start_order_even_with_equal_frames_and_descending_ids() {
++    let mut s = Synth::new(SR, 1);
++    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
++    let pool = super::MAX_VOICES as u32;
++    for id in (1..=pool + 3).rev() {
++        s.note_on(id, 0, 220.0, 0.01, 100.0, 60.0, 0, Overrides::none());
++    }
++    render(&mut s, 128);
++    let mut ended = [0; 4];
++    assert_eq!(s.take_ended(&mut ended), 3);
++    assert_eq!(ended[..3], [pool + 3, pool + 2, pool + 1]);
++}
++
++#[test]
++fn overflow_reclaims_fading_voices_before_held_notes() {
++    let mut s = Synth::new(SR, 1);
++    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
++    // The host stops one old note on each start beyond its 64-note limit.
++    // Keep the very first note held to exercise the priority over age.
++    for id in 1..=96 {
++        if id > 64 {
++            s.stop(id - 63, 0);
++        }
++        s.note_on(id, 0, 220.0, 0.01, 100.0, 60.0, 0, Overrides::none());
++    }
++    render(&mut s, 512);
++    assert_eq!(s.active_voices(), 64);
++    let mut ended = [0; 96];
++    let n = s.take_ended(&mut ended);
++    ended[..n].sort_unstable();
++    assert_eq!(ended[..n], (2..=33).collect::<Vec<_>>());
+ }
++
++#[test]
++fn full_queue_keeps_off_and_stop_after_the_start() {
++    for hard in [false, true] {
++        let mut s = Synth::new(SR, 1);
++        s.set_patch(0, patch(vec![osc(Wave::Sine)]));
++        s.note_on(1, 0, 220.0, 0.1, 100.0, 60.0, 0, Overrides::none());
++        render(&mut s, 128);
++        s.note_on(2, 0, 220.0, 0.1, 100.0, 60.0, 512, Overrides::none());
++        for i in 1..super::MAX_EVENTS {
++            s.glide(1, 330.0, 640 + i as u64, 0.1);
++        }
++        s.note_off(1, 1800, f64::INFINITY);
++        if hard {
++            s.stop(2, 1801);
++        } else {
++            s.note_off(2, 1801, f64::INFINITY);
++        }
++        render(&mut s, 1800 - 128);
++        assert_eq!(s.active_voices(), 2);
++        assert!(s.voices.iter().filter(|v| v.active).all(|v| !v.released));
++        render(&mut s, 4096);
++        assert_eq!(s.active_voices(), 0);
++        let mut ended = [0; 3];
++        assert_eq!(s.take_ended(&mut ended), 2);
++        assert!(ended.contains(&1) && ended.contains(&2));
++    }
++}
++
++#[test]
++fn full_queue_keeps_the_pitch_of_a_start_with_glide() {
++    // SynthVoice starts at the previous pitch, then glides to the played
++    // note. Either command can be the one that fills the last slot.
++    for room in [1, 2] {
++        let mut s = Synth::new(SR, 1);
++        s.set_patch(0, patch(vec![osc(Wave::Sine)]));
++        s.note_on(1, 0, 330.0, 0.1, 100.0, 64.0, 0, Overrides::none());
++        render(&mut s, 128);
++        for i in room..super::MAX_EVENTS {
++            s.stop(3 + i as u32, 64000);
++        }
++        s.note_on(2, 0, 220.0, 0.1, 100.0, 69.0, 256, Overrides::none());
++        s.glide(2, 440.0, 256, 0.05);
++        s.note_off(1, 512, f64::INFINITY);
++        let (l, _) = render(&mut s, 12000);
++        assert_eq!(s.active_voices(), 1);
++        assert!((pitch(&l[6000..]) - 440.0).abs() < 0.1);
++    }
++}
++
++#[test]
++fn full_queue_keeps_the_last_pitch_of_a_legato_line() {
++    let mut s = Synth::new(SR, 1);
++    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
++    s.note_on(1, 0, 220.0, 0.1, 100.0, 57.0, 0, Overrides::none());
++    render(&mut s, 128);
++    for i in 2..super::MAX_EVENTS {
++        s.stop(3 + i as u32, 64000);
++    }
++    s.glide(1, 330.0, 256, 0.01);
++    s.glide(1, 440.0, 512, 0.01);
++    s.note_off(1, 12000, f64::INFINITY);
++    let (l, _) = render(&mut s, 11000);
++    assert!((pitch(&l[6000..]) - 440.0).abs() < 0.1);
++    render(&mut s, 4096);
++    assert_eq!(s.active_voices(), 0);
++}
++
++#[test]
++fn full_queue_without_glides_cancels_only_the_target_start() {
++    let mut s = Synth::new(SR, 1);
++    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
++    s.note_on(1, 0, 220.0, 0.1, 100.0, 60.0, 0, Overrides::none());
++    render(&mut s, 128);
++    s.note_on(2, 0, 220.0, 0.1, 100.0, 60.0, 512, Overrides::none());
++    // Fill the remaining slots with unrelated, non-replaceable events.
++    for id in 3..(super::MAX_EVENTS as u32 + 2) {
++        s.stop(id, 9000);
++    }
++    s.note_off(2, 1800, f64::INFINITY);
++    render(&mut s, 4096);
++    let mut ended = [0; 2];
++    assert_eq!(s.take_ended(&mut ended), 1);
++    assert_eq!(ended[0], 2);
++    assert_eq!(s.active_voices(), 1);
++    s.stop(1, s.frame());
++    render(&mut s, 1024);
++    assert_eq!(s.active_voices(), 0);
++    assert_eq!(s.take_ended(&mut ended), 1);
++    assert_eq!(ended[0], 1);
++}

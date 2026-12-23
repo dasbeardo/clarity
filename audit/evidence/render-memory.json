@@ -1,0 +1,41 @@
+{
+  "stock": {
+    "wasm": {
+      "binaryBytes": 90092,
+      "initial": 1114112,
+      "constructed": 2162688,
+      "growth": 1048576
+    },
+    "native": {
+      "bytes": 1040304,
+      "constructionCalls": 727,
+      "audioCalls": 0
+    }
+  },
+  "lean": {
+    "wasm": {
+      "binaryBytes": 98015,
+      "initial": 1114112,
+      "constructed": 2031616,
+      "growth": 917504
+    },
+    "native": {
+      "bytes": 886704,
+      "constructionCalls": 87,
+      "audioCalls": 0
+    }
+  },
+  "current": {
+    "wasm": {
+      "binaryBytes": 103318,
+      "initial": 1114112,
+      "constructed": 2031616,
+      "growth": 917504
+    },
+    "native": {
+      "bytes": 886704,
+      "constructionCalls": 87,
+      "audioCalls": 0
+    }
+  }
+}

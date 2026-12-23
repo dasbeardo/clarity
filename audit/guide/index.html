@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="theme-color" content="#f7f6f0">
+<title>Hot Mix · Engine notes for Nick</title>
+<meta name="description" content="Performance, listening comparisons and reproducible tests for Nick Pyati’s Hot Mix. A review by Corey Bricker.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="guide.css">
+<script src="listen.js" defer></script>
+</head>
+<body>
+<a href="#overview" class="skip">Skip to the review</a>
+<header><div class="wrap mast"><a class="brand" href="#overview"><svg viewBox="0 0 32 24" aria-hidden="true"><path fill="currentColor" d="M0 0h8v24H0z"/><path fill="#007468" d="M11 6h8v18h-8z"/><path fill="#f76128" d="M22 12h8v12h-8z"/></svg>Hot Mix</a><span class="edition">Engine review &nbsp; / &nbsp; 23 Dec 2026</span><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/README.md" class="repo">GitHub ↗</a></div></header>
+
+<main class="wrap" id="overview">
+<div class="intro">
+ <div><h1>Engine notes</h1>
+ <p class="lead">Nick, I’d start with chord balance. The same notes should keep their level when you hit play.</p>
+ <p>With balance on, a Cmaj7 gets twice the gain per note in the loop as it does under your fingers. We traced that jump, then followed a note all the way from the first controller message to the last sample in a WAV.</p>
+ <p class="byline">Hot Mix by <a href="https://github.com/npyati/hotmix">Nick Pyati</a> · Experiments by Corey Bricker<br><a href="../play/">Play Hot Mix</a> &nbsp; · &nbsp; <a href="#tests">10,938,408 sample comparisons</a></p>
+ </div>
+ <figure class="meter" aria-labelledby="meter-title">
+  <figcaption id="meter-title">Time to render one audio block</figcaption>
+  <div class="legend"><span>Original</span><span>Optimized</span><b>100% = deadline</b></div>
+  <div class="marks"><span>0</span><span>50</span><span>100%</span></div>
+  <div class="bars">
+    <div class="run"><b>14 notes <small>48 kHz · Linden</small></b><span style="--v:13.21">13.21%</span><span style="--v:2.64">2.64%</span></div>
+    <div class="run"><b>64 notes held <small>96 kHz · Linden</small></b><span class="over" style="--v:116.73">116.73%</span><span style="--v:25.96">25.96%</span></div>
+    <div class="run"><b>64 notes struck together <small>96 kHz · Linden</small></b><span class="over" style="--v:109.82">109.82%</span><span style="--v:40.21">40.21%</span></div>
+  </div>
+  <p>Lower is better. Median trial p99, 128 frames on an M4 Max. <a href="#speed">How we measured</a></p>
+ </figure>
+</div>
+<nav aria-label="Sections"><a href="#start">Findings</a><a href="#listen">Listen</a><a href="#tests">Tests</a><a href="#speed">Speed</a><a href="#next">Next</a><a href="#code">Code</a></nav>
+
+<section id="start"><div class="side"><span>01 / Playback</span><h2>What we reproduced</h2><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/recheck/README.md">Run the added checks ↗</a></div>
+<div class="body">
+<p class="callout"><strong>Two versions matter here.</strong> We built and timed the changes on <a href="https://github.com/npyati/hotmix/commit/1788b75201def7782bd0ec53dc6fee18e82955ba">1788b75</a>. Your newer <a href="https://github.com/npyati/hotmix/commit/418f2e25214cabecd154bbe7eabdc0325c98cb0f">418f2e2</a> has FM, routing and its own faster path for ordinary voices. We tested the following behaviors against that newer code. Its speed still needs a fresh comparison.</p>
+<h3>01 &nbsp; A chord should keep its level</h3>
+<p>The keyboard divides gain by the square root of the chord size. The loop and preview defaulted to a single note. Our fix carries the full voicing size into each new attack, including notes tied from the last chord. A held note keeps its original gain. Single notes and balance off already agreed.</p>
+<p class="trade"><strong>Listen for</strong> quieter chords in existing arrangements. Keep recorded velocity and external MIDI levels intact. <a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/repairs/chord-balance.md">Chord fix</a></p>
+<h3>02 &nbsp; The first note should know where the wheel is</h3>
+<p>Move the pitch wheel or send pressure before playing. The synth only initializes when it is needed, so the first strike could miss both settings. We give it the current values at startup and keep pressure with a scheduled note until it starts. <a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/repairs/initial-expression.md">First strike</a> · <a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/repairs/queued-pressure.md">Queued notes</a></p>
+<h3>03 &nbsp; Stop recording after the last block arrives</h3>
+<p>A busy page can save a WAV before the audio thread delivers its last samples. In our small test, two blocks became one. The recorder now waits for confirmation and retains the compressed take if WAV capture fails. In a separate browser test on the earlier base, stopping during a 200 ms stall lost a 60 ms tone. Both browsers kept all 2,844 marker samples above the threshold after the fix. A backup may be lossy. Audio played before capture started cannot be recovered. <a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/output/recorder-drain.md">Recording test</a></p>
+<details><summary>What else did the newer revision show?</summary>
+ <p>Nick’s own tests all passed, 1,417 in JavaScript and 49 in Rust. We added 21 checks without changing production code. Two controls passed. Nine JavaScript and ten Rust results differed from the proposed behavior. Seven of those JavaScript cases cover one chord issue.</p>
+ <p>Removing an oscillator could leave a voice active after silence. A queued strike could lose pressure. Other tests deliberately filled the 1,024-event queue, exhausted the voice pool or backed up completion messages. Which voice to steal is a design choice. A growing buffer establishes an allocation, not an audible dropout.</p>
+ <p>The three JavaScript suites containing those checks passed 53 of 62 cases on the new upstream snapshot and 62 of 62 on our integrated version. No changes were merged into upstream.</p>
+ <a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/recheck/browser.patch">JavaScript tests</a> · <a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/recheck/rust.patch">Rust tests</a> · <a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/recheck/README.md">Method and expected results</a>
+</details>
+</div></section>
+
+<section id="listen"><div class="side"><span>02 / Sound</span><h2>The top octave</h2><a href="../six-voices/">Blind listening study ↗</a><a href="../play/">Play the instruments ↗</a></div>
+<div class="body">
+<p>On a rising pulse, listen for a faint whistle that seems to fall. The original waveform folds some high harmonics back into the audible range. We spread each sharp transition over four samples at high pitches. The whistle gets quieter, and some of the brilliance can go with it.</p>
+<div class="player" aria-label="Compare the high-register recordings" role="group">
+ <div class="pieces"><label for="piece">Phrase</label><select id="piece"><option value="filament">Filament</option><option value="lift">First Light · Lift</option></select><span id="clock">0:00 / 0:10</span></div>
+ <div class="wave"><svg viewBox="0 0 640 74" aria-hidden="true" preserveAspectRatio="none"><path id="peaks" d="M2 36.4v1.3M6 13.3v47.3M10 15.5v42.9M14 19.8v34.3M18 24.7v24.7M22 28.7v16.7M26 32.6v8.7M30 35.1v3.7M34 20.8v32.4M38 22.3v29.5M42 9.8v54.3M46 15.1v43.8M50 21.6v30.9M54 25.8v22.3M58 29.0v16.0M62 31.5v10.9M66 34.0v6.0M70 19.7v34.5M74 21.9v30.2M78 2.8v68.4M82 5.8v62.5M86 14.9v44.3M90 21.4v31.2M94 26.6v20.8M98 31.8v10.5M102 33.7v6.5M106 33.3v7.4M110 33.1v7.7M114 16.4v41.1M118 17.3v39.5M122 21.5v30.9M126 27.3v19.4M130 30.5v13.0M134 19.7v34.6M138 20.9v32.3M142 24.2v25.5M146 27.5v19.0M150 10.1v53.8M154 9.7v54.7M158 14.6v44.7M162 20.9v32.3M166 24.9v24.1M170 27.9v18.2M174 30.5v13.0M178 19.3v35.4M182 20.5v32.9M186 11.7v50.7M190 11.9v50.1M194 17.3v39.5M198 22.5v29.0M202 25.7v22.6M206 28.4v17.2M210 31.2v11.6M214 19.7v34.6M218 21.2v31.5M222 4.7v64.6M226 2.0v70.0M230 9.3v55.3M234 17.6v38.9M238 22.1v29.9M242 25.4v23.2M246 28.5v16.9M250 31.0v12.0M254 32.7v8.6M258 33.4v7.1M262 33.5v7.0M266 33.5v7.0M270 33.5v7.0M274 33.5v7.0M278 34.1v5.7M282 35.4v3.1M286 36.4v1.3M290 36.4v1.3M294 34.3v5.4M298 12.0v49.9M302 16.0v42.1M306 20.6v32.8M310 24.7v24.6M314 27.7v18.6M318 30.5v13.0M322 21.2v31.6M326 19.7v34.7M330 22.9v28.1M334 8.9v56.2M338 14.8v44.5M342 20.3v33.5M346 23.3v27.4M350 26.9v20.2M354 30.8v12.5M358 21.9v30.1M362 18.9v36.3M366 24.0v26.1M370 2.0v69.9M374 5.2v63.6M378 14.4v45.1M382 24.0v26.1M386 29.4v15.2M390 33.1v7.8M394 33.1v7.8M398 33.0v8.0M402 33.0v8.0M406 14.5v44.9M410 18.9v36.1M414 25.1v23.8M418 29.8v14.4M422 21.0v32.1M426 19.5v35.0M430 22.9v28.1M434 27.1v19.8M438 30.5v13.0M442 12.5v48.9M446 14.6v44.9M450 20.7v32.5M454 24.2v25.6M458 28.1v17.7M462 31.9v10.1M466 35.0v4.0M470 20.0v33.9M474 20.0v34.0M478 11.7v50.5M482 12.6v48.8M486 18.9v36.2M490 22.6v28.8M494 25.8v22.3M498 29.1v15.9M502 32.3v9.3M506 19.8v34.4M510 22.4v29.2M514 3.5v67.1M518 4.8v64.4M522 18.5v37.1M526 25.8v22.5M530 30.0v13.9M534 30.6v12.8M538 31.3v11.4M542 31.6v10.8M546 31.8v10.4M550 33.1v7.9M554 33.7v6.6M558 34.2v5.6M562 34.2v5.5M566 34.1v5.7M570 34.8v4.5M574 35.6v2.8M578 36.4v1.3M582 36.4v1.3M586 36.4v1.3M590 36.4v1.3M594 36.4v1.3M598 36.4v1.3M602 36.4v1.3M606 36.4v1.3M610 36.4v1.3M614 36.4v1.3M618 36.4v1.3M622 36.4v1.3M626 36.4v1.3M630 36.4v1.3M634 36.4v1.3M638 36.4v1.3"/></svg><i></i><input type="range" min="0" max="10" value="0" step="0.01" aria-label="Position in seconds"></div>
+ <div class="buttons"><button id="play" type="button">Play</button><button type="button" id="a" aria-pressed="true">Original</button><button type="button" id="b" aria-pressed="false">Updated</button></div>
+ <p id="message" role="status">Switch takes while it plays. Both follow the same clock.</p>
+ <noscript><a href="../six-voices/filament0.wav">Original WAV</a> · <a href="../six-voices/filament1.wav">Updated WAV</a></noscript>
+</div>
+<p class="note">Dry synth, matched to −24 dBFS RMS. Original <a href="https://github.com/npyati/hotmix/commit/1788b75201def7782bd0ec53dc6fee18e82955ba">1788b75</a> and updated <a href="https://github.com/dasbeardo/clarity/commit/d1092d2316fd1e9053bd891b533af0964ba86c74">d1092d2</a>. Filament repeats an octave higher. Lift uses Nick’s Plain Lead two octaves up. The numbers below come from dedicated test tones.</p>
+<p>On a 7,043 Hz pulse at 48 kHz, the unwanted 5,742 Hz tone dropped <strong>23.8 dB</strong>. Total energy outside the intended harmonics fell 5.61 dB. Of 63 steady tones, 24 were unchanged and all 39 affected tones had less unwanted energy. A further 36 sweeps checked peaks and releases.</p>
+<p><strong>I’d audition this separately.</strong> The correction changes high saw, square and pulse tones. On one 14-note, eight-copy pulse test, it raised the optimized renderer’s share of the deadline from 2.39% to 3.64%. The original took 5.20% in that same run. <a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/oscillators/LEAN.md">Five-way comparison</a></p>
+<h3>Try it in a song</h3>
+<p><a href="../play/#play=crossing">First Light · Crossing</a> uses the same 48 bars as <a href="../play/#play=first-light">the original</a>. Linden plays keys, Shoal holds the pad, Hull covers bass, Filament takes the melody and Wire Native adds the glints. Levels and reverb also changed. Use <a href="../play/#play=ferry">Night Ferry</a> for a second arrangement.</p>
+</div></section>
+
+<section id="tests"><div class="side"><span>03 / Verification</span><h2>What matched</h2><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/replay.mjs">Replay script ↗</a><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/evidence/exact.json">Raw results ↗</a></div>
+<div class="body">
+<div class="total">10,938,408</div>
+<p class="lead">Individual channel values compared. Zero differences.</p>
+<p>We used the version that already had the new high notes as our reference. Could we make it faster without changing those sounds? We ran identical inputs through <a href="https://github.com/dasbeardo/clarity/commit/35382cecdb8514f0d24cdebb895f1ce76ba1fa8c">that reference</a> and <a href="https://github.com/dasbeardo/clarity/commit/9907ba9089acbf0ac16e75ed6f8983318dd4f8ab">the combined player</a>, then compared the left and right samples before gain matching or WAV conversion.</p>
+<table><thead><tr><th>Dry signal</th><th>Cases</th><th>Values</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/oscillators/check.mjs">Waves, samples and edits</a></td><td>21</td><td>3,347,064</td></tr>
+<tr><td><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/oscillators/high-check.mjs">High notes and bends</a></td><td>18</td><td>2,167,344</td></tr>
+<tr><td><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/music/phrases.mjs">Six musical phrases</a></td><td>6</td><td>5,424,000</td></tr>
+</tbody><tfoot><tr><th>Total</th><th>45</th><th>10,938,408</th></tr></tfoot></table>
+<p>One stereo frame counts twice, once per channel. That gives 5,469,204 frames across 45 cases. The first 39 also checked which audio block reported each note ending, at 44.1, 48 and 96 kHz. The music covered 135 notes over 56.5 seconds at 48 kHz.</p>
+<p>Compared with <em>Nick’s original</em>, four musical phrases matched. Filament and Lift changed as expected. The exact comparison says nothing about untested patches, the master effects or how a phone handles sustained load.</p>
+<p class="note">The integrated branch also passed 1,131 JavaScript and 52 Rust tests. We checked fast taps, three-finger chords, cancellation, song controls and draft recovery in muted Chrome and touch WebKit on a Mac.</p>
+</div></section>
+
+<section id="speed"><div class="side"><span>04 / Performance</span><h2>Where the time went</h2><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/oscillators/ATTACKS.md">Timing methods ↗</a><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/evidence/render-timing.json">All six trials ↗</a></div>
+<div class="body">
+<p>Linden starts eight oscillator layers per note. Five decay to permanent silence within 173 ms. The engine can stop calculating those layers while preserving their release timing. Turning a volume knob to zero is different. That oscillator has to stay in phase in case the player brings it back.</p>
+<p>We also shared tuning and pan data across unison copies, reused full Wasm buffer views, indexed modulation by destination and processed runs of samples up to the next control change or envelope boundary. The synth keeps its sample rate, voice limit and .mix format.</p>
+<h3>Reading the graph</h3>
+<p>Each block of 128 frames has 2.67 ms to finish at 48 kHz, or 1.33 ms at 96 kHz. We rotated three builds through six trials of 600 blocks per workload. The graph shows the median of each build’s six 99th-percentile times. It measures the renderer, stereo copies and note completions in Node 22 on an Apple M4 Max.</p>
+<p class="note">Original 1788b75 vs renderer d1092d2. Percentages are time spent out of the available block, not system CPU. The full app also has to schedule notes, run effects, draw the UI and deliver sound to a device.</p>
+<table><thead><tr><th>Per synth</th><th>Original</th><th>Renderer</th></tr></thead><tbody>
+<tr><td>Native heap, bytes</td><td>1,040,304</td><td>886,704</td></tr>
+<tr><td>Setup allocations</td><td>727</td><td>87</td></tr>
+<tr><td>Wasm growth, KiB</td><td>1,024</td><td>896</td></tr>
+<tr><td>Module, bytes</td><td>90,092</td><td>103,318</td></tr>
+</tbody></table>
+<p class="note">Less working memory, more compiled code. The whole Labs module including the other changes is 108,251 bytes, with 960 KiB of fresh Wasm growth. Native heap and Wasm growth describe separate builds. <a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/evidence/render-memory.json">Memory results</a></p>
+<h3>Where the averages can mislead</h3>
+<p>For 64 moving pulses with eight copies each at 48 kHz, the p99 share fell from 29.88% to 21.43%. Yet the original missed 49 deadlines in 3,600 blocks and the updated renderer missed 52. A longer sweep produced no misses in 7,200 blocks on each of the two later builds. Gliding saws still had outliers.</p>
+<p>In a separate paired test of 64 simultaneous Linden attacks at 96 kHz, median thread CPU time fell about 37% from the previous high-register build. The new version still missed one deadline in 48,000. We can measure late calls here. We can’t infer how many clicks someone would hear on an iPhone.</p>
+<h3>The master bus is a separate decision</h3>
+<p>Moving tremolo before the limiter took a 48 kHz test peak from 1.602 to 0.882 and removed 3,148 over-range values. A 1 ms transient still reached 1.454. With the optional 5 ms lookahead limiter on, all 52 enabled worklet cases stayed at or below −1 dBFS within rounding.</p>
+<p>The limiter is off by default. When enabled, a loud chord can pull down the next soft note. The ceiling covers sample peaks on the loaded worklet paths. The classic fallback, peaks between samples and lossy encoding remain outside that guarantee. <a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/output/README.md">Output tests</a></p>
+</div></section>
+
+<section id="next"><div class="side"><span>05 / Priorities</span><h2>What I’d do next</h2></div>
+<div class="body priorities">
+<h3>Port the small fixes first.</h3><p>Start with chord balance, first-note expression and recording. Check the new routing, MIDI output, slides and parameter locks. Keep each change reversible. Compare older arrangements at matched levels before choosing the new default.</p>
+<h3>Measure both of Nick’s render paths.</h3><p>Run the same phrase through the new plain path and the FM path. Add oscillator links, noise, filters and effects one at a time. Then spend 15 minutes playing and editing on a physical phone. Track late blocks, missing releases, latency and heat.</p>
+<h3>Use new instruments to find the next limit.</h3><p>Keep writing ordinary .mix instruments. <a href="../play/#play=wire">Wire Native</a> already runs inside Hot Mix. Wire 05’s physical model and h1 are separate projects. I’d try the new FM controls first, then consider an optional engine only for a specific sound or gesture we still can’t make.</p>
+</div></section>
+
+<section id="code"><div class="side"><span>06 / GitHub</span><h2>Take what fits</h2><a href="https://github.com/dasbeardo/clarity/tree/cbx/hot-mix-engine">Open the branch ↗</a><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/PORTING.md">Commit map ↗</a></div>
+<div class="body"><p>The fork links all 50 commits behind the player. You can take a single fix without adopting the Labs interface. The <a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/PORTING.md">commit map</a> lists dependencies, what to rebuild and checks for each change. On newer Hot Mix code, start from the tests and port individual changes.</p>
+<details><summary>Which changes belong together?</summary>
+<p><strong>Playing and editing.</strong> A held note keeps its last valid sound when its instrument disappears. Changing a pattern or arrangement can wait for the next cycle while edits to the sound remain live. New notes remember their own key, pressure and velocity through glides and retriggers.</p>
+<p><strong>Voice limits.</strong> Reserve room to report each accepted note’s completion. Prefer fading voices over held ones. When the event queue fills, protect releases and the destination of a pitch slide. These are policies to review, especially with FM routing.</p>
+<p><strong>Effects and recording.</strong> Keep the delay feedback cap in force when a variable changes or an old echo is still ringing. Keep a compressed copy until the WAV is complete. Decide separately whether to change the limiter.</p>
+<p><strong>Browser and touch.</strong> Opening Hot Mix can still work if the browser blocks storage. A quick tap gets a short minimum note after the patch is ready. The first touch that unlocks audio may sound longer. Both changes are independent of the sound design.</p>
+</details>
+<ul class="links">
+<li><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/recheck/README.md">Checks for 418f2e2</a><span>Tests only · JS and Rust</span></li>
+<li><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/repairs/README.md">Playback and live edits</a><span>17 changes</span></li>
+<li><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/output/README.md">Output and recording</a><span>7 changes</span></li>
+<li><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/oscillators/README.md">Oscillators and timing</a><span>Benchmarks and source</span></li>
+<li><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/audit/music/README.md">Scores and instruments</a><span>Editable .mix files</span></li>
+<li><a href="https://github.com/dasbeardo/clarity/blob/cbx/hot-mix-engine/labs/play/README.md">Playable build</a><span>Touch, storage and starters</span></li>
+<li><a href="https://github.com/dasbeardo/clarity/tree/cbx/clarity-picks">Earlier Clarity work</a><span>Fixes, features and comparisons</span></li>
+</ul>
+<details><summary>Review with Claude or another coding agent</summary>
+<p id="prompt">Review https://github.com/dasbeardo/clarity/tree/cbx/hot-mix-engine/audit alongside my current Hot Mix checkout. Read PORTING.md and recheck/README.md. Verify the target revision and reproduce one issue first. Start with chord balance. Keep MIDI velocity, locks, slides, sends, FM and all newer player behavior. Show the smallest source change and its tests. Keep tone changes, limiter and Labs UI separate. Rebuild Wasm from the selected Rust sources if needed. Report any difference or failed check. Do not merge, push or deploy.</p>
+<button type="button" id="copy">Copy review brief</button><span role="status" id="copied"></span></details>
+<p>To repeat the exact comparison from a full Git clone, run <code>node audit/replay.mjs</code>. It uses the three committed kernels, writes to a temporary folder and prints the results. Node 22, Git and tar are enough.</p>
+</div></section>
+<footer><span>Hot Mix by Nick Pyati · Review by Corey Bricker</span><a href="#overview">Back to top ↑</a></footer>
+</main>
+</body></html>

@@ -30,8 +30,8 @@ Local IDs refer to the combined branch. The last column counts passing JavaScrip
 
 ## Combine changes
 
-- Use the offline selector to download a single patch for your selection. Apply it once to a clean branch. Follow the [build and review steps](../output/README.md#selection-rules-for-a-maintainer-or-coding-agent). Source patches omit the generated Wasm. Rebuild once after all Rust changes.
-- The selector pairs repeating pressure with queued pressure. The former sends held pressure with new strikes. The latter preserves messages that arrive ahead of the scheduled start. The host patch alone passes its message tests.
+- Use the [commit map](../PORTING.md) to review a single change and extract its source in a clean checkout. Follow the [build and review steps](../output/README.md#selection-rules-for-a-maintainer-or-coding-agent). Source patches omit the generated Wasm. Rebuild once after all Rust changes.
+- Pair repeating pressure with queued pressure. The former sends held pressure with new strikes. The latter preserves messages that arrive ahead of the scheduled start. The host patch alone passes its message tests.
 - For manual ports, queued pressure shares surrounding code with same-frame steals. Completion storage also touches code near queued pressure. Those are context differences rather than functional dependencies. Review the resulting source and rebuild instead of taking a generated kernel from a different selection.
 
 ## Verify the combined version

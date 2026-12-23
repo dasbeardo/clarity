@@ -33,4 +33,4 @@ node audit/oscillators/listen.mjs
 node audit/oscillators/bench.mjs stock current upper 4
 ```
 
-The oscillator patch includes native tests for the fold, the fundamental, pulse symmetry, both crossover points, overlapping periods and negative frequency. The listening and spectral scripts live in the separate study kit. The standalone change is technically applicable without the four efficiency patches, but the timings here apply to the combined build.
+The oscillator patch includes native tests for the fold, the fundamental, pulse symmetry, both crossover points, overlapping periods and negative frequency. The [listening](listen.mjs) and [spectral](spectrum.mjs) scripts are in this directory. The standalone change is technically applicable without the four efficiency patches, but the timings here apply to the combined build.
