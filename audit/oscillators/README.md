@@ -1,5 +1,7 @@
 # Hot Mix · Oscillator comparisons
 
+For the latest series, see [the attack tests](ATTACKS.md) and [instrument study](../music/README.md).
+
 See [the five builds compared](LEAN.md) for measurements and patch choices. The upper correction deliberately changes three waves compared with stock. Use `edges` for that comparison and `exact` against the previous upper build.
 
 The probes run outside the app. Use Node 22, the locked npm packages and a Rust installation with wasm32-unknown-unknown. Run from the repository root in a disposable checkout. The comparison uses the same Rust compiler on both sides. No audio device or network is needed with dependencies installed.

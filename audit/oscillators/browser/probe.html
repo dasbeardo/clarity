@@ -16,16 +16,23 @@
   import { muted } from './live.js'
   const button = document.querySelector('button')
   const report = document.querySelector('pre')
-  const pulse = new URLSearchParams(location.search).has('pulse')
-  button.textContent = pulse ? 'Test moving pulse' : 'Test Linden'
+  const params = new URLSearchParams(location.search)
+  const repeat = params.has('attack')
+  const pulse = !repeat && params.has('pulse')
+  const expected = repeat ? 384 : 14
+  // Six 400 ms holds. Ignore each partial block at the note boundary.
+  const minHeldBlocks = 6 * (Math.floor(0.4 * 96000 / 128) - 1)
+  if (repeat) document.querySelector('p').textContent = 'Strike 64 notes six times at 96 kHz. The meter discards all audio.'
+  button.textContent = repeat ? 'Test attacks' : pulse ? 'Test moving pulse' : 'Test Linden'
   button.disabled = false
   button.onclick = async () => {
     button.disabled = true
     report.textContent = 'Measuring…'
     try {
-      const data = await muted(pulse)
+      const data = await muted(pulse, repeat)
       const pass = data.gaps === 0 && data.bad === 0 && data.peak > 0 && data.lastPower === 0 &&
-        data.blocks > 400 && data.ended.length === 14 && new Set(data.ended).size === 14
+        data.blocks > 400 && data.ended.length === expected && new Set(data.ended).size === expected &&
+        (!repeat || (data.rate === 96000 && data.blocks >= minHeldBlocks && data.offset === 1))
       report.textContent = (pass ? 'Pass' : 'Review') + '\n' + JSON.stringify(data, null, 2)
     } catch (error) {
       report.textContent = String(error)

@@ -13,7 +13,7 @@ class AuditMeter extends AudioWorkletProcessor {
  constructor(){
   super()
   this.start=0; this.end=0; this.first=-1; this.gaps=0; this.blocks=0; this.peak=0; this.bad=0
-  this.port.onmessage=({data})=>{ this.start=data.start;this.end=data.end }
+  this.port.onmessage=({data})=>{ this.start=data.start;this.end=data.end;this.repeat=data.repeat }
  }
  process(inputs,outputs){
   for(const c of outputs[0]) c.fill(0)
@@ -28,7 +28,12 @@ class AuditMeter extends AudioWorkletProcessor {
     this.peak=Math.max(this.peak,a)
     power+=a*a
   }
-  if(currentFrame>this.start+sampleRate*.10 && currentFrame<this.end){
+  // Repeated attacks hold for 400 ms every 500 ms. Only examine blocks
+  // entirely inside each note, allowing a frame for the initial zero.
+  const age = currentFrame - this.start
+  const into = age % (sampleRate / 2)
+  const held = this.repeat ? into > 0 && into + x.length <= sampleRate * .4 : age > sampleRate * .10
+  if(held && currentFrame<this.end){
     this.blocks++
     if(power===0)this.gaps++
   }
@@ -41,7 +46,7 @@ class AuditMeter extends AudioWorkletProcessor {
 }
 registerProcessor('audit-discard',AuditMeter)`
 
-export async function muted(pulse = false) {
+export async function muted(pulse = false, repeat = false) {
   schemas.initializeChordValues()
   const store = new InstanceStore()
   const parsed = new Parser(schemas, store).parse(linden)
@@ -54,7 +59,7 @@ export async function muted(pulse = false) {
       env: { midi, velocity: 86 },
     })
   const t0 = performance.now()
-  const ctx = new AudioContext({ latencyHint: 'interactive' })
+  const ctx = new AudioContext({ latencyHint: 'interactive', ...(repeat && { sampleRate: 96000 }) })
   const meterURL = URL.createObjectURL(new Blob([meterSource], { type: 'text/javascript' }))
   try {
     await ctx.resume()
@@ -66,32 +71,30 @@ export async function muted(pulse = false) {
     const node = new AudioWorkletNode(ctx, 'hotmix-synth', { numberOfInputs: 0, outputChannelCount: [2] })
     node.connect(meter).connect(ctx.destination)
     const rate = ctx.sampleRate
-    const start = Math.round((ctx.currentTime + 0.25) * rate),
-      end = start + rate * 4
+    const start = Math.round((ctx.currentTime + 0.25) * rate)
+    const strikes = repeat ? 6 : 1
+    const voices = repeat ? 64 : 14
+    const end = start + (repeat ? strikes * rate / 2 : rate * 4)
     const sound = pulse ? {
       drift: 0, oscillators: [{ wave: 'pulse', duty: 50, unison: 8, spread: 9, width: 85, volume: 20 }],
       modulators: [{ kind: 'lfo', rate: 2, depth: 44 }],
       routes: [{ source: 0, target: { oscillator: 0, param: 'duty' }, unit: 'absolute' }],
     } : build(60).patch
     const commands = [['patch', 0, encodePatch(sound)]]
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < voices; i++) {
       const midi = 42 + ((i * 7) % 37)
-      commands.push([
-        'on',
-        i + 1,
-        0,
-        pulse ? 3521 * (1 + i / 10000) : 440 * 2 ** ((midi - 69) / 12),
-        0.02,
-        86,
-        midi,
-        start,
-        pulse ? null : encodeOverrides(build(midi).overrides),
-      ])
-      if (pulse) {
-        commands.push(['glide', i + 1, 7043 + i, start + rate, 0.75])
-        commands.push(['glide', i + 1, 1763 + i, start + 2 * rate, 1.4])
+      const hz = pulse ? 3521 * (1 + i / 10000) : 440 * 2 ** ((midi - 69) / 12)
+      const overrides = pulse ? null : encodeOverrides(build(midi).overrides)
+      for (let n = 0; n < strikes; n++) {
+        const id = n * voices + i + 1
+        const at = start + n * rate / 2
+        commands.push(['on', id, 0, hz, 0.02, 86, midi, at, overrides])
+        if (pulse) {
+          commands.push(['glide', id, 7043 + i, start + rate, 0.75])
+          commands.push(['glide', id, 1763 + i, start + 2 * rate, 1.4])
+        }
+        commands.push(repeat ? ['off', id, at + rate * 0.4, 0.02] : ['off', id, end])
       }
-      commands.push(['off', i + 1, end])
     }
     const ended = []
     let timer
@@ -103,7 +106,7 @@ export async function muted(pulse = false) {
       }
       meter.port.onmessage = ({ data }) => resolve(data)
     })
-    meter.port.postMessage({ start, end })
+    meter.port.postMessage({ start, end, repeat })
     node.port.postMessage(commands)
     const endAt = performance.now() + 3500
     const churn = () => {
