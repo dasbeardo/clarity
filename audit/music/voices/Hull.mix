@@ -1,0 +1,69 @@
+# Hull
+# Play between D1 and D3. Raise bite for a harder pick.
+# Pressure leans into the octave without changing the low end.
+
+variable bite = 43 [0, 100]
+
+oscillator keel
+  wave sine
+  volume 32
+  attack 5
+  decay 420
+  sustain 68
+  release 92
+  pitch 0
+    modulation pull
+
+oscillator rope
+  wave triangle
+  octave 1
+  detune -3
+  volume 11
+    modulation pressure * 0.9
+  attack 7
+  decay 290
+  sustain 37
+  release 84
+
+oscillator skin
+  wave sawtooth
+  filter leather
+  volume 5 + bite * 0.12
+    modulation velocity * 0.75
+  attack 3
+  decay 143
+  sustain 9
+  release 45
+  pitch 0
+    modulation pull
+
+oscillator pin
+  wave sine
+  octave 2
+  pitch 450
+  volume 2 + bite * 0.05
+    modulation velocity
+  attack 3
+  decay 41
+  sustain 0
+  release 25
+
+envelope pull
+  attack 3
+  decay 46
+  sustain 0
+  release 30
+  depth 58
+
+lowpass leather
+  frequency 460 + bite * 6
+    modulation velocity * 0.8
+  resonance 1
+
+master
+  volume 66
+  effect room
+
+reverb room
+  mix 5
+  decay 950

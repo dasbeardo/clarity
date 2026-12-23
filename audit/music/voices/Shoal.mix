@@ -1,0 +1,104 @@
+# Shoal
+# Hold a low triad. Move tide while it sounds.
+# Pressure opens the reed. A harder strike brings it in sooner.
+
+variable tide = 48 [0, 100]
+
+oscillator air
+  wave triangle
+  unison 3
+  spread 11
+  width 92
+  volume 15
+    modulation swell
+  pitch 0
+    modulation wander
+  attack 320
+    modulation velocity * -0.72
+  decay 1450
+  sustain 76
+  release 1180
+
+oscillator reed
+  wave sawtooth
+  filter velvet
+  unison 2
+  spread 17
+  width 76
+  detune -4
+    modulation wander * -0.64
+  volume 3 + tide * 0.08
+    modulation pressure * 0.75
+  attack 850
+    modulation velocity * -0.58
+  decay 1860
+  sustain 67
+  release 1480
+
+oscillator vowel
+  wave sine
+  octave 1
+  unison 2
+  spread 9
+  width 98
+  volume 4
+    modulation swell * -1.2
+  attack 720
+  decay 1490
+  sustain 48
+  release 1730
+
+oscillator silver
+  wave sine
+  octave 1
+  pitch 702
+    modulation wander
+  volume 1 + tide * 0.025
+    modulation swell * 1.9
+  attack 1320
+  decay 1740
+  sustain 37
+  release 1640
+
+oscillator bow
+  wave sine
+  unison 2
+  spread 3
+  width 64
+  volume 7
+    modulation velocity * 0.9
+  attack 49
+  decay 410
+  sustain 0
+  release 210
+  pitch 0
+    modulation draw * -1
+
+envelope draw
+  attack 3
+  decay 96
+  sustain 0
+  release 50
+  depth 16
+
+noise wander
+  rate 0.71
+  depth 5
+
+lfo swell
+  wave sine
+  rate 0.29
+  depth 22
+
+lowpass velvet
+  frequency 620 + tide * 13
+    modulation pressure * 0.85
+  resonance 0.6
+
+master
+  volume 66
+  effect room
+
+reverb room
+  mix 19
+  decay 2400

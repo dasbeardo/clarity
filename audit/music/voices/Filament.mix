@@ -1,0 +1,57 @@
+# Filament
+# Play a short melody, then repeat an octave up.
+# Raise glint to bring out the moving upper pulse.
+
+variable glint = 48 [0, 100]
+
+oscillator foot
+  wave sine
+  volume 17
+  attack 6
+  decay 415
+  sustain 17
+  release 180
+
+oscillator wire
+  wave triangle
+  volume 9
+  detune -3
+  attack 14
+  decay 540
+  sustain 12
+  release 270
+
+oscillator flare
+  wave pulse
+  duty 21
+    modulation arc
+  octave 1
+  volume 1 + glint * 0.08
+    modulation velocity * 0.75
+  attack 5
+  decay 325
+  sustain 9
+  release 123
+
+oscillator light
+  wave pulse
+  duty 33
+    modulation arc * -0.55
+  octave 2
+  detune 4
+  volume 1 + glint * 0.044
+    modulation velocity * 1.5
+  attack 7
+  decay 152
+  sustain 0
+  release 84
+
+envelope arc
+  attack 17
+  decay 180
+  sustain 0
+  release 70
+  depth 18
+
+master
+  volume 68
