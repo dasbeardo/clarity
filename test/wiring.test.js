@@ -446,6 +446,25 @@ describe('Live wiring: AudioParam connections, never jumps', () => {
     expect(shape).toBeTruthy();
   });
 
+  it.each(['power', '(99)'])('keeps the delay feedback cap on live edits to %s', expression => {
+    const doc = (limiter, value) => lines('variable power = ' + value + ' [0, 100]',
+      'delay echo', '  feedback ' + expression, '  time 8000',
+      'master', '  effect echo', '  limiter ' + limiter);
+    const { engine, reparse, result } = setup(doc('off', 100));
+    expect(result.errors).toEqual([]);
+    const params = () => engine.busProcessors[0].processor.params;
+    expect(params().feedback.value).toBe(0.95);
+    reparse(doc('off', 100));
+    expect(params().feedback.lastTarget).toBe(0.95);
+    expect(params().time.lastTarget).toBe(8);
+    reparse(doc('on', 100));
+    expect(params().feedback.value).toBe(expression === 'power' ? 1 : 0.99);
+    reparse(doc('on', 80));
+    expect(params().feedback.lastTarget).toBe(expression === 'power' ? 0.8 : 0.99);
+    reparse(doc('off', 100));
+    expect(params().feedback.lastTarget).toBe(0.95);
+  });
+
   it('effect settings take modulation: delay, pan, reverb mix, distortion amount', () => {
     const doc = lines(
       'oscillator a', '  wave sine',

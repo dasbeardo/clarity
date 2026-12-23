@@ -648,7 +648,8 @@ function buildDelay(ctx, store, component, scopeKey) {
   delay.delayTime.value = Math.min(MAX_DELAY, Math.max(0.001, num('time') / 1000));
   const feedbackGain = ctx.createGain();
   const cap = feedbackCap(store);
-  const feedback = Math.min(cap, num('feedback') / 100);
+  const limitFeedback = value => Math.max(0, Math.min(cap, value));
+  const feedback = limitFeedback(num('feedback') / 100);
   const nodes = [...shell.nodes, delay, feedbackGain];
   let feedbackParam = feedbackGain.gain;
   let feedbackSource = null;
@@ -701,6 +702,8 @@ function buildDelay(ctx, store, component, scopeKey) {
         try { feedbackSource.stop(); } catch (e) { /* fine */ }
       }
     },
+    // References and expressions may bypass the parser's literal check.
+    paramClamp: { feedback: limitFeedback },
     // Live param refresh needs unit conversion
     paramScale: { time: 1 / 1000, feedback: 1 / 100, mix: 1 / 100 },
     // Until the echoes fall below -60 dB
@@ -960,7 +963,8 @@ export function createProcessor(ctx, store, component, scopeKey, { when = ctx.cu
       for (const [attrName, param] of Object.entries(built.params || {})) {
         const scale = built.paramScale?.[attrName] ?? 1;
         const raw = resolveNumeric(store, now.attributes[attrName], scopeKey, param.value / scale);
-        const target = raw * scale;
+        const clamp = built.paramClamp?.[attrName];
+        const target = clamp ? clamp(raw * scale) : raw * scale;
         if (Math.abs(target - param.value) > 1e-6) smoothSet(ctx, param, target);
       }
       if (built.update) built.update();
