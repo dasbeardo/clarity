@@ -362,7 +362,7 @@
    it would get too small (fitChord in src/app.js) */
 :root[data-theme="ruled"] .note-chord { max-width: 100%; }
 :root[data-theme="ruled"] .note-chord.is-wrapped { white-space: normal; line-height: 0.95; }
-:root[data-theme="ruled"] .note-chord .chord-sep { letter-spacing: 0; }
+:root[data-theme="ruled"] .note-chord .chord-sep { letter-spacing: 0; font-size: max(16px, 0.36em); font-weight: 400; }
 :root[data-theme="ruled"] .note-chord.is-idle { text-shadow: none; }
 :root[data-theme="ruled"] .note-list { font-size: 13px; color: var(--text-muted); }
 :root[data-theme="ruled"] .note-played { color: var(--ink); font-weight: 500; }

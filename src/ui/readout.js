@@ -34,9 +34,9 @@ export function chordHTML(label, { idle = false } = {}) {
     const quality = QUALITY[m[2]] || m[2];
     shown.push(`${root} ${quality}`);
     return `<span class="chord-root">${esc(root)}</span> <span class="chord-quality">${esc(quality)}</span>`;
-  }).join('<span class="chord-sep">, </span>');
+  }).join('<span class="chord-sep"> + </span>');
   // (data-t is the riso overprint's second pass: the text as shown)
-  return `<span class="note-chord overprint${idle ? ' is-idle' : ''}" data-t="${esc(shown.join(', '))}">${inner}</span>`;
+  return `<span class="note-chord overprint${idle ? ' is-idle' : ''}" data-t="${esc(shown.join(' + '))}">${inner}</span>`;
 }
 
 /**
