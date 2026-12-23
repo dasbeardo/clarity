@@ -156,23 +156,22 @@ impl UpperEdge {
     }
 }
 
-/// The only state private to one unison copy. A note plays either a
-/// recording (position in source samples) or a wave (position in cycles).
-/// The voice resets the cursor on each strike, even when the source changes.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct OscillatorState {
-    pub(crate) position: f64,
+/// Temporary state for one unison copy during a control span.
+/// The standalone single-sample oscillator keeps this between calls.
+#[derive(Default)]
+struct OscillatorState {
+    position: f64,
     edge: UpperEdge,
 }
 
 impl OscillatorState {
     #[inline]
-    pub(crate) fn set_step(&mut self, step: f64) {
+    fn set_step(&mut self, step: f64) {
         self.edge.tune(step);
     }
 
-    #[inline]
-    pub(crate) fn tick(&mut self, wave: Wave, duty: f64) -> f64 {
+    #[inline(always)]
+    fn tick(&mut self, wave: Wave, duty: f64) -> f64 {
         let step = self.edge.step;
         let p = self.position;
         // Above Nyquist nothing can be heard but aliases: stay silent there
@@ -218,6 +217,26 @@ impl OscillatorState {
         self.position = wrap(p + step);
         y
     }
+}
+
+/// Pitch, wave and duty are constant through the next control or event
+/// boundary. Only the phase needs to survive to the next span.
+pub(crate) fn add_wave(
+    position: &mut f64,
+    wave: Wave,
+    duty: f64,
+    step: f64,
+    pan: (f64, f64),
+    out: &mut [(f64, f64)],
+) {
+    let mut state = OscillatorState { position: *position, edge: UpperEdge::default() };
+    state.set_step(step);
+    for (l, r) in out {
+        let x = state.tick(wave, duty);
+        *l += x * pan.0;
+        *r += x * pan.1;
+    }
+    *position = state.position;
 }
 
 pub struct Oscillator {

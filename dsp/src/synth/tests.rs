@@ -615,3 +615,35 @@ fn muted_layers_still_track_phase_and_filter_state() {
     assert!(peak(&unmuted.0) > 0.1);
     assert_eq!(unmuted, run(false));
 }
+
+#[test]
+fn layered_audio_is_independent_of_where_the_host_splits_a_control_step() {
+    let run = |block: usize| {
+        let mut s = Synth::new(SR, 37);
+        let mut pulse = osc(Wave::Pulse);
+        pulse.unison = MAX_UNISON;
+        pulse.filter = Some(Mode::Lowpass);
+        pulse.cutoff = 8500.0;
+        let mut saw = osc(Wave::Sawtooth);
+        saw.envelope = Adsr { attack: 0.003, decay: 0.003, sustain: 0.0, release: 0.003 };
+        let mut sound = patch(vec![pulse, sample_osc(Some(0), true), saw]);
+        sound.mods.push(ModPatch { kind: ModKind::Lfo, wave: 0, rate: 5.0, depth: 40.0, envelope: Adsr::default() });
+        sound.routes.push(Route { source: 0, target: Target::Osc(0, OscParam::Duty), unit: Unit::Absolute, amount: 1.0 });
+        s.set_sample(0, &[0.1, 0.5, -0.4, -0.3, 0.2], 44100.0);
+        s.set_patch(0, sound);
+        s.note_on(1, 0, 3521.0, 0.1, 86.0, 60.0, 3, Overrides::none());
+        s.glide(1, 7043.0, 355, 0.0);
+        s.glide(1, 440.0, 999, 0.01);
+        s.note_off(1, 2037, f64::INFINITY);
+        let (mut l, mut r) = (vec![0.0; 6400], vec![0.0; 6400]);
+        for (left, right) in l.chunks_mut(block).zip(r.chunks_mut(block)) {
+            s.render(left, right);
+        }
+        assert!(peak(&l) > 0.01 && l != r);
+        let mut ids = [0; 2];
+        assert_eq!(s.take_ended(&mut ids), 1);
+        assert_eq!(ids[0], 1);
+        (l, r)
+    };
+    assert_eq!(run(1), run(128));
+}
