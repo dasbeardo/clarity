@@ -1,4 +1,6 @@
-# Upper register · Listening experiment only
+# Upper register · Initial listening experiment
+
+The measurements here describe version 9260202. [Updated results and patch choices](LEAN.md) cover the smaller renderer with the same correction.
 
 Keep this pick separate from the efficiency release. The sawtooth, square and pulse sound changes, and the highest unison tests still cost more than stock. The effect is shared by the Rust oscillator, Tone and Synth. It adds no controls, playback latency, lookup tables or new document fields. Classic Web Audio stays unchanged. No Wire or h1 code is involved.
 
@@ -6,7 +8,7 @@ Keep this pick separate from the efficiency release. The sawtooth, square and pu
 
 Compare a high pulse and a glide. The harsh falling whistle under the rising note should be quieter. Pay attention to whether the high answer loses too much edge. The first three pairs change at 3.5 seconds. The half-speed glide changes at 5 seconds. Each take has a single gain adjustment to −27 dBFS RMS. The values below use untrimmed, unquantized samples.
 
-At 48 kHz with a 3,521 Hz fundamental, the eleventh harmonic reflects to 9,269 Hz. On a pulse at 23% duty it moved from −43.0 to −59.0 dB relative to the fundamental. On saw and square it moved from −46.6 to −62.5 dB. The total energy outside harmonic bins on that pulse improved by 3.15 dB. One especially objectionable component can drop much more than the total.
+At 48 kHz with a 3,521 Hz fundamental, the eleventh harmonic reflects to 9,269 Hz. On a pulse at 23% duty it moved from −43.0 to −59.0 dB relative to the fundamental. On saw and square it moved from −46.6 to −62.5 dB. The total energy outside harmonic bins on that pulse improved by 3.14 dB. One especially objectionable component can drop much more than the total.
 
 Of 63 stationary tones at 44.1, 48 and 96 kHz, 24 below the crossover matched exactly. All 39 changed tones had lower nonharmonic energy. The largest measured change to a fundamental was under 0.00012 dB. Higher wanted partials can soften, especially near Nyquist. Tests include 36 moving sweeps with release. Steady tones do not establish modulation quality or a listener preference.
 

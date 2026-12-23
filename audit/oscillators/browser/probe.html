@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Hot Mix · Silent worklet test</title>
+<style>
+  body { max-width: 40rem; margin: 10vh auto; padding: 1.5rem; background: #f7f6ef; color: #20231f; font: 16px/1.45 system-ui; }
+  button { padding: .75rem 1rem; border: 1px solid currentColor; background: transparent; font: inherit; cursor: pointer; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+<h1>Silent worklet test</h1>
+<p>Hold 14 notes, release them and check the last block. The meter discards all audio.</p>
+<button disabled>Run silent test</button>
+<pre role="status"></pre>
+<script type="module">
+  import { muted } from './live.js'
+  const button = document.querySelector('button')
+  const report = document.querySelector('pre')
+  const pulse = new URLSearchParams(location.search).has('pulse')
+  button.textContent = pulse ? 'Test moving pulse' : 'Test Linden'
+  button.disabled = false
+  button.onclick = async () => {
+    button.disabled = true
+    report.textContent = 'Measuring…'
+    try {
+      const data = await muted(pulse)
+      const pass = data.gaps === 0 && data.bad === 0 && data.peak > 0 && data.lastPower === 0 &&
+        data.blocks > 400 && data.ended.length === 14 && new Set(data.ended).size === 14
+      report.textContent = (pass ? 'Pass' : 'Review') + '\n' + JSON.stringify(data, null, 2)
+    } catch (error) {
+      report.textContent = String(error)
+    } finally {
+      button.disabled = false
+    }
+  }
+</script>
