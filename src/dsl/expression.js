@@ -6,6 +6,32 @@
  * Safely evaluates mathematical expressions with variable substitution
  * Supports: +, -, *, /, (), numbers, and variable references
  */
+// Functions and constants a formula can use (a wave shape: wave shape
+// sin(x) + 0.3 * sin(3 * x)). Still no eval: each is a plain function here.
+const FUNCTIONS = {
+  sin: { args: 1, fn: Math.sin },
+  cos: { args: 1, fn: Math.cos },
+  abs: { args: 1, fn: Math.abs },
+  pow: { args: 2, fn: Math.pow },
+};
+const CONSTANTS = { pi: Math.PI };
+
+/** Whether token i is a function name followed by "(" */
+function isCall(tokens, i) {
+  const t = tokens[i];
+  return t.type === 'variable' && Object.hasOwn(FUNCTIONS, t.value)
+    && tokens[i + 1]?.type === 'operator' && tokens[i + 1].value === '(';
+}
+
+/** Turn function names into calls and constants into numbers */
+function markBuiltIns(tokens) {
+  return tokens.map((t, i) => {
+    if (isCall(tokens, i)) return { type: 'function', value: t.value };
+    if (t.type === 'variable' && Object.hasOwn(CONSTANTS, t.value)) return { type: 'number', value: CONSTANTS[t.value] };
+    return t;
+  });
+}
+
 class ExpressionEvaluator {
   /**
    * Evaluate a mathematical expression with variable substitution
@@ -16,7 +42,7 @@ class ExpressionEvaluator {
   static evaluate(expression, variableResolver) {
     try {
       // Tokenize the expression
-      const tokens = this._tokenize(expression);
+      const tokens = markBuiltIns(this._tokenize(expression));
 
       // Replace variable tokens with their values
       const resolvedTokens = tokens.map(token => {
@@ -75,7 +101,7 @@ class ExpressionEvaluator {
       }
 
       // Operators
-      if (char === '+' || char === '-' || char === '*' || char === '/' || char === '(' || char === ')') {
+      if (char === '+' || char === '-' || char === '*' || char === '/' || char === '(' || char === ')' || char === ',') {
         tokens.push({ type: 'operator', value: char });
         i++;
         continue;
@@ -150,6 +176,24 @@ class ExpressionEvaluator {
         return token.value;
       }
 
+      if (token.type === 'function') {
+        const { args, fn } = FUNCTIONS[token.value];
+        index += 2; // the name and its '('
+        const values = [parseExpression()];
+        while (tokens[index]?.type === 'operator' && tokens[index].value === ',') {
+          index++;
+          values.push(parseExpression());
+        }
+        if (!tokens[index] || tokens[index].value !== ')') {
+          throw new Error('Missing closing parenthesis');
+        }
+        index++;
+        if (values.length !== args) {
+          throw new Error(`${token.value} takes ${args === 1 ? 'one number' : `${args} numbers`}`);
+        }
+        return fn(...values);
+      }
+
       if (token.type === 'operator' && token.value === '(') {
         index++; // skip '('
         const result = parseExpression();
@@ -182,7 +226,7 @@ class ExpressionEvaluator {
   static check(expression) {
     let tokens;
     try {
-      tokens = this._tokenize(expression);
+      tokens = markBuiltIns(this._tokenize(expression));
     } catch (error) {
       return { ok: false, error: error.message, variables: [] };
     }
@@ -195,6 +239,25 @@ class ExpressionEvaluator {
       if (error.message !== 'Division by zero') return { ok: false, error: error.message, variables };
     }
     return { ok: true, error: null, variables };
+  }
+
+  /**
+   * A formula of one variable, compiled once for many calls (a wave
+   * shape's x): returns f(value) -> number|null, or null if the formula
+   * is not well formed or names anything but `name`
+   */
+  static compile(expression, name = 'x') {
+    const check = this.check(expression);
+    if (!check.ok || check.variables.some(v => v !== name)) return null;
+    const tokens = markBuiltIns(this._tokenize(expression));
+    return (value) => {
+      try {
+        const n = this._evaluateTokens(tokens.map(t => (t.type === 'variable' ? { type: 'number', value } : t)));
+        return Number.isFinite(n) ? n : null;
+      } catch (error) {
+        return null;
+      }
+    };
   }
 
   /**

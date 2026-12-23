@@ -10,7 +10,7 @@ import { StreamLanguage, HighlightStyle } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
 import { SchemaUtils } from '../dsl/schemas.js';
 
-const ENUM_VALUES = new Set(['sine', 'square', 'sawtooth', 'triangle']);
+const ENUM_VALUES = new Set(['sine', 'square', 'sawtooth', 'triangle', 'pulse', 'harmonics', 'shape']);
 const components = SchemaUtils.getAllComponentTypes();
 const sections = ['loop', 'variable', ...SchemaUtils.getAllTriggerTypes(), ...components];
 const indentWords = ['track', 'phrase', 'step', 'volume', 'chord', ...sections];

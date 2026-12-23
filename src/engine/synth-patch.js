@@ -13,6 +13,8 @@
  *  - an oscillator's `filter` names something other than a filter
  *  - more oscillators, unison copies, modulators or routes than it holds
  *  - no oscillator sounds for this note
+ *  - an oscillator plays `wave harmonics` or `wave shape` (a PeriodicWave)
+ *  - an oscillator has effects of its own (`effect` under it)
  */
 import { resolveAttr, resolveNumeric } from './resolve.js';
 import { bandOf, bandRoutes } from './band.js';
@@ -22,6 +24,7 @@ import {
   currentComponent, liveModulationsOf, noteInfo, noteValue, roleOf, schemaDefault,
 } from './component-factory.js';
 import { envelopeOf, playGroupOf } from './voice.js';
+import { readWave } from '../dsl/wave-shape.js';
 
 /** What the synth holds (dsp/src/synth/patch.rs) */
 export const LIMITS = { oscillators: 8, unison: 8, modulators: 16, routes: 32 };
@@ -164,6 +167,9 @@ export function buildPatch(note) {
     };
     const unison = Math.round(unisonAttr('unison'));
     if (unison > LIMITS.unison) unsupported = true;
+    const wave = readWave(resolveAttr(store, attrs.wave, scopeKey).value || COMPONENT_SCHEMAS.oscillator.attributes.wave.default);
+    if (wave.error || wave.kind === 'harmonics' || wave.kind === 'shape') unsupported = true;
+    if (attrs.effect !== undefined && attrs.effect !== null) unsupported = true;
 
     let filter = null;
     const processor = filterOf(store, component, scopeKey);
@@ -196,7 +202,9 @@ export function buildPatch(note) {
     const octave = Math.round(noteValue(store, component, 'octave', scopeKey, info) || 0);
     const envelope = envelopeOf(store, component, scopeKey, info, instrumentScope);
     oscillators.push({
-      wave: resolveAttr(store, attrs.wave, scopeKey).value || COMPONENT_SCHEMAS.oscillator.attributes.wave.default,
+      wave: wave.kind === 'pulse' ? 'pulse' : (wave.type || 'sine'),
+      // (its modulations are routes: the synth moves the width live)
+      duty: Math.max(1, Math.min(99, resolveNumeric(store, now.duty, scopeKey, COMPONENT_SCHEMAS.oscillator.attributes.duty.unset))),
       octave,
       detune: (Number(resolveAttr(store, now.detune, scopeKey).value) || 0)
         + (Number(resolveAttr(store, now.pitch, scopeKey).value) || 0)
@@ -214,6 +222,7 @@ export function buildPatch(note) {
     const mods = (attr) => modulationRefs(store, attrs[attr]).filter(ref => ref.componentType);
     routeAll([...mods('pitch'), ...mods('detune'), ...keyRefs('pitch')], i, 'detune', 'cents');
     routeAll([...mods('volume'), ...keyRefs('volume')], i, 'volume', 'percentage');
+    if (wave.kind === 'pulse') routeAll(mods('duty'), i, 'duty', 'absolute');
   });
 
   if (unsupported) return null;

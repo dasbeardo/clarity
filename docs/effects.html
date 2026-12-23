@@ -106,6 +106,27 @@ master
   compressor glue
 </pre>
 
+  <h2 id="on-an-oscillator">Effects on an oscillator</h2>
+  <p>An oscillator takes <code>effect</code> too, for effects on that oscillator alone, heard after its own filter and in the order written. Here the saw is distorted and the sine under it stays clean. Distortion, pan, filters and compressors are built for each note. A delay or reverb on an oscillator is one, shared by all its notes, so tails don't pile up. An oscillator without an <code>effect</code> line has none of its own.</p>
+
+  <pre class="hotmix">
+oscillator lead
+  wave sawtooth
+  volume 35
+  effect fuzz wide
+
+oscillator sub
+  wave sine
+  octave -1
+  volume 40
+
+distortion fuzz
+  amount 60
+
+pan wide
+  position 40
+</pre>
+
   <h2 id="chain">Master's chain</h2>
   <p>Everything you play goes through master in this order:</p>
   <p><strong>notes → compressor → filters → effects → limiter → out</strong></p>

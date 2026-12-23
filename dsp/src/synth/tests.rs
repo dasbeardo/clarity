@@ -21,6 +21,7 @@ fn osc(wave: Wave) -> OscPatch {
         cutoff: 20000.0,
         resonance: 0.0,
         envelope: Adsr { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.05 },
+        duty: 50.0,
     }
 }
 
@@ -327,4 +328,46 @@ fn drift_differs_from_one_seed_to_the_next() {
     assert_eq!(a, a2, "the same seed plays the same");
     let differs = a.iter().zip(&b).any(|(x, y)| (x - y).abs() > 1e-3);
     assert!(differs, "a different seed drifts differently");
+}
+
+/// Share of positive samples
+fn high_share(x: &[f32]) -> f64 {
+    x.iter().filter(|&&v| v > 0.0).count() as f64 / x.len() as f64
+}
+
+#[test]
+fn a_pulse_plays_its_width_and_an_lfo_moves_it() {
+    // duty 25: high a quarter of each cycle
+    let mut s = Synth::new(SR, 1);
+    let mut p = patch(vec![osc(Wave::Pulse)]);
+    p.oscs[0].envelope.sustain = 1.0;
+    p.oscs[0].duty = 25.0;
+    s.set_patch(0, p);
+    s.note_on(1, 0, 100.0, 1.0, 100.0, 60.0, 0, Overrides::none());
+    let (l, _) = render(&mut s, 24000);
+    assert!((high_share(&l[4800..24000]) - 0.25).abs() < 0.02, "{}", high_share(&l[4800..24000]));
+
+    // a square lfo, depth 30, on duty 50 (absolute): 80 for half a second, then 20
+    let mut s = Synth::new(SR, 1);
+    let mut p = patch(vec![osc(Wave::Pulse)]);
+    p.oscs[0].envelope.sustain = 1.0;
+    p.mods.push(ModPatch { kind: ModKind::Lfo, wave: 1, rate: 1.0, depth: 30.0, envelope: Adsr::default() });
+    p.routes.push(Route { source: 0, target: Target::Osc(0, OscParam::Duty), unit: Unit::Absolute, amount: 1.0 });
+    s.set_patch(0, p);
+    s.note_on(1, 0, 100.0, 1.0, 100.0, 60.0, 0, Overrides::none());
+    let (l, _) = render(&mut s, 48000);
+    assert!((high_share(&l[4800..19200]) - 0.8).abs() < 0.03, "{}", high_share(&l[4800..19200]));
+    assert!((high_share(&l[28800..43200]) - 0.2).abs() < 0.03, "{}", high_share(&l[28800..43200]));
+}
+
+#[test]
+fn a_pulse_width_comes_through_the_flat_form() {
+    let mut data = vec![1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+    data.extend_from_slice(&[4.0, 0.0, 0.0, 100.0, 1.0, 20.0, 100.0, -1.0, 20000.0, 0.0, 0.01, 0.1, 1.0, 0.05, 30.0, 0.0]);
+    data.extend_from_slice(&[0.0, 1.0, 1.0, 20.0, 0.0, 0.0, 0.0, 0.0]);
+    data.extend_from_slice(&[0.0, 0.0, 0.0, 6.0, 0.0, 1.0, 0.0, 0.0]);
+    let p = Patch::decode(&data).unwrap();
+    assert_eq!(p.oscs[0].wave, Wave::Pulse);
+    assert_eq!(p.oscs[0].duty, 30.0);
+    assert_eq!(p.routes[0].target, Target::Osc(0, OscParam::Duty));
 }

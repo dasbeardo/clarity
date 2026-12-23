@@ -276,6 +276,7 @@ impl Voice {
             let mut tremolo = 1.0;
             let mut cutoff = live.osc_cutoff(i);
             let mut resonance = live.osc_resonance(i);
+            let mut duty = live.osc_duty(i);
             for (r, route) in patch.routes.iter().enumerate() {
                 if let Target::Osc(o, param) = route.target {
                     if o != i {
@@ -287,10 +288,16 @@ impl Voice {
                         OscParam::Volume => tremolo += delta_for(route.unit, v, 1.0),
                         OscParam::Cutoff => cutoff += delta_for(route.unit, v, live.osc_cutoff(i)),
                         OscParam::Resonance => resonance += delta_for(route.unit, v, live.osc_resonance(i)),
+                        OscParam::Duty => duty += delta_for(route.unit, v, live.osc_duty(i)),
                     }
                 }
             }
             let o = &mut self.oscs[i];
+            if o.wave == Wave::Pulse {
+                for c in o.copies.iter_mut().take(o.unison) {
+                    c.set_duty(duty / 100.0);
+                }
+            }
             let count = o.unison;
             let spread = live.osc_spread(i);
             let width = live.osc_width(i) / 100.0;

@@ -21,6 +21,8 @@ import { createModulatorFor, createProcessor, currentComponent, noteInfo, noteVa
 import { modulationRefs, amountOf, controlValue } from './modulation.js';
 import { smoothSet } from './param.js';
 import { usesNewEngine } from './dsp/next.js';
+import { readWave, waveCoefficients } from '../dsl/wave-shape.js';
+import { oscillatorEffects, splitEffects, sharedChain } from './osc-effects.js';
 
 // The new engine tunes each oscillator of each note a hair apart, as
 // analog oscillators drift: chords beat gently instead of sitting frozen
@@ -28,6 +30,29 @@ const DRIFT_CENTS = 3;
 import { COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, ComponentRole } from '../dsl/schemas.js';
 
 const STEAL_FADE = 0.008;
+
+// PeriodicWaves made per context: a shape's harmonics are worked out once
+const periodicWaves = new WeakMap();
+
+/**
+ * A browser oscillator's wave for `wave pulse`, `harmonics` or `shape`
+ * (`read`: readWave's), or null for a plain wave. A pulse's width is
+ * read in steps of a tenth of a percent.
+ */
+export function periodicWaveFor(ctx, read, duty = 50) {
+  if (!read || read.error || read.kind === 'plain' || typeof ctx.createPeriodicWave !== 'function') return null;
+  const width = Math.round(duty * 10) / 10;
+  const key = read.kind === 'pulse' ? `pulse ${width}` : read.kind === 'harmonics' ? `harmonics ${read.amps.join(' ')}` : `shape ${read.formula}`;
+  let cache = periodicWaves.get(ctx);
+  if (!cache) periodicWaves.set(ctx, cache = new Map());
+  if (!cache.has(key)) {
+    const { real, imag, normalize } = waveCoefficients(read, width);
+    cache.set(key, ctx.createPeriodicWave(real, imag, { disableNormalization: !normalize }));
+    if (cache.size > 256) cache.delete(cache.keys().next().value);
+  }
+  return cache.get(key);
+}
+
 const ENVELOPE_STAGES = ['attack', 'decay', 'sustain', 'release'];
 
 /** Which play an oscillator follows: '' for the main play, else its name */
@@ -123,6 +148,8 @@ export class Voice {
     this._released = false;
     this._stopped = false;
     this._nodes = []; // everything to disconnect at reap
+    this._sends = []; // into oscillators' shared effect chains (their level follows voiceGain's)
+    this._chains = []; // the shared chains this voice feeds
   }
 
   get scopeKey() {
@@ -141,6 +168,7 @@ export class Voice {
   start(destination, when) {
     const ctx = this.ctx;
     this.startTime = when;
+    this._destination = destination;
 
     // Output: steal fade only
     this.outGain = ctx.createGain();
@@ -228,10 +256,22 @@ export class Voice {
       return Math.max(schema.min, Math.min(schema.max, n));
     };
     const count = Math.round(unisonAttr('unison'));
+    // pulse, harmonics and shape play a PeriodicWave; a pulse's duty is
+    // read as the note starts (with its modulations) and follows edits
+    const read = readWave(wave);
+    const dutyOf = (noteStart) => {
+      const schema = COMPONENT_SCHEMAS.oscillator.attributes.duty;
+      const raw = now().duty;
+      const base = resolveNumeric(store, raw, this.scopeKey, schema.unset);
+      const n = noteStart ? controlValue(store, raw, schema, this.scopeKey, base, info) : base;
+      return Math.max(schema.min, Math.min(schema.max, n));
+    };
+    const periodic = periodicWaveFor(ctx, read, read.kind === 'pulse' ? dutyOf(true) : 50);
     const copies = [];
     for (let i = 0; i < count; i++) {
       const osc = ctx.createOscillator();
-      osc.type = wave;
+      if (periodic) osc.setPeriodicWave(periodic);
+      else osc.type = read.kind === 'plain' ? read.type : 'sine';
       // Evenly placed: -1 for the lowest (and leftmost), 1 for the highest
       const place = count > 1 ? (i / (count - 1)) * 2 - 1 : 0;
       copies.push({ osc, place });
@@ -297,9 +337,35 @@ export class Voice {
       this._nodes.push(tremGain);
     }
 
+    // Its own effects, after its filter: each note's own, then a delay or
+    // reverb (and what follows it) shared by every note of the oscillator
+    const { perNote, shared } = splitEffects(oscillatorEffects(store, component));
+    for (const effect of perNote) {
+      const proc = this._buildProcessor(effect, when);
+      if (!proc) continue;
+      tail.connect(proc.input);
+      tail = proc.output;
+    }
+
     const levelGain = ctx.createGain();
     tail.connect(levelGain);
-    levelGain.connect(this._sumTarget);
+    const chain = shared.length
+      ? sharedChain(ctx, store, component.name, this.instrumentScope, shared, this._destination)
+      : null;
+    if (chain) {
+      // Into the shared chain at the note's level (velocity x balance);
+      // faded with the voice when it is stolen
+      const send = ctx.createGain();
+      send.gain.value = this._levelOfVoice();
+      levelGain.connect(send);
+      send.connect(chain.input);
+      this._sends.push(send);
+      this._nodes.push(send);
+      chain.users.add(this);
+      this._chains.push(chain);
+    } else {
+      levelGain.connect(this._sumTarget);
+    }
     this._nodes.push(...copies.map(c => c.osc), envGain, levelGain);
 
     for (const ref of keyPitchMods) this._modulate(detuneTarget, ref, 'cents', baseFreq, when);
@@ -310,6 +376,9 @@ export class Voice {
     const live = {
       osc,
       copies,
+      // A pulse's width, re-read when the document changes (not moved by
+      // modulation here: the synth engine moves it continuously)
+      pulse: read.kind === 'pulse' ? { duty: dutyOf(false), dutyOf: () => dutyOf(false), read } : null,
       // Each copy's place in the spread, in cents (live: spread follows edits)
       offsetOf: (copy) => copy.place * unisonAttr('spread') / 2,
       panOf: (copy) => copy.place * unisonAttr('width') / 100,
@@ -398,7 +467,15 @@ export class Voice {
     if (store !== this.store && this.instrumentScope && store.components.triggers[this.instrumentScope]) {
       Object.assign(this.store, store);
     }
-    for (const { copies, offsetOf, panOf, levelGain, detuneOf, levelOf } of this._liveOscs) {
+    for (const { copies, offsetOf, panOf, levelGain, detuneOf, levelOf, pulse } of this._liveOscs) {
+      if (pulse) {
+        const duty = pulse.dutyOf();
+        if (duty !== pulse.duty) {
+          pulse.duty = duty;
+          const wave = periodicWaveFor(this.ctx, pulse.read, duty);
+          if (wave) for (const copy of copies) copy.osc.setPeriodicWave(wave);
+        }
+      }
       const detune = detuneOf();
       for (const copy of copies) {
         const target = detune + (copies.length > 1 ? offsetOf(copy) : 0);
@@ -413,6 +490,10 @@ export class Voice {
     }
     const voiceLevel = this._levelOfVoice();
     if (Math.abs(voiceLevel - this.voiceGain.gain.value) > 1e-6) smoothSet(this.ctx, this.voiceGain.gain, voiceLevel);
+    for (const send of this._sends) {
+      if (Math.abs(voiceLevel - send.gain.value) > 1e-6) smoothSet(this.ctx, send.gain, voiceLevel);
+    }
+    for (const chain of this._chains) chain.refresh();
     for (const modulator of this.modulators) {
       if (modulator.refresh) modulator.refresh();
     }
@@ -481,6 +562,10 @@ export class Voice {
     this.releaseAt = Math.min(this.releaseAt, when);
     this._outTracker.holdAt(when);
     this._outTracker.rampTo(0, when + STEAL_FADE);
+    for (const send of this._sends) {
+      if (!cancelAndHold(send.gain, when)) send.gain.setValueAtTime(send.gain.value, when);
+      send.gain.linearRampToValueAtTime(0, when + STEAL_FADE);
+    }
     this.endTime = when + STEAL_FADE + 0.002;
     this._scheduleStop(this.endTime, { force: true });
   }
@@ -496,6 +581,10 @@ export class Voice {
     const now = this.ctx.currentTime;
     this.outGain.gain.cancelScheduledValues(now);
     this.outGain.gain.setValueAtTime(0, now);
+    for (const send of this._sends) {
+      send.gain.cancelScheduledValues(now);
+      send.gain.setValueAtTime(0, now);
+    }
     this.endTime = Math.max(now, this.startTime);
     this._scheduleStop(this.endTime, { force: true });
   }
@@ -535,6 +624,8 @@ export class Voice {
       try { node.disconnect(); } catch (e) { /* already disconnected */ }
     }
     this._nodes = [];
+    for (const chain of this._chains) chain.leave(this);
+    this._chains = [];
     this.onEnded(this);
   }
 }

@@ -18,7 +18,8 @@ directly.
   drift: 3,          // cents: each oscillator of each note is tuned up to this far off
   bendRange: 200,    // cents the bend wheel moves every oscillator at full throw
   oscillators: [{
-    wave: 'sawtooth',      // sine | square | sawtooth | triangle
+    wave: 'sawtooth',      // sine | square | sawtooth | triangle | pulse
+    duty: 50,              // a pulse's width, percent (1..99)
     octave: 0,             // whole octaves
     detune: 0,             // cents (the voice's detune + pitch + key pitch)
     volume: 100,           // percent (the oscillator's volume x the key's volume)
@@ -36,7 +37,7 @@ directly.
   ],
   routes: [
     // source: a modulator's index; target: an oscillator's detune, volume,
-    // cutoff or resonance, or a modulator's rate or depth
+    // cutoff, resonance or duty, or a modulator's rate or depth
     { source: 0, target: { oscillator: 0, param: 'detune' }, unit: 'cents', amount: 1 },
     { source: 2, target: { modulator: 0, param: 'depth' }, unit: 'absolute', amount: 1 },
   ],
@@ -62,9 +63,9 @@ All numbers are 32-bit floats. Indices and enums are whole numbers.
 | Part | Count | Fields |
 | --- | --- | --- |
 | Header | 8 | version (1), oscillators, modulators, routes, drift, bendRange, 0, 0 |
-| Oscillator | 16 each | wave (0 sine, 1 square, 2 sawtooth, 3 triangle), octave, detune, volume, unison, spread, width, filter mode (0 lowpass, 1 highpass, 2 bandpass, 3 notch, −1 none), cutoff, resonance, attack, decay, sustain, release, 0, 0 |
+| Oscillator | 16 each | wave (0 sine, 1 square, 2 sawtooth, 3 triangle, 4 pulse), octave, detune, volume, unison, spread, width, filter mode (0 lowpass, 1 highpass, 2 bandpass, 3 notch, −1 none), cutoff, resonance, attack, decay, sustain, release, duty (percent; 0 reads as 50), 0 |
 | Modulator | 8 each | kind (0 lfo, 1 noise, 2 envelope, 3 velocity, 4 key, 5 bend, 6 pressure), lfo wave (as above), rate, depth, attack, decay, sustain, release |
-| Route | 8 each | source, target kind (0 oscillator, 1 modulator), target index, param (oscillator: 0 detune, 1 volume, 2 cutoff, 3 resonance; modulator: 0 rate, 1 depth), unit (0 absolute, 1 cents, 2 percentage, 3 frequency, 4 steps), amount, 0, 0 |
+| Route | 8 each | source, target kind (0 oscillator, 1 modulator), target index, param (oscillator: 0 detune, 1 volume, 2 cutoff, 3 resonance, 6 duty; modulator: 0 rate, 1 depth), unit (0 absolute, 1 cents, 2 percentage, 3 frequency, 4 steps), amount, 0, 0 |
 
 Limits: 8 oscillators, 8 unison copies, 16 modulators, 32 routes, 80
 notes at once. A patch past them, or with a route to a part that isn't
@@ -75,7 +76,7 @@ there, is refused (`synth_set_patch` returns 0).
 Send the whole patch again. Notes already sounding keep what was read
 when they started (waves, octaves, envelope times, unison count, filter
 mode, lfo waves). The live values (detune, volume, cutoff, resonance,
-spread, width, rates, depths, amounts) glide to the new ones over about
+spread, width, duty, rates, depths, amounts) glide to the new ones over about
 20 ms, as a typed number does in the JS engine, when the new patch has the
 same number of oscillators, modulators and routes; otherwise they jump.
 `synth_set_param` moves one live value the same way.
