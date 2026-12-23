@@ -1,0 +1,7 @@
+# Visit only routes that feed the current destination
+
+Linden has several velocity, pitch and modulation links. During a 128-frame render, a voice used to read every route for every modulator and every sounding layer on up to sixteen control updates. Build a destination index at the start of the voice render. Each set bit identifies the original route slot. Taking the lowest bit first preserves the original order, including the order of floating-point additions and the association with live amount edits.
+
+The index is 24 local 32-bit masks, 96 bytes of scratch independent of voice count. No allocations, patch fields or retained state. It is rebuilt even after a same-size edit, so retargeting cannot leave stale entries. Extremely short host slices can pay the setup cost without using the index for a full control step. Keep MAX_ROUTES within the mask width or change this representation. The target checks in the inner loops remain in place so a build with the earlier live-edit fixes keeps its guards on retired modulation sources.
+
+Rebuild Wasm and run `cargo test --manifest-path dsp/Cargo.toml indexed_routes`. The test compares every slot with an ordered scan before and after moving route 31 from an oscillator to a modulator. Check pressure and envelope-driven patches when porting. All 5,514,408 channel values and completion blocks in the two comparisons matched the previous high-register renderer at 35382ce. This change is independent of the single-copy wave path.

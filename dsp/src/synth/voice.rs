@@ -13,6 +13,43 @@ pub const CONTROL: usize = 8;
 /// A stolen or stopped note fades out over this long (voice.js STEAL_FADE)
 pub const STOP_FADE: f64 = 0.008;
 
+/// Index this render slice once. A route's bit is its original slot, so
+/// amount edits and floating-point additions keep their document order.
+#[derive(Default)]
+struct RouteIndex {
+    mods: [u32; MAX_MODS],
+    oscs: [u32; MAX_OSCS],
+}
+
+impl RouteIndex {
+    fn new(patch: &Patch) -> Self {
+        const { assert!(super::patch::MAX_ROUTES <= u32::BITS as usize) }
+        let mut index = Self::default();
+        for (r, route) in patch.routes.iter().enumerate() {
+            let slot = match route.target {
+                Target::Mod(i, _) => index.mods.get_mut(i),
+                Target::Osc(i, _) => index.oscs.get_mut(i),
+            };
+            if let Some(mask) = slot {
+                *mask |= 1 << r;
+            }
+        }
+        index
+    }
+
+    #[inline]
+    fn slots(mut mask: u32) -> impl Iterator<Item = usize> {
+        std::iter::from_fn(move || {
+            if mask == 0 {
+                return None;
+            }
+            let r = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            Some(r)
+        })
+    }
+}
+
 pub struct VoiceOsc {
     pub wave: Wave,
     pub octave_ratio: f64,
@@ -342,7 +379,7 @@ impl Voice {
     }
 
     /// Modulators and the controls they move, for the next CONTROL samples
-    fn control(&mut self, patch: &Patch, live: &Live, globals: &Globals) {
+    fn control(&mut self, routes: &RouteIndex, patch: &Patch, live: &Live, globals: &Globals) {
         let sr = globals.sample_rate;
         let step = CONTROL as f64 / sr;
         // Glide moves the pitch (exponentially, as exponentialRamp does)
@@ -363,7 +400,8 @@ impl Voice {
             let p = &patch.mods[m];
             let mut rate = live.mod_rate(m);
             let mut depth = live.mod_depth(m);
-            for (r, route) in patch.routes.iter().enumerate() {
+            for r in RouteIndex::slots(routes.mods[m]) {
+                let route = &patch.routes[r];
                 if let Target::Mod(i, param) = route.target {
                     if i != m {
                         continue;
@@ -408,7 +446,8 @@ impl Voice {
             let mut cutoff = live.osc_cutoff(i);
             let mut resonance = live.osc_resonance(i);
             let mut duty = live.osc_duty(i);
-            for (r, route) in patch.routes.iter().enumerate() {
+            for r in RouteIndex::slots(routes.oscs[i]) {
+                let route = &patch.routes[r];
                 if let Target::Osc(o, param) = route.target {
                     if o != i {
                         continue;
@@ -451,10 +490,11 @@ impl Voice {
     ) {
         let n = out_l.len();
         let n_oscs = self.osc_count.min(patch.oscs.len());
+        let routes = RouteIndex::new(patch);
         let mut start = 0;
         while start < n {
             if self.control_left == 0 {
-                self.control(patch, live, globals);
+                self.control(&routes, patch, live, globals);
                 self.control_left = CONTROL;
             }
             // The caller already split at scheduled events. Never run a copy
@@ -512,4 +552,37 @@ pub struct Globals {
     pub sample_rate: f64,
     pub bend: f64,     // -1..1
     pub pressure: f64, // 0..1, the channel's
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::*;
+    use crate::synth::patch::{Route, Unit, MAX_ROUTES};
+
+    #[test]
+    fn indexed_routes_match_full_scans_including_live_retargeting_and_slot_31() {
+        let mut patch = Patch::default();
+        for r in 0..MAX_ROUTES {
+            let target = if r % 3 == 0 {
+                Target::Mod(r % 4, ModParam::Depth)
+            } else {
+                Target::Osc(r % 5, OscParam::Volume)
+            };
+            patch.routes.push(Route { source: 0, target, unit: Unit::Percentage, amount: r as f64 });
+        }
+        for target in [Target::Osc(7, OscParam::Duty), Target::Mod(0, ModParam::Rate)] {
+            patch.routes[31].target = target;
+            let index = RouteIndex::new(&patch);
+            for (i, mask) in index.oscs.iter().enumerate() {
+                let expected = patch.routes.iter().enumerate()
+                    .filter_map(|(r, a)| matches!(a.target, Target::Osc(o, _) if o == i).then_some(r));
+                assert!(RouteIndex::slots(*mask).eq(expected));
+            }
+            for (i, mask) in index.mods.iter().enumerate() {
+                let expected = patch.routes.iter().enumerate()
+                    .filter_map(|(r, a)| matches!(a.target, Target::Mod(m, _) if m == i).then_some(r));
+                assert!(RouteIndex::slots(*mask).eq(expected));
+            }
+        }
+    }
 }
