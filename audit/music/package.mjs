@@ -48,16 +48,18 @@ const items = catalog.map(([name, title, hint]) => {
   return { title, hint, seconds, ids, peaks }
 })
 const songs = [
-  ['First-Light-Crossing', 'First Light · Crossing', '650 of 650 note starts in Rust · Five new instrument assignments'],
-  ['First-Light', 'First Light · Original', '78 of 650 note starts in Rust · The other 572 use the browser graph'],
-  ['Night-Ferry', 'Night Ferry', '768 of 768 note starts in Rust · Six instruments'],
-].map(([file, title, explanation]) => {
+  ['First-Light-Crossing', 'First Light · Crossing', '1:59', '650 of 650 note starts in Rust · Five new instrument assignments'],
+  ['First-Light', 'First Light · Original', '1:59', '78 of 650 note starts in Rust · The other 572 use the browser graph'],
+  ['Night-Ferry', 'Night Ferry', '1:36', '768 of 768 note starts in Rust · Six instruments'],
+].map(([file, title, duration, explanation]) => {
   const name = file + '.mp3'
   const mp3 = readFileSync(join(masters, name))
   if (web) writeFileSync(join(destination, name), mp3)
-  const src = web ? name : 'data:audio/mpeg;base64,' + mp3.toString('base64')
-  return '<div class="song"><div><strong>' + title + '</strong><small>' + explanation +
-    '</small></div><audio controls preload="none" aria-label="' + title + '" src="' + src + '"></audio></div>'
+  const button = web ? `<button class="load-song" data-file="${name}" aria-label="Play ${title}">
+    <span>Play</span><small>${duration}</small></button>` : ''
+  const source = web ? 'hidden' : 'src="data:audio/mpeg;base64,' + mp3.toString('base64') + '"'
+  return `<div class="song"><div><strong>${title}</strong><small>${explanation}</small></div>
+    ${button}<audio ${source} controls preload="none" aria-label="${title}"></audio></div>`
 })
 const page = readFileSync(new URL('listen.template.html', import.meta.url), 'utf8')
   .replace('<!--assets-->', () => assets.join('\n'))

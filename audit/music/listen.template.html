@@ -46,6 +46,10 @@ figure:focus-within{outline:2px solid var(--accent)}
 .song{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:center;padding:16px 0;border-top:1px solid var(--line)}
 .song strong,.song small{display:block}
 audio{width:100%;height:44px;display:block}
+.load-song{border:1px solid;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 14px;font-weight:600}
+.load-song span:before{content:"";display:inline-block;border:6px solid transparent;border-left:10px solid var(--accent);margin-right:5px}
+.load-song small{font-weight:400}
+[hidden]{display:none!important}
 table{width:100%;border-collapse:collapse;margin:18px 0 12px}
 th,td{padding:12px 0;border-bottom:1px solid var(--line);text-align:right}
 th{font-size:14px}td:first-child,th:first-child{text-align:left}
@@ -153,6 +157,7 @@ async function decode(id, signal) {
 }
 async function start() {
   const token = ++generation
+  cancelSongLoad()
   for (const s of songs) s.pause()
   loading = new AbortController()
   play.textContent = 'Loading'
@@ -239,7 +244,50 @@ seek.oninput = () => {
   stop(Number(seek.value))
 }
 seek.onchange = () => { if (resume) start(); resume = false }
+// Labs serves complete MP3s even for range requests. A local blob gives the
+// native player a seekable source while keeping all three files off startup.
+let pendingSong
+function cancelSongLoad() {
+  if (!pendingSong) return
+  pendingSong.controller.abort()
+  pendingSong.button.querySelector('span').textContent = 'Play'
+  pendingSong = null
+}
+for (const button of document.querySelectorAll('.load-song')) {
+  const song = button.nextElementSibling
+  const label = button.querySelector('span')
+  button.onclick = async () => {
+    const cancel = pendingSong?.button === button
+    cancelSongLoad()
+    if (cancel) return
+    stop(0)
+    for (const s of songs) s.pause()
+    const controller = new AbortController()
+    pendingSong = { button, controller }
+    label.textContent = 'Loading…'
+    try {
+      const response = await fetch(button.dataset.file, { signal: controller.signal })
+      if (!response.ok) throw new Error('Missing song')
+      const file = await response.blob()
+      if (controller.signal.aborted) return
+      song.src = URL.createObjectURL(file)
+    } catch {
+      if (controller.signal.aborted) return
+      pendingSong = null
+      label.textContent = 'Retry'
+      return
+    }
+    pendingSong = null
+    const focused = document.activeElement === button
+    button.hidden = true
+    song.hidden = false
+    if (focused) song.focus()
+    // Keep native controls available if the browser needs another gesture.
+    song.play().catch(() => {})
+  }
+}
 for (const song of songs) song.onplay = () => {
+  cancelSongLoad()
   stop(0)
   for (const other of songs) if (other !== song) other.pause()
 }
