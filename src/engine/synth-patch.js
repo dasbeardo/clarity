@@ -177,7 +177,6 @@ export function buildPatch(note) {
     const unisonAttr = (attr) => {
       const schema = COMPONENT_SCHEMAS.oscillator.attributes[attr];
       const raw = now[attr];
-      if (attr !== 'unison') trackInputs(raw);
       const base = resolveNumeric(store, raw, scopeKey, schema.unset);
       const n = controlValue(store, raw, schema, scopeKey, base, info);
       const { min, max } = textRange(schema); // (unison may be written up to 16)
@@ -185,6 +184,12 @@ export function buildPatch(note) {
     };
     const unison = Math.round(unisonAttr('unison'));
     if (unison > LIMITS.unison) unsupported = true;
+    // Copy count is fixed at attack. A single copy stays centred and
+    // undetuned, so its width and spread never need a distinct slot.
+    if (unison > 1) {
+      trackInputs(now.spread);
+      trackInputs(now.width);
+    }
     const wave = readWave(resolveAttr(store, attrs.wave, scopeKey).value || COMPONENT_SCHEMAS.oscillator.attributes.wave.default);
     if (wave.error || wave.kind === 'harmonics' || wave.kind === 'shape') unsupported = true;
     if (attrs.effect !== undefined && attrs.effect !== null) unsupported = true;

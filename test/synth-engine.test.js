@@ -455,6 +455,19 @@ describe('The synth engine', () => {
     expect(slots(['  spread 0', '    modulation random', 'noise random'])).toEqual([0, 1, 2]);
   });
 
+  it('keeps one-copy oscillators on the synth even with modulated spread and width', () => {
+    const doc = lines('oscillator tone', '  unison 1', '  width 10', '    modulation pressure',
+      '  spread 0', '    modulation key');
+    const { engine, reparse, result } = setup(doc);
+    expect(result.errors).toEqual([]);
+    const play = midi => voicesOf(engine, engine.noteOn(midi))[0];
+    const held = Array.from({ length: SYNTH_MAX_PATCHES + 4 }, (_, i) => play(40 + i));
+    expect(held.every(v => v instanceof SynthVoice && v.slot === held[0].slot)).toBe(true);
+    // The next attacks after an edit can hear the stereo placement.
+    reparse(doc.replace('unison 1', 'unison 2'));
+    expect(new Set([held[0].slot, play(80).slot, play(81).slot]).size).toBe(3);
+  });
+
   it('keeps all active strike variants intact when slots are full and reuses a freed slot', () => {
     const { engine } = setup(lines('oscillator body', '  unison 2', '  width 0', '    modulation velocity'));
     const play = velocity => engine.voices.get(engine.voiceOn('a4', 440, { velocity }));
