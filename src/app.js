@@ -20,6 +20,7 @@ import { loadNewEngine, chosenEngine, chooseEngine, onEngineChange, DEFAULT_ENGI
 import workletUrl from './engine/dsp/worklet.js?worker&url';
 import { PRESETS } from './presets.js';
 import { initLayout } from './ui/layout.js';
+import { tapRelease } from './ui/tap.js';
 import { stepOctave, shiftedNote, octaveLabel, OCTAVE_KEYS } from './ui/octave.js';
 import { currentKey, keyModeNote, snapToKey } from './dsl/scales.js';
 import { createLibrary } from './instruments.js';
@@ -451,12 +452,13 @@ function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifi
   updateNoteDisplay();
 }
 
-function stopNote(inputId) {
+function stopNote(inputId, tap) {
   if (heldNotes.has(inputId)) sequencer?.release(inputId);
   heldNotes.delete(inputId);
   const handle = noteHandles.get(inputId);
   if (handle) {
-    handle.off();
+    if (tap) handle.off({ when: tapRelease(handle.start, audioContext.currentTime, tap.locked) });
+    else handle.off();
     noteHandles.delete(inputId);
     updateNoteDisplay();
   }
@@ -1057,7 +1059,7 @@ function pressKey(key) {
   return true;
 }
 
-function releaseKey(key) {
+function releaseKey(key, tap) {
   if (!audioEngine || keyToNote[key] === undefined) return;
   activeKeys.delete(key);
 
@@ -1069,7 +1071,7 @@ function releaseKey(key) {
     return;
   }
 
-  stopNote(`kb-${key}`);
+  stopNote(`kb-${key}`, tap);
 }
 
 // Keys are tracked by physical key (e.code): with Shift held, or Shift
@@ -1165,14 +1167,11 @@ document.addEventListener('pointerup', (e) => {
   const key = pointerKeys.get(e.pointerId);
   if (key !== undefined) {
     pointerKeys.delete(e.pointerId);
-    if (lockedPointers.delete(e.pointerId)) {
-      // The lift starts the audio: let the note sound before releasing
-      // it, so one tap on a phone is heard
-      audioContext.resume().catch(() => {});
-      setTimeout(() => { if (!pointerKeys.has(e.pointerId)) releaseKey(key); }, 350);
-      return;
-    }
-    releaseKey(key);
+    const locked = lockedPointers.delete(e.pointerId);
+    if (locked) audioContext.resume().catch(() => {});
+    // A timer keyed by pointerId can release a later strike or strand the
+    // original when the browser reuses that ID. Schedule the handle itself.
+    releaseKey(key, { locked });
   }
 });
 
