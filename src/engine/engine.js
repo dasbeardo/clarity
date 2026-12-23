@@ -518,9 +518,10 @@ export class AudioEngine {
    * The notes a key press will sound, after chord lookup and voicing.
    * Pure with respect to audio; updates the voice-leading memory.
    */
-  chordNotes(midiNote, keyScope = null, chordScopes = null) {
+  chordNotes(midiNote, keyScope = null, chordScopes = null, ownChord = null) {
     const noteName = midiToNoteName(midiNote);
-    const spec = this._chordSpec(noteName, keyScope, chordScopes);
+    // A number key in key mode brings its own chord (the step's chord)
+    const spec = ownChord || this._chordSpec(noteName, keyScope, chordScopes);
     const chord = resolveChord(spec, this.chordTable) || { intervals: [0], custom: false };
     const master = (attr) => this.store.getTriggerAttribute('master', attr);
     const notes = voiceChord(midiNote, chord.intervals, {
@@ -612,13 +613,13 @@ export class AudioEngine {
    * carries on from its place instead of restarting.
    * @param {number} midiNote - MIDI note number of the root
    */
-  noteOn(midiNote, { velocity = 127, keyScope = null, chordScopes = null, instrument = null, when = 0, from = null } = {}) {
+  noteOn(midiNote, { velocity = 127, keyScope = null, chordScopes = null, chord = null, instrument = null, when = 0, from = null } = {}) {
     this._resumeIfNeeded();
     const t = this._time(when);
     const noteName = midiToNoteName(midiNote);
     // The keyboard can play a loop track's instrument
     const patch = this.instrumentFor(instrument);
-    const { notes, label } = this.chordNotes(midiNote, keyScope, chordScopes);
+    const { notes, label } = this.chordNotes(midiNote, keyScope, chordScopes, chord);
     if (from && !this.handles.has(from.id)) from = null;
     // A re-voiced note keeps its press: velocity, seed and when it began
     velocity = from ? from.velocity : this._curveVelocity(velocity);

@@ -1,4 +1,5 @@
 import { CHORD_DEFINITIONS } from './chords.js';
+import { SCALE_NAMES, keyRule } from './scales.js';
 /**
  * ============================================================================
  * COMPONENT AND ATTRIBUTE SCHEMAS
@@ -881,6 +882,22 @@ const TRIGGER_SCHEMAS = {
         allowCustom: true, // Allows custom numeric chord definitions
         validate: chordRule
       },
+      key: {
+        type: AttributeType.ENUM,
+        values: ['none', ...SCALE_NAMES.map(scale => `c ${scale}`)],
+        default: undefined, // unset: no key, the number keys play as they always have
+        description: 'A key, a note and a scale (key d minor): the number keys 1-7 play the chord on each step of the scale, 8 plays V7',
+        ui: { control: 'select' },
+        allowCustom: true,
+        validate: keyRule
+      },
+      snap: {
+        type: AttributeType.ENUM,
+        values: ['off', 'on'],
+        default: undefined, // unset: off
+        description: 'With a key set, snap on moves notes outside the key to the nearest note in it',
+        ui: { control: 'select' }
+      },
       voicing: {
         type: AttributeType.ENUM,
         values: ['close', 'open', 'drop2', 'spread'],
@@ -1144,6 +1161,15 @@ const TRIGGER_SCHEMAS = {
         ui: { control: 'select' },
         allowCustom: true,
         validate: chordRule
+      },
+      key: {
+        type: AttributeType.ENUM,
+        values: ['none', ...SCALE_NAMES.map(scale => `c ${scale}`)],
+        default: undefined, // unset: no key, the number keys play as they always have
+        description: 'Key while this note is held, a note and a scale (key g major)',
+        ui: { control: 'select' },
+        allowCustom: true,
+        validate: keyRule
       }
     }
   },
@@ -1185,6 +1211,15 @@ const TRIGGER_SCHEMAS = {
         ui: { control: 'select' },
         allowCustom: true,
         validate: chordRule
+      },
+      key: {
+        type: AttributeType.ENUM,
+        values: ['none', ...SCALE_NAMES.map(scale => `c ${scale}`)],
+        default: undefined, // unset: no key, the number keys play as they always have
+        description: 'Key while this is held, a note and a scale (key g major): the number keys play its chords',
+        ui: { control: 'select' },
+        allowCustom: true,
+        validate: keyRule
       },
       mode: {
         type: AttributeType.ENUM,
