@@ -43,13 +43,14 @@ const GENERAL = [
 // The sequencer (loop, track, phrase, song): each block is a whole document
 export const LOOPS = [
   ['loop dusk\n  step 1/8\n  note c4\n  rest', 'one loop per document; master tempo sets the speed'],
-  ['loop glow\n  track air\n    volume 25\n    note g4 for 16\n  track pulse\n    step 1/16\n    note g3 for 2\n    rest', 'up to eight tracks, each repeating after its own last step (at most 256); track volume 0 to 100'],
+  ['loop glow\n  track air\n    volume 25\n    note g4 for 16\n  track pulse\n    step 1/16\n    note g3 for 2\n    rest', 'up to eight tracks, each repeating after its own last step (at most 1024); track volume 0 to 100'],
   ['song\n  1 bar air\n  2 bars air pulse\n  2 beats pulse\n\nloop glow\n  track air\n    note g4 for 16\n  track pulse\n    note g3', 'each row: how long, then the tracks to hear; the song plays once'],
   ['song\n  2 bars verse: bass\n  2 bars bass.lift\n\nloop dawn\n  track bass\n    phrase verse\n      note a2 for 4\n    phrase lift\n      note c3 for 4', 'a label picks the phrase of that name on each track; track.phrase picks one for one track'],
   ['loop evening\n  track keys\n    instrument felt\n    note c4 for 2\n\ninstrument felt\n  oscillator soft\n    wave triangle\n    volume 20', 'a track can play its own instrument, defined at the left margin with at least one oscillator'],
   ['loop a\n  note c4 chord major7 for 4', 'a named chord for four steps'],
   ['loop a\n  note g3\n    chord sus4 for 2\n    chord dominant7 for 2', 'hold the shared notes through a chord change; the lengths add up'],
   ['loop a\n  rest for 2', 'two silent steps; notes, chords and rests last one step unless given a length'],
+  ['loop a\n  quantize 50\n  length 2 bars\n  note c4 at 5 late 0.2 for 1.5 velocity 90', 'timing as played: at a step (notes can overlap), a little late or early, part of a step long, how hard; quantize 0 to 100 pulls it onto the grid'],
 ];
 
 // One way of writing keys throughout (Cmd on a Mac, Ctrl elsewhere)

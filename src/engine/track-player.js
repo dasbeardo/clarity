@@ -95,10 +95,11 @@ export class TrackPlayer {
   pendingFor(name) { return this.running && (this._parts.get(name)?.pending ?? false); }
   position(name) { return this.running ? this._parts.get(name)?.position() ?? null : null; }
 
-  start(score, tempo = 100) {
+  // A later origin gives a count-in: nothing sounds until it arrives.
+  start(score, tempo = 100, origin = this.clock.currentTime) {
     this.stop();
     this._tempo = tempo;
-    this._origin = this.clock.currentTime;
+    this._origin = origin;
     // Arpeggios and bass lines played over the loop step on its downbeat
     this.engine.beatOrigin = this._origin;
     this._song = score?.song ?? null;

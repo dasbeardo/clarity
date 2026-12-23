@@ -31,7 +31,7 @@
   text-decoration: none;
 }
 #sequencer [hidden] { display: none; }
-#sequencer button, #loop-bpm, #loop-volume, #loop-unit, #loop-instrument, #loop-phrase {
+#sequencer button, #loop-bpm, #loop-volume, #loop-quantize, #loop-unit, #loop-instrument, #loop-phrase {
   border: 0;
   border-radius: 0;
   background: none;
@@ -79,7 +79,7 @@
   white-space: nowrap;
 }
 .loop-metrics label { display: flex; align-items: baseline; gap: 4px; }
-#loop-bpm, #loop-volume, #loop-unit {
+#loop-bpm, #loop-volume, #loop-quantize, #loop-unit {
   padding: 4px 0;
   width: 3ch;
   text-align: right;
@@ -87,7 +87,7 @@
   appearance: textfield;
 }
 .loop-metrics input::-webkit-inner-spin-button, .loop-metrics input::-webkit-outer-spin-button { appearance: none; margin: 0; }
-#loop-bpm:not([readonly]), #loop-volume { cursor: text; }
+#loop-bpm:not([readonly]), #loop-volume, #loop-quantize { cursor: text; }
 #loop-level { gap: 1px; }
 #sequencer :is(#loop-add, #loop-add-phrase, #loop-arrange) { font-weight: 700; padding: 6px 2px; white-space: nowrap; }
 #loop-add:disabled, #loop-add-phrase:disabled, #loop-arrange:disabled { opacity: .5; }
@@ -251,6 +251,23 @@
   display: grid;
   grid-template-columns: repeat(var(--steps), minmax(0, 1fr));
 }
+/* Notes sit on a finer grid when the timing is off the step, and
+   overlapping notes take lanes below one another. */
+#loop-notes { grid-template-columns: repeat(var(--cols, var(--steps)), minmax(0, 1fr)); }
+#sequencer .loop-event { position: relative; }
+#sequencer .loop-event:not(.is-rest) .loop-pitch { border-bottom-width: var(--weight, 10px); }
+#sequencer .loop-event.off-grid:not(.is-rest) .loop-pitch { border-left: 1px solid var(--text); }
+.loop-grip {
+  position: absolute;
+  top: 0;
+  right: calc(-4px - var(--drag, 0px));
+  width: 9px;
+  height: 38px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.loop-event[style*="--drag"] .loop-pitch { margin-right: calc(5px - var(--drag)); }
+#sequencer #loop-record[aria-pressed="true"], #sequencer #loop-click[aria-pressed="true"], #sequencer #loop-takes[aria-pressed="true"] { box-shadow: inset 0 -4px var(--mark); }
 #sequencer .loop-event {
   display: grid;
   container-type: inline-size;
@@ -358,7 +375,7 @@
 }
 @media (any-pointer: coarse), (max-width: 760px) {
   /* Leave space for the caret after three digits. */
-  #loop-bpm, #loop-volume { width: calc(3ch + 4px); }
+  #loop-bpm, #loop-volume, #loop-quantize { width: calc(3ch + 4px); }
 }
 @media (max-width: 760px) {
   #sequencer { margin: 0 12px; padding: 4px 0; font-size: 13px; }
