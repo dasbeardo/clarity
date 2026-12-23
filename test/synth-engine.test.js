@@ -10,6 +10,8 @@ import {
 import { InstanceStore } from '../src/dsl/instance-store.js';
 import { Parser } from '../src/dsl/parser.js';
 import { AudioEngine } from '../src/engine/engine.js';
+import { TrackPlayer } from '../src/engine/track-player.js';
+import { Transport } from '../src/engine/transport.js';
 import { Voice } from '../src/engine/voice.js';
 import { SynthVoice } from '../src/engine/synth-voice.js';
 import { buildPatch } from '../src/engine/synth-patch.js';
@@ -44,8 +46,9 @@ function setup(doc, { engine = 'synth', loaded = true } = {}) {
   audio.setTransport(manualTransport(ctx));
   audio.applySnapshot();
   const reparse = (text) => {
-    parser.parse(text);
+    const result = parser.parse(text);
     audio.applySnapshot();
+    return result;
   };
   return { ctx, engine: audio, store, result, reparse };
 }
@@ -255,6 +258,29 @@ describe('The synth engine', () => {
     expect(patches[1][1]).toBe(patches[0][1]);
     // volume is the oscillator's 4th field, after the header of 8
     expect(patches[1][2][8 + 3]).toBe(40);
+  });
+
+  it('keeps a live instrument edit while the old notes finish their cycle', () => {
+    const doc = (volume, note) => lines(
+      'instrument lead', '  oscillator body', '    volume ' + volume,
+      'loop test', '  track keys', '    instrument lead', '    step 1/8',
+      '    note c4 for 2', '    note ' + note + ' for 2',
+    );
+    const { ctx, result, engine, reparse } = setup(doc(50, 'd4'));
+    engine.setTransport(new Transport(ctx));
+    const player = new TrackPlayer(engine);
+    player.start(result.loop, 120);
+    ctx.currentTime = 0.1;
+    player.queue(reparse(doc(80, 'g4')).loop, 120);
+    player.queue(reparse(doc(90, 'g4')).loop, 120);
+    const levels = () => ofKind(engine, 'patch').map(c => c[2][8 + 3]);
+    expect(levels()).toEqual([50, 80, 90]);
+    for (const t of [0.45, 0.95, 1.45]) {
+      ctx.currentTime = t;
+      engine.transport._tick();
+    }
+    expect(ofKind(engine, 'on').map(c => c[6])).toEqual([60, 62, 60, 67]);
+    expect(levels()).toEqual([50, 80, 90]);
   });
 
   it('each sound gets its own slot: parts, plays, key sections and instruments', () => {

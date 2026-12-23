@@ -113,7 +113,7 @@ function compile(track, tempo, origin, engine, arranged) {
     phrases.set(name, cycle);
   }
   const key = JSON.stringify([...phrases.keys()].sort().map(name => [name, phrases.get(name).key]));
-  return { tempo, origin, phrases, key };
+  return { tempo, origin, phrases, patch, key };
 }
 
 // A named phrase starts on its entrance. A queued edit within that span
@@ -237,6 +237,12 @@ export class LoopPlayer {
       if (!previous) return;
       this._next = null;
     } else {
+      // Notes and instrument assignments wait for the wrap. Edits to the
+      // current sound apply immediately, including between notes. All
+      // phrases share this patch. Keep its last snapshot if it was deleted.
+      if (plan.patch && this.engine.store.components.triggers[plan.patch.scopeKey]) {
+        Object.assign(plan.patch.store, this.engine.store);
+      }
       if (boundary === previous?.origin) {
         if (edit.key === previous.key) {
           this._next = { ...edit, undoReleases: previous.undoReleases };

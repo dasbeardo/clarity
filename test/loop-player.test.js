@@ -356,6 +356,31 @@ describe('Track instruments', () => {
     expect(held.releaseAt).toBe(8);
   });
 
+  it('keeps the last good instrument when an invalid edit cancels a queued phrase during a rest', () => {
+    const { player, engine, parse, voices, tick } = setup();
+    const doc = (volume, note) => [
+      'instrument lead', '  oscillator body', '    volume ' + volume,
+      'song', '  2 bars verse: keys', 'loop test', '  track keys', '    instrument lead',
+      '    phrase verse', '      rest', '      note ' + note,
+    ].join('\n');
+    player.start(parse(doc(50, 'd4')), 120);
+    tick(0.1);
+    expect(voices()).toHaveLength(0);
+    const edit = parse(doc(90, 'g4'));
+    engine.applySnapshot();
+    player.queue(edit, 120);
+    expect(player.pending).toBe(true);
+    player.queue(null);
+    expect(player.pending).toBe(false);
+    for (const onset of [0.25, 0.75]) {
+      tick(onset - 0.04);
+      const voice = voices().at(-1);
+      expect(voice.startTime).toBeCloseTo(onset);
+      expect(voice.frequency).toBe(midiToFrequency(62));
+      expect(voice._liveOscs[0].levelGain.gain.value).toBe(0.9);
+    }
+  });
+
   it('updates named oscillator, variable and filter controls on the held voice after a reparse', () => {
     const { player, engine, parse, voices, tick } = setup();
     player.start(parse(layers), 120);
