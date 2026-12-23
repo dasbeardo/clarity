@@ -46,12 +46,15 @@ pub const OSC_CUTOFF: usize = 2;
 pub const OSC_RESONANCE: usize = 3;
 pub const OSC_SPREAD: usize = 4;
 pub const OSC_WIDTH: usize = 5;
+pub const OSC_DUTY: usize = 6;
+/// Live values per oscillator
+pub const OSC_LIVE: usize = 7;
 pub const MOD_RATE: usize = 0;
 pub const MOD_DEPTH: usize = 1;
 
 /// The values that follow the document while notes sound
 pub struct Live {
-    pub osc: [[Smooth; 6]; MAX_OSCS],
+    pub osc: [[Smooth; OSC_LIVE]; MAX_OSCS],
     pub mods: [[Smooth; 2]; MAX_MODS],
     pub amounts: [Smooth; MAX_ROUTES],
 }
@@ -82,6 +85,10 @@ impl Live {
         self.osc[i][OSC_WIDTH].now
     }
     #[inline]
+    pub fn osc_duty(&self, i: usize) -> f64 {
+        self.osc[i][OSC_DUTY].now
+    }
+    #[inline]
     pub fn mod_rate(&self, i: usize) -> f64 {
         self.mods[i][MOD_RATE].now
     }
@@ -97,7 +104,7 @@ impl Live {
     fn set(&mut self, patch: &Patch, glide: bool) {
         let put = |s: &mut Smooth, v: f64| if glide { s.target = v } else { s.jump(v) };
         for (i, o) in patch.oscs.iter().enumerate() {
-            let values = [o.detune, o.volume, o.cutoff, o.resonance, o.spread, o.width];
+            let values = [o.detune, o.volume, o.cutoff, o.resonance, o.spread, o.width, o.duty];
             for (k, v) in values.iter().enumerate() {
                 put(&mut self.osc[i][k], *v);
             }
@@ -177,7 +184,7 @@ impl Synth {
             patches: (0..MAX_PATCHES).map(|_| Patch::default()).collect(),
             lives: (0..MAX_PATCHES)
                 .map(|_| Live {
-                    osc: [[Smooth::default(); 6]; MAX_OSCS],
+                    osc: [[Smooth::default(); OSC_LIVE]; MAX_OSCS],
                     mods: [[Smooth::default(); 2]; MAX_MODS],
                     amounts: [Smooth::default(); MAX_ROUTES],
                 })
@@ -220,7 +227,7 @@ impl Synth {
     pub fn set_param(&mut self, patch: usize, kind: u32, index: usize, param: usize, value: f64) {
         let Some(live) = self.lives.get_mut(patch) else { return };
         let slot = match kind {
-            0 if index < MAX_OSCS && param < 6 => &mut live.osc[index][param],
+            0 if index < MAX_OSCS && param < OSC_LIVE => &mut live.osc[index][param],
             1 if index < MAX_MODS && param < 2 => &mut live.mods[index][param],
             2 if index < MAX_ROUTES => &mut live.amounts[index],
             _ => return,

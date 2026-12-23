@@ -72,6 +72,7 @@ pub struct OscPatch {
     pub cutoff: f64,
     pub resonance: f64,
     pub envelope: Adsr,
+    pub duty: f64, // a pulse's width, percent
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -98,7 +99,7 @@ pub struct ModPatch {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Target {
     /// An oscillator's detune (cents), volume (its tremolo, base 1),
-    /// filter cutoff or filter resonance
+    /// filter cutoff, filter resonance or pulse width (percent)
     Osc(usize, OscParam),
     /// A modulator's rate or depth
     Mod(usize, ModParam),
@@ -110,6 +111,7 @@ pub enum OscParam {
     Volume,
     Cutoff,
     Resonance,
+    Duty,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -177,6 +179,7 @@ impl Patch {
                 cutoff: f[8] as f64,
                 resonance: f[9] as f64,
                 envelope: adsr(&f[10..14]),
+                duty: if f[14] > 0.0 { f[14] as f64 } else { 50.0 },
             });
         }
         let mut mods = Vec::with_capacity(n_mod);
@@ -208,6 +211,7 @@ impl Patch {
                         0 => OscParam::Detune,
                         1 => OscParam::Volume,
                         2 => OscParam::Cutoff,
+                        6 => OscParam::Duty,
                         _ => OscParam::Resonance,
                     },
                 ),

@@ -63,9 +63,15 @@ export function fakeContext({ sampleRate = 48000 } = {}) {
   ctx.destination = node('destination');
   ctx._fakeNode = node; // for installFakeWorklet
   ctx.createGain = () => node('gain', { gain: fakeParam(1, 'gain') });
-  ctx.createOscillator = () => source('oscillator', {
-    type: 'sine', frequency: fakeParam(440, 'frequency'), detune: fakeParam(0, 'detune'),
-  });
+  ctx.createOscillator = () => {
+    const osc = source('oscillator', {
+      type: 'sine', frequency: fakeParam(440, 'frequency'), detune: fakeParam(0, 'detune'),
+      periodicWave: null,
+      setPeriodicWave(wave) { osc.periodicWave = wave; osc.type = 'custom'; },
+    });
+    return osc;
+  };
+  ctx.createPeriodicWave = (real, imag, options = {}) => ({ kind: 'periodicwave', real, imag, options });
   ctx.createConstantSource = () => source('constant', { offset: fakeParam(1, 'offset') });
   ctx.createBufferSource = () => source('buffer', {
     buffer: null, loop: false, playbackRate: fakeParam(1, 'playbackRate'),

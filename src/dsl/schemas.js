@@ -1,5 +1,6 @@
 import { CHORD_DEFINITIONS } from './chords.js';
 import { SCALE_NAMES, keyRule } from './scales.js';
+import { waveRule } from './wave-shape.js';
 /**
  * ============================================================================
  * COMPONENT AND ATTRIBUTE SCHEMAS
@@ -92,10 +93,26 @@ const COMPONENT_SCHEMAS = {
     attributes: {
       wave: {
         type: AttributeType.ENUM,
-        values: ['sine', 'square', 'sawtooth', 'triangle'],
+        values: ['sine', 'square', 'sawtooth', 'triangle', 'pulse'],
         default: 'sine',
-        description: 'Waveform type',
-        ui: { control: 'select' }
+        description: 'Waveform: sine, square, sawtooth, triangle, pulse (as wide as duty), harmonics 1 0.5 0.33 (strengths, the fundamental first), or shape <formula of x> (one cycle, x from 0 to 2 pi: shape sin(x) + 0.3 * sin(3 * x))',
+        ui: { control: 'select' },
+        allowCustom: true, // harmonics and shape lines
+        validate: waveRule
+      },
+      // A pulse's width; an lfo on it is pulse-width modulation. No
+      // template line, and not shown until written.
+      duty: {
+        type: AttributeType.PERCENTAGE,
+        min: 1,
+        max: 99,
+        step: 1,
+        default: undefined,
+        unset: 50,
+        description: 'With wave pulse: how much of each cycle is high (50 is a square; 50 unless set)',
+        ui: { control: 'slider', hideUnset: true },
+        canReference: [AttributeType.VARIABLE_REF],
+        modulationUnit: 'absolute'
       },
       plays: {
         type: AttributeType.ENUM,
@@ -259,6 +276,15 @@ const COMPONENT_SCHEMAS = {
         acceptsComponents: ['lowpass', 'highpass', 'bandpass', 'notch'],
         default: undefined,
         description: 'A filter of its own: each note gets one, so an envelope on its frequency sweeps every key press'
+      },
+      // Effects of its own, after its filter, in the order they are heard.
+      // Inherits nothing: an oscillator without the line has none.
+      effect: {
+        type: AttributeType.COMPONENT_REF,
+        acceptsComponents: ['distortion', 'pan', 'lowpass', 'highpass', 'bandpass', 'notch', 'compressor', 'delay', 'reverb'],
+        list: true,
+        default: undefined,
+        description: 'Effects on this oscillator alone, after its filter, in the order they are heard: several names on one line (effect grit wide), or one effect line each. Each note gets its own; a delay or reverb is shared by every note of the oscillator'
       }
     }
   },

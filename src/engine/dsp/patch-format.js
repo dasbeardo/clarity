@@ -3,12 +3,12 @@
  * note-time values. Plain JavaScript with no WebAssembly, so the page can
  * describe sounds without loading the synth itself.
  */
-const WAVES = { sine: 0, square: 1, sawtooth: 2, triangle: 3 };
+const WAVES = { sine: 0, square: 1, sawtooth: 2, triangle: 3, pulse: 4 };
 const MODES = { lowpass: 0, highpass: 1, bandpass: 2, notch: 3 };
 const MOD_KINDS = { lfo: 0, noise: 1, envelope: 2, velocity: 3, key: 4, bend: 5, pressure: 6 };
 const LFO_WAVES = { sine: 0, square: 1, sawtooth: 2, triangle: 3 };
 const UNITS = { absolute: 0, cents: 1, percentage: 2, frequency: 3, steps: 4 };
-export const OSC_PARAMS = { detune: 0, volume: 1, cutoff: 2, resonance: 3, spread: 4, width: 5 };
+export const OSC_PARAMS = { detune: 0, volume: 1, cutoff: 2, resonance: 3, spread: 4, width: 5, duty: 6 };
 export const MOD_PARAMS = { rate: 0, depth: 1 };
 const PATCH_HEADER = 8;
 const OSC_FIELDS = 16;
@@ -51,7 +51,7 @@ export function encodePatch(patch) {
       WAVES[o.wave] ?? 0, o.octave ?? 0, o.detune ?? 0, o.volume ?? 100,
       o.unison ?? 1, o.spread ?? 20, o.width ?? 100,
       f ? (MODES[f.mode] ?? 0) : -1, f?.cutoff ?? 20000, f?.resonance ?? 0,
-      ...env(o.envelope),
+      ...env(o.envelope), o.duty ?? 50,
     ], at);
     at += OSC_FIELDS;
   }

@@ -15,6 +15,8 @@ pub enum Wave {
     Square = 1,
     Sawtooth = 2,
     Triangle = 3,
+    /// High for `duty` of each cycle, low for the rest (0.5: a square)
+    Pulse = 4,
 }
 
 impl Wave {
@@ -23,6 +25,7 @@ impl Wave {
             1 => Wave::Square,
             2 => Wave::Sawtooth,
             3 => Wave::Triangle,
+            4 => Wave::Pulse,
             _ => Wave::Sine,
         }
     }
@@ -72,11 +75,12 @@ pub struct Oscillator {
     sample_rate: f64,
     wave: Wave,
     phase: f64, // 0..1
+    duty: f64,  // a pulse's width, 0.01..0.99
 }
 
 impl Oscillator {
     pub fn new(sample_rate: f64, wave: Wave) -> Oscillator {
-        Oscillator { sample_rate, wave, phase: 0.0 }
+        Oscillator { sample_rate, wave, phase: 0.0, duty: 0.5 }
     }
 
     pub fn reset(&mut self) {
@@ -85,6 +89,11 @@ impl Oscillator {
 
     pub fn set_wave(&mut self, wave: Wave) {
         self.wave = wave;
+    }
+
+    /// A pulse's width, as a fraction of the cycle
+    pub fn set_duty(&mut self, duty: f64) {
+        self.duty = duty.clamp(0.01, 0.99);
     }
 
     /// One sample at `frequency` Hz
@@ -106,6 +115,13 @@ impl Oscillator {
                 Wave::Square => {
                     let naive = if p < 0.5 { 1.0 } else { -1.0 };
                     (naive + blep(p, dt) - blep(wrap(p + 0.5), dt)) / GIBBS
+                }
+                Wave::Pulse => {
+                    // Up at 0, down at duty; without its DC, as a browser
+                    // PeriodicWave plays it, and scaled as the square is
+                    let d = self.duty;
+                    let naive = if p < d { 1.0 } else { -1.0 };
+                    (naive - (2.0 * d - 1.0) + blep(p, dt) - blep(wrap(p - d), dt)) / GIBBS
                 }
                 Wave::Triangle => {
                     // Peak at a quarter, trough at three quarters; the slope
@@ -136,7 +152,7 @@ mod tests {
             y += match wave {
                 Wave::Sine => if k == 1.0 { s } else { 0.0 },
                 Wave::Sawtooth => 2.0 * (if (k as i64) % 2 == 1 { 1.0 } else { -1.0 }) / (k * PI) * s / GIBBS,
-                Wave::Square => if (k as i64) % 2 == 1 { 4.0 / (k * PI) * s / GIBBS } else { 0.0 },
+                Wave::Square | Wave::Pulse => if (k as i64) % 2 == 1 { 4.0 / (k * PI) * s / GIBBS } else { 0.0 },
                 Wave::Triangle => 8.0 * (k * PI / 2.0).sin() / (PI * k).powi(2) * s,
             };
             k += 1.0;
@@ -218,6 +234,28 @@ mod tests {
             assert!((power(&band, f) / power(&naive, f) - 1.0).abs() < 0.05, "{:?} fundamental", wave);
             assert!(ab < an / 4.0, "{:?}: aliasing {} vs plain {}", wave, ab, an);
         }
+    }
+
+    #[test]
+    fn a_half_width_pulse_is_the_square() {
+        let mut pulse = Oscillator::new(SR, Wave::Pulse);
+        let mut square = Oscillator::new(SR, Wave::Square);
+        for _ in 0..4800 {
+            assert!((pulse.tick(220.0) - square.tick(220.0)).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn a_narrow_pulse_has_no_dc_and_its_width() {
+        let mut osc = Oscillator::new(SR, Wave::Pulse);
+        osc.set_duty(0.2);
+        // 0.2 s of 100 Hz: twenty whole cycles
+        let n = 9600;
+        let samples: Vec<f64> = (0..n).map(|_| osc.tick(100.0)).collect();
+        let mean: f64 = samples.iter().sum::<f64>() / n as f64;
+        assert!(mean.abs() < 1e-3, "dc {}", mean);
+        let high = samples.iter().filter(|&&y| y > 0.0).count() as f64 / n as f64;
+        assert!((high - 0.2).abs() < 0.01, "high {}", high);
     }
 
     #[test]

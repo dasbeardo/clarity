@@ -99,7 +99,7 @@ describe('Palette context: where the cursor is', () => {
   it('after `wave `: its choices', () => {
     const ctx = paletteContext(DOC, at(3));
     expect(ctx.kind).toBe('value');
-    expect(labels(ctx, 'choices')).toEqual(['sine', 'square', 'sawtooth', 'triangle']);
+    expect(labels(ctx, 'choices')).toEqual(['sine', 'square', 'sawtooth', 'triangle', 'pulse']);
   });
 
   it('after `volume `: the variables', () => {

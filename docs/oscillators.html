@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Oscillators and waves · HOT MIX docs</title>
-  <meta name="description" content="Oscillators make HOT MIX's sound: four waves, stacked and detuned.">
+  <meta name="description" content="Oscillators make HOT MIX's sound: four waves, pulses, harmonics and shapes of your own, stacked and detuned.">
   <meta name="theme-color" content="#f5f3ee">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="stylesheet" href="../style.css">
@@ -23,7 +23,7 @@ oscillator lead
 </pre>
 
   <h2 id="waves">Four waves</h2>
-  <p><code>wave</code> sets the shape of the sound.</p>
+  <p><code>wave</code> sets the shape of the sound. There are four ready-made waves, a <a href="#pulse">pulse</a>, and waves of your own from <a href="#harmonics">harmonics</a> or a <a href="#shape">formula</a>.</p>
   <ul>
     <li><code>sine</code> is pure and soft, like a whistle. It is the default.</li>
     <li><code>triangle</code> is a little brighter, like a flute.</li>
@@ -35,6 +35,43 @@ oscillator lead
 oscillator buzz
   wave sawtooth
   volume 35
+</pre>
+
+  <h2 id="pulse">Pulse</h2>
+  <p><code>wave pulse</code> is high for part of each cycle and low for the rest. <code>duty</code> says how much is high, in percent: 50 is the square, and narrower pulses sound thinner and more nasal. An lfo under <code>duty</code> sweeps the width, the classic pulse-width wobble.</p>
+
+  <pre class="hotmix">
+oscillator reed
+  wave pulse
+  duty 30
+    modulation pwm
+  volume 35
+
+lfo pwm
+  rate 0.5
+  depth 15
+</pre>
+
+  <h2 id="harmonics">Harmonics</h2>
+  <p><code>wave harmonics</code> builds a wave from its harmonics: list how strong each one is, the fundamental first. <code>harmonics 1 0.5 0.33</code> is the note, half as much of the octave above, and a third as much of the fifth above that.</p>
+
+  <pre class="hotmix">
+oscillator organ
+  wave harmonics 1 0 0.5 0 0.25
+  volume 40
+</pre>
+
+  <h2 id="shape">Shapes of your own</h2>
+  <p><code>wave shape</code> takes one cycle written as a formula of <code>x</code>, which runs from 0 to 2&pi; (<code>2 * pi</code>) over the cycle. Use <code>sin</code>, <code>cos</code>, <code>abs</code>, <code>pow</code> and <code>pi</code> with + - * / and brackets. HOT MIX works out the wave's harmonics once and plays it without aliasing, as loud at its peak as the other waves.</p>
+
+  <pre class="hotmix">
+oscillator glass
+  wave shape sin(x) + 0.3 * sin(3 * x)
+  volume 40
+
+oscillator hollow
+  wave shape abs(sin(x)) - 0.5
+  volume 30
 </pre>
 
   <h2 id="stacking">Stacking oscillators</h2>
@@ -90,6 +127,7 @@ bass
     <li>An oscillator's <code>attack</code>, <code>decay</code>, <code>sustain</code> and <code>release</code> are master's unless set. See <a href="./envelopes.html">envelopes</a>.</li>
     <li><code>unison</code> plays several detuned copies at once. See <a href="./voices.html#unison">unison</a>.</li>
     <li><code>filter</code> gives each of its notes a filter of their own. See <a href="./filters.html#own-filter">filters</a>.</li>
+    <li><code>effect</code> gives an oscillator effects of its own, so one can be distorted and the next left clean. See <a href="./effects.html#on-an-oscillator">effects on an oscillator</a>.</li>
     <li><code>play</code> lets one oscillator arpeggiate while another holds the chord. See <a href="./arpeggios.html#named-plays">named plays</a>.</li>
     <li>Every attribute is listed under <a href="./reference.html#oscillator">oscillator</a> in the reference.</li>
   </ul>
