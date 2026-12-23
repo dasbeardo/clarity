@@ -58,6 +58,17 @@ function stripComment(line) {
 }
 
 // Variables a stored value uses
+/**
+ * A variable's choices from the text in its brackets: all numbers (three
+ * or more), or all words. Null when they mix or a word isn't a name.
+ */
+function readChoices(parts) {
+  if (parts.length < 2 || parts.some(p => p === '')) return null;
+  if (parts.every(p => NUMBER.test(p))) return parts.length >= 3 ? parts.map(parseFloat) : null;
+  if (parts.every(p => IDENTIFIER.test(p))) return parts;
+  return null;
+}
+
 function variablesIn(value) {
   if (!value || typeof value !== 'object') return [];
   if (value.type === 'variable_ref') return [value.value];
@@ -533,6 +544,7 @@ class Parser {
     const rangeMatch = rest.match(/^(.+?)\s*\[([^\]]*)\]$/);
     let valueStr = rest.trim();
     let min = null, max = null;
+    let choices = null;
 
     if (rangeMatch) {
       valueStr = rangeMatch[1].trim();
@@ -543,14 +555,37 @@ class Parser {
         min = parseFloat(rangeParts[0]);
         max = parseFloat(rangeParts[1]);
       } else {
-        ctx.addWarning(`Invalid range for variable "${name}": expected [min, max], got [${rangeStr}]`);
+        // Choices (Nick, Dec 22): words [up, updown, down], or three or
+        // more numbers as presets [400, 800, 2000]; two numbers stay a range
+        choices = readChoices(rangeParts);
+        if (!choices) {
+          ctx.addWarning(`Invalid range for variable "${name}": expected [min, max], or choices like [up, down] or [400, 800, 2000]; got [${rangeStr}]`);
+        }
       }
     }
 
-    const value = this._constantNumber(valueStr);
-    if (value === null) {
-      ctx.addError(`Variable "${name}" needs a number${valueStr ? `, not "${valueStr}"` : ''}`);
-      return;
+    // A section setting a variable of words: `variable pattern = down`
+    const declared = !choices && this.store.getNameInfo(name)?.type === 'variable'
+      ? this.store.getVariableMetadata(name)?.choices : null;
+    if (declared && declared.some(c => typeof c === 'string')) choices = declared;
+
+    let value;
+    if (choices && choices.some(c => typeof c === 'string')) {
+      // A variable of words: its value is one of them
+      if (!choices.includes(valueStr)) {
+        ctx.addError(`Variable "${name}" is "${valueStr}", which isn't one of its choices: ${choices.join(', ')}`);
+        return;
+      }
+      value = valueStr;
+    } else {
+      value = this._constantNumber(valueStr);
+      if (value === null) {
+        ctx.addError(`Variable "${name}" needs a number${valueStr ? `, not "${valueStr}"` : ''}`);
+        return;
+      }
+      if (choices && !choices.includes(value)) {
+        ctx.addWarning(`Variable "${name}" is ${valueStr}, which isn't one of its choices (${choices.join(', ')})`);
+      }
     }
 
     const currentScope = ctx.getCurrentScope();
@@ -581,7 +616,8 @@ class Parser {
       isGlobal ? null : currentScope.key,
       min,
       max,
-      ctx.lineNumber
+      ctx.lineNumber,
+      choices
     );
 
     if (!success) {
@@ -894,6 +930,12 @@ class Parser {
 
     if (attrSchema.type === T.ENUM) {
       if (attrSchema.values.includes(valueStr)) return valueStr;
+      // A variable of words (`mode pattern`): pass 2 puts in its value
+      const customOk = attrSchema.allowCustom && !(attrSchema.validate && attrSchema.validate(valueStr));
+      if (IDENTIFIER.test(valueStr) && !customOk) {
+        ctx.pending.push({ ...pending, kind: 'word', name: valueStr });
+        return undefined;
+      }
       if (attrSchema.allowCustom) {
         const why = attrSchema.validate ? attrSchema.validate(valueStr) : null;
         if (why) {
@@ -903,6 +945,17 @@ class Parser {
         return valueStr;
       }
       ctx.addError(`Invalid enum value "${valueStr}" for attribute "${attributeName}". Valid values: ${attrSchema.values.join(', ')}`);
+      return undefined;
+    }
+
+    if (attrSchema.withValue) {
+      // `sets pattern updown`: a variable and the value a tap gives it
+      const m = valueStr.match(/^(\S+)\s+(\S+)$/);
+      if (!m || !IDENTIFIER.test(m[1])) {
+        ctx.addError(`Write "${attributeName}" as the variable and its value: ${attributeName} pattern updown`);
+        return undefined;
+      }
+      ctx.pending.push({ ...pending, kind: 'variable', name: m[1], setTo: m[2] });
       return undefined;
     }
 
@@ -1117,8 +1170,44 @@ class Parser {
           }
           break;
         }
+        case 'word': {
+          // `mode pattern`: the attribute takes the variable's word now; a
+          // tap that cycles it rewrites the variable's line, and re-parses
+          const meta = info && info.type === 'variable' ? this.store.getVariableMetadata(p.name) : null;
+          // (a held pad that sets it gives its word while held)
+          const held = meta ? this.store.heldVariable?.(p.name) : undefined;
+          const word = meta && typeof meta.value === 'string'
+            ? (typeof held === 'string' && meta.choices?.includes(held) ? held : meta.value) : null;
+          const s = p.schema;
+          if (word !== null && (s.values.includes(word) || (s.allowCustom && !(s.validate && s.validate(word))))) {
+            this._setValue(p.owner, p.attributeName, word);
+            this.store.setWordLink(p.owner.kind === 'component' ? p.owner.name : p.owner.key, p.attributeName, p.name);
+          } else if (word !== null) {
+            err(`"${p.name}" is "${word}", which "${p.attributeName}" doesn't take. Valid values: ${s.values.join(', ')}`);
+          } else if (meta) {
+            err(`"${p.name}" holds a number; "${p.attributeName}" takes a word (${s.values.slice(0, 6).join(', ')}${s.values.length > 6 ? ', ...' : ''})`);
+          } else if (s.allowCustom && s.validate) {
+            err(`Invalid ${p.attributeName} "${p.name}": expected ${s.validate(p.name)}`);
+          } else {
+            err(`Invalid enum value "${p.name}" for attribute "${p.attributeName}". Valid values: ${s.values.join(', ')}`);
+          }
+          break;
+        }
         case 'variable': {
-          if (info && info.type === 'variable') {
+          if (info && info.type === 'variable' && p.schema.needsChoices && !this.store.getVariableMetadata(p.name)?.choices) {
+            err(`"${p.attributeName}" needs a variable with choices, like: variable ${p.name} = up [up, updown, down]`);
+          } else if (info && info.type === 'variable' && p.setTo !== undefined) {
+            const meta = this.store.getVariableMetadata(p.name);
+            const words = typeof meta.value === 'string';
+            const to = words ? p.setTo : this._constantNumber(p.setTo);
+            if (to === null) {
+              err(`"${p.name}" holds a number, not "${p.setTo}"`);
+            } else if (meta.choices && !meta.choices.includes(to)) {
+              err(`"${p.setTo}" isn't one of ${p.name}'s choices: ${meta.choices.join(', ')}`);
+            } else {
+              this._setValue(p.owner, p.attributeName, { type: 'variable_ref', value: p.name, set: to });
+            }
+          } else if (info && info.type === 'variable') {
             this._setValue(p.owner, p.attributeName, { type: 'variable_ref', value: p.name });
           } else {
             err(info
@@ -1130,7 +1219,10 @@ class Parser {
         }
         case 'name': {
           const acceptsMod = p.schema.acceptsModulation || [];
-          if (info && info.type === 'variable') {
+          if (info && info.type === 'variable' && typeof this.store.getVariableMetadata(p.name)?.value === 'string') {
+            err(`"${p.name}" holds words; "${p.attributeName}" takes a number`);
+            this._setValue(p.owner, p.attributeName, undefined);
+          } else if (info && info.type === 'variable') {
             if (p.canReference) {
               this._setValue(p.owner, p.attributeName, withRange({ type: 'variable_ref', value: p.name }, p.schema));
               this._warnRange(this.store.resolveVariable(p.name, p.owner.scopeKey), p.schema, p.attributeName, p.text, p.line);
