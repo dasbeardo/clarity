@@ -97,13 +97,14 @@ export class SynthHost {
   }
 
   /**
-   * Which sound a note plays, as a key: a named instrument, else its key
-   * section, else its note section when that holds components of its own;
-   * then its part and play
+   * The patch key includes any named instrument and key modifier together.
+   * The modifier changes pitch, volume and their routes even when the
+   * oscillator definitions come from an instrument.
    */
   keyOf(note) {
     const { store, instrumentScope, keyScope, noteScope, part, playGroup } = note;
     let scope = instrumentScope || keyScope || '';
+    if (instrumentScope && keyScope) scope += '|' + keyScope;
     if (!scope && noteScope) {
       const own = (s) => Object.keys(store.getTriggerScopedComponents?.(s) || {}).length > 0;
       if (own(noteScope) || own(noteScope.replace(/-?\d+$/, ''))) scope = noteScope;

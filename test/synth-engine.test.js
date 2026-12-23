@@ -264,6 +264,31 @@ describe('The synth engine', () => {
     for (const v of engine.voices.values()) expect(v).toBeInstanceOf(SynthVoice);
   });
 
+  it('keeps each key modifier on a named instrument, even when booking the next note', () => {
+    const doc = volume => lines('instrument lead', '  oscillator bell', '    volume ' + volume,
+      'key f', '  pitch 200', '  volume 50', 'key g', '  pitch -100');
+    const { engine, result, reparse } = setup(doc(80));
+    expect(result.errors).toEqual([]);
+    const play = (midi, keyScope, when) => {
+      const handle = engine.noteOn(midi, { instrument: 'lead', keyScope, when });
+      const [voice] = voicesOf(engine, handle);
+      expect(voice).toBeInstanceOf(SynthVoice);
+      return voice.slot;
+    };
+    const f = play(60, 'key_f');
+    const plain = play(65, null, 0.09);
+    const g = play(67, 'key_g');
+    expect(new Set([f, plain, g]).size).toBe(3);
+    expect(play(72, 'key_f')).toBe(f);
+
+    // Pitch and volume are part of this sound's patch. An intentional
+    // edit should still reach every held variation of the instrument.
+    const levels = () => ofKind(engine, 'patch').map(([, slot, data]) => [slot, data[10], data[11]]);
+    expect(levels()).toEqual([[f, 200, 40], [plain, 0, 80], [g, -100, 80]]);
+    reparse(doc(60));
+    expect(levels().slice(3)).toEqual([[f, 200, 30], [plain, 0, 60], [g, -100, 60]]);
+  });
+
   it('a slot no note uses is given to a new sound when all are taken', () => {
     const { engine } = setup(SIMPLE);
     const host = (engine.noteOn(60), engine._synthHost);
