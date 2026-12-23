@@ -350,7 +350,7 @@ describe('Arpeggio, strum and bass follow their modulations', () => {
 
   it('bass rhythm and octave take modulation', () => {
     const doc = lines(
-      'oscillator b', '  wave sine', '  plays bass', 'master', '  tempo 120',
+      'oscillator b', '  wave sine', '  part bass', 'master', '  tempo 120',
       'bass', '  mode root', '  octave -1', '    modulation velocity * -1', '  rhythm 1/4', '    modulation velocity * -0.5',
     );
     const { engine, transport, result } = setup(doc);

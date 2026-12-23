@@ -1,4 +1,4 @@
-import { AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils } from '../dsl/schemas.js';
+import { AttributeType, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, textRange } from '../dsl/schemas.js';
 import { instanceStore } from '../dsl/instance-store.js';
 import { ExpressionEvaluator } from '../dsl/expression.js';
 import { resolveNumeric } from '../engine/resolve.js';
@@ -445,6 +445,10 @@ class UIGenerator {
     slider.value = value;
 
     this._applySliderFill(slider);
+    // A variable made from others (variable b = a * 2) follows them: its
+    // slider shows the value and can't be dragged
+    const isFormula = () => !!this.store.getVariableMetadata(name)?.formula;
+    if (isFormula()) slider.disabled = true;
 
     // Create value display
     const valueDisplay = document.createElement('span');
@@ -453,6 +457,7 @@ class UIGenerator {
 
     this._editableNumber(valueDisplay, {
       current: () => slider.value,
+      locked: isFormula,
       bounds: () => {
         const meta = this.store.getVariableMetadata(name);
         return { min: meta?.min ?? undefined, max: meta?.max ?? undefined };
@@ -788,8 +793,12 @@ class UIGenerator {
     const source = document.createElement('span');
     source.className = 'slider-source';
     const showSource = (raw) => {
-      // A live modulation moves this value: the ruled look marks it
-      container.classList.toggle('is-modulated', !!(raw && typeof raw === 'object' && raw.modulation));
+      // A live modulation moves this value: the ruled look marks it, and
+      // its title names each source (several are summed)
+      const mods = raw && typeof raw === 'object' ? [raw.modulation ?? []].flat().filter(Boolean) : [];
+      container.classList.toggle('is-modulated', mods.length > 0);
+      if (mods.length) container.title = `moved by ${mods.map(m => m.value).join(' + ')}`;
+      else container.removeAttribute('title');
       const inherited = inheritedNow(raw);
       if (inherited) {
         // Not set here: say where the value comes from
@@ -951,6 +960,11 @@ class UIGenerator {
       control.min = attrSchema.min ?? 0;
       control.max = attrSchema.max ?? 100;
       control.step = attrSchema.step ?? 1;
+      const stretch = (n) => {
+        if (!Number.isFinite(n)) return;
+        control.min = Math.min(attrSchema.min ?? 0, n);
+        control.max = Math.max(attrSchema.max ?? 100, n);
+      };
 
       const unit = this._unitFor(attrSchema);
 
@@ -984,8 +998,9 @@ class UIGenerator {
         rawNow = raw;
         const actual = this._unwrap(raw);
         const shown = resolved !== null && resolved !== undefined ? resolved : (attrSchema.default ?? 0);
-        // A number past the slider's end stretches the slider to reach it
-        if (attrSchema.openAbove) control.max = Math.max(attrSchema.max ?? 100, Number(shown) || 0);
+        // A number written past the slider's ends (the text may go further,
+        // textRange) stretches the slider to reach it
+        stretch(Number(shown));
         control.value = shown;
         this._applySliderFill(control);
         const usesExpression = actual && typeof actual === 'object' && actual.type === 'expression';
@@ -1032,13 +1047,15 @@ class UIGenerator {
         locked: () => control.disabled && !boundVariable(),
         bounds: () => {
           const v = boundVariable();
-          if (v) return { min: v.meta.min ?? attrSchema.min, max: v.meta.max ?? (attrSchema.openAbove ? undefined : attrSchema.max) };
-          return { min: attrSchema.min, max: attrSchema.openAbove ? undefined : attrSchema.max };
+          const { min, max } = textRange(attrSchema);
+          const open = (n) => (Number.isFinite(n) ? n : undefined);
+          if (v) return { min: v.meta.min ?? open(min), max: v.meta.max ?? open(max) };
+          return { min: open(min), max: open(max) };
         },
         commit: (value) => {
           const v = boundVariable();
           if (v) { this._updateTextFromUI('variable', v.name, '', value); return; }
-          if (attrSchema.openAbove) control.max = Math.max(attrSchema.max ?? 100, value);
+          stretch(value);
           control.value = value;
           showValue(value);
           this._applySliderFill(control);

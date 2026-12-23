@@ -81,6 +81,6 @@ describe('Seed document plays chords', () => {
     expect(store.getTriggerAttribute('key_1', 'chord')).toBe('major');
     expect(store.getTriggerAttribute('key_2', 'chord')).toBe('minor');
     expect(store.getTriggerAttribute('bass', 'mode')).toBe('root');
-    expect(store.getComponent('bass').attributes.plays).toBeTruthy();
+    expect(store.getComponent('bass').attributes.part).toBeTruthy();
   });
 });

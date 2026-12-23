@@ -19,7 +19,7 @@
  * bend -1..1, pressure (aftertouch) 0..1. `deltaFor` turns v into a change of the attribute.
  */
 import { ExpressionEvaluator } from '../dsl/expression.js';
-import { BUILT_IN_SOURCES, COMPONENT_SCHEMAS } from '../dsl/schemas.js';
+import { BUILT_IN_SOURCES, COMPONENT_SCHEMAS, textRange } from '../dsl/schemas.js';
 import { resolveNumeric } from './resolve.js';
 
 export const BUILT_IN_DEPTH = 100;
@@ -45,20 +45,24 @@ function isWrapper(attrValue) {
 }
 
 /**
- * Every modulation an attribute is under: its own line, then its
- * variables' lines. Each is { type: 'component_ref', value, amount, ... }.
+ * Every modulation an attribute is under: its own lines, then its
+ * variables' lines, all summed. Each is { type: 'component_ref', value,
+ * amount, ... }. One line is stored as a reference, several as a list.
  */
 export function modulationRefs(store, attrValue) {
   const refs = [];
+  const add = (stored) => {
+    for (const ref of [stored ?? []].flat()) {
+      if (ref && ref.type === 'component_ref') refs.push(ref);
+    }
+  };
   let value = attrValue;
   if (isWrapper(attrValue)) {
-    const own = attrValue.modulation;
-    if (own && own.type === 'component_ref') refs.push(own);
+    add(attrValue.modulation);
     value = attrValue.value;
   }
   for (const name of new Set(variablesOf(value))) {
-    const ref = store.getVariableModulation ? store.getVariableModulation(name) : null;
-    if (ref && ref.type === 'component_ref') refs.push(ref);
+    add(store.getVariableModulation ? store.getVariableModulation(name) : null);
   }
   return refs;
 }
@@ -218,7 +222,6 @@ export function controlValue(store, attrValue, schema, scopeKey, base, info, see
     const v = sourceValue(store, ref.value, scopeKey, info, seen);
     value += deltaFor(schema.modulationUnit, v * amountOf(store, ref, scopeKey), base);
   }
-  if (typeof schema.min === 'number') value = Math.max(schema.min, value);
-  if (typeof schema.max === 'number') value = Math.min(schema.max, value);
-  return value;
+  const { min, max } = textRange(schema);
+  return Math.max(min, Math.min(max, value));
 }

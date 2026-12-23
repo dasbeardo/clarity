@@ -96,7 +96,8 @@ const COMPONENT_SCHEMAS = {
         description: 'Waveform type',
         ui: { control: 'select' }
       },
-      plays: {
+      // Written `plays` until Dec 22; the parser still reads that, with a warning
+      part: {
         type: AttributeType.ENUM,
         values: ['both', 'chord', 'bass'],
         default: 'both',
@@ -112,6 +113,8 @@ const COMPONENT_SCHEMAS = {
         allowCustom: true
       },
       octave: {
+        hardMin: -6,
+        hardMax: 6,
         type: AttributeType.INTEGER,
         min: -2,
         max: 2,
@@ -123,6 +126,8 @@ const COMPONENT_SCHEMAS = {
         modulationTiming: 'note'
       },
       detune: {
+        hardMin: -1200,
+        hardMax: 1200,
         type: AttributeType.INTEGER,
         min: -100,
         max: 100,
@@ -146,6 +151,8 @@ const COMPONENT_SCHEMAS = {
         modulationUnit: 'percentage'
       },
       pitch: {
+        hardMin: -4800,
+        hardMax: 4800,
         type: AttributeType.INTEGER,
         min: -1200,
         max: 1200,
@@ -160,6 +167,7 @@ const COMPONENT_SCHEMAS = {
       // Unison: copies of the oscillator, detuned apart and spread across
       // the stereo field. No template line, and not shown until written.
       unison: {
+        hardMax: 16,
         type: AttributeType.INTEGER,
         min: 1,
         max: 8,
@@ -267,6 +275,7 @@ const COMPONENT_SCHEMAS = {
     description: 'Low frequency oscillator for modulation',
     attributes: {
       rate: {
+        hardMax: 20000, // up to audio rate
         type: AttributeType.NUMBER,
         min: 0,
         max: 20,
@@ -280,6 +289,8 @@ const COMPONENT_SCHEMAS = {
         modulationUnit: 'percentage'
       },
       depth: {
+        hardMin: -100000,
+        hardMax: 100000,
         type: AttributeType.NUMBER,
         min: 0,
         max: 100,
@@ -305,6 +316,7 @@ const COMPONENT_SCHEMAS = {
     description: 'Random noise modulation for organic drift',
     attributes: {
       rate: {
+        hardMax: 1000,
         type: AttributeType.NUMBER,
         min: 0.01,
         max: 10,
@@ -317,6 +329,8 @@ const COMPONENT_SCHEMAS = {
         modulationUnit: 'percentage'
       },
       depth: {
+        hardMin: -100000,
+        hardMax: 100000,
         type: AttributeType.NUMBER,
         min: 0,
         max: 100,
@@ -338,6 +352,7 @@ const COMPONENT_SCHEMAS = {
     ringsOut: true,
     attributes: {
       time: {
+        hardMax: 10000,
         type: AttributeType.TIME_MS,
         min: 1,
         max: 2000,
@@ -350,6 +365,7 @@ const COMPONENT_SCHEMAS = {
         modulationUnit: 'percentage'
       },
       feedback: {
+        hardMax: 100, // past 95 only with master's limiter on (the parser checks)
         type: AttributeType.PERCENTAGE,
         min: 0,
         max: 95,
@@ -378,6 +394,7 @@ const COMPONENT_SCHEMAS = {
     ringsOut: true,
     attributes: {
       decay: {
+        hardMax: 20000,
         type: AttributeType.TIME_MS,
         min: 100,
         max: 8000,
@@ -504,12 +521,14 @@ const COMPONENT_SCHEMAS = {
         modulationTiming: 'note'
       },
       depth: {
+        hardMin: -100000, // negative: a pitch drop (a kick) or a closing filter
+        hardMax: 100000,
         type: AttributeType.NUMBER,
         min: 0,
         max: 400,
         step: 1,
         default: 100,
-        description: 'Modulation depth at the envelope\'s peak, read in the unit of what it modulates (each attribute says)',
+        description: 'Modulation depth at the envelope\'s peak, read in the unit of what it modulates (each attribute says); negative moves the other way, such as a pitch drop',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF]
       }
@@ -749,24 +768,26 @@ const COMPONENT_SCHEMAS = {
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF]
       },
+      // Milliseconds, like every other time (seconds until Dec 22: the
+      // parser warns on a value that still looks like seconds)
       attack: {
-        type: AttributeType.TIME_SEC,
+        type: AttributeType.TIME_MS,
         min: 0,
-        max: 1,
-        step: 0.001,
-        default: 0.003,
-        description: 'Attack time',
+        max: 1000,
+        step: 1,
+        default: 3,
+        description: 'Attack time in ms',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'percentage'
       },
       release: {
-        type: AttributeType.TIME_SEC,
+        type: AttributeType.TIME_MS,
         min: 0,
-        max: 3,
-        step: 0.01,
-        default: 0.25,
-        description: 'Release time',
+        max: 3000,
+        step: 10,
+        default: 250,
+        description: 'Release time in ms',
         ui: { control: 'slider' },
         canReference: [AttributeType.VARIABLE_REF],
         modulationUnit: 'percentage'
@@ -785,6 +806,15 @@ const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const sliceColorsRule = (value) => (value.split(/\s+/).every(w => SECTION_COLORS.includes(w) || HEX_COLOR.test(w))
   ? null
   : `plain, colors, or colours in order, like "pink blue yellow" (${SECTION_COLORS.join(', ')} or #hex)`);
+
+const FIRST_ATTRIBUTE = {
+  type: AttributeType.ENUM,
+  values: ['on', 'off'],
+  default: undefined,
+  flag: true, // written on its own: `first`
+  description: 'Written on its own, first: this section wins over the others that reach the same note. Without it a held key or pad wins, then the exact note (note c4), then the note in any octave (note c), then the document',
+  ui: { control: 'select' },
+};
 
 const TRIGGER_SCHEMAS = {
   master: {
@@ -960,6 +990,8 @@ const TRIGGER_SCHEMAS = {
         type: AttributeType.NUMBER,
         min: 40,
         max: 240,
+        hardMin: 20,
+        hardMax: 400,
         step: 1,
         default: 100,
         unit: 'bpm',
@@ -1018,6 +1050,7 @@ const TRIGGER_SCHEMAS = {
         modulationTiming: 'note'
       },
       octaves: {
+        hardMax: 6,
         type: AttributeType.INTEGER,
         min: 1,
         max: 3,
@@ -1055,7 +1088,7 @@ const TRIGGER_SCHEMAS = {
     description: 'Automatic bass line that follows the chord root',
     allowsName: false,
     // Shown with an unknown attribute: the bass's sound is set elsewhere
-    attributeHint: 'the bass part is played by oscillators with "plays bass"; set its sound there',
+    attributeHint: 'the bass part is played by oscillators with "part bass"; set its sound there',
     canHaveAttributes: true,
     canContainComponents: false,
     canOverrideVariables: false,
@@ -1068,6 +1101,8 @@ const TRIGGER_SCHEMAS = {
         ui: { control: 'select' }
       },
       octave: {
+        hardMin: -5,
+        hardMax: 2,
         type: AttributeType.INTEGER,
         min: -3,
         max: 0,
@@ -1136,6 +1171,9 @@ const TRIGGER_SCHEMAS = {
     canContainComponents: true,
     canOverrideVariables: true,
     attributes: {
+      // `first` on its own line: this section wins over the others that
+      // reach the same note (engine.js reachOrder)
+      first: FIRST_ATTRIBUTE,
       chord: {
         type: AttributeType.ENUM,
         values: ['none'], // Populated from chords.js via initializeChordValues()
@@ -1177,6 +1215,9 @@ const TRIGGER_SCHEMAS = {
     canContainComponents: true,
     canOverrideVariables: true,
     attributes: {
+      // `first` on its own line: this section wins over the others that
+      // reach the same note (engine.js reachOrder)
+      first: FIRST_ATTRIBUTE,
       chord: {
         type: AttributeType.ENUM,
         values: ['none'], // Populated from chords.js via initializeChordValues()
@@ -1197,6 +1238,8 @@ const TRIGGER_SCHEMAS = {
         type: AttributeType.INTEGER,
         min: -1200,
         max: 1200,
+        hardMin: -4800,
+        hardMax: 4800,
         step: 1,
         default: 0,
         unit: 'cents',
@@ -1348,6 +1391,20 @@ function modulationHelp(attr) {
 }
 
 /**
+ * The range a number may be written in. min and max are where the panel's
+ * slider runs; hardMin and hardMax (when set) let the text go much further,
+ * and openAbove leaves the top open.
+ */
+function textRange(attr) {
+  const min = typeof attr?.hardMin === 'number' ? attr.hardMin
+    : typeof attr?.min === 'number' ? attr.min : -Infinity;
+  const max = attr?.openAbove ? Infinity
+    : typeof attr?.hardMax === 'number' ? attr.hardMax
+      : typeof attr?.max === 'number' ? attr.max : Infinity;
+  return { min, max };
+}
+
+/**
  * Helper functions for schema access
  */
 const SchemaUtils = {
@@ -1459,5 +1516,5 @@ function initializeChordValues() {
 export {
   AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, initializeChordValues,
   SECTION_COLORS, IDENTIFIER, identifierRule,
-  MODULATOR_TYPES, BUILT_IN_SOURCES, MODULATION_SOURCES, VARIABLE_MODULATION, modulationHelp,
+  MODULATOR_TYPES, BUILT_IN_SOURCES, MODULATION_SOURCES, VARIABLE_MODULATION, modulationHelp, textRange,
 };

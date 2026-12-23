@@ -62,7 +62,7 @@ describe('LoopPlayer', () => {
       '  chord minor',
       'play', '  mode arp', 'play pulse', '  mode strum',
       'oscillator overtone', '  play pulse', '  release 10',
-      'oscillator low', '  plays bass', 'bass', '  mode root',
+      'oscillator low', '  part bass', 'bass', '  mode root',
     ].join('\n'));
     const loop = score('note c4', 'rest', 'note g3 chord major for 2');
     player.start(loop, 120);

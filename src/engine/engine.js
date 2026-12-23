@@ -25,7 +25,7 @@ import { onEngineChange, usesSynth } from './dsp/next.js';
 import { SynthHost } from './synth-host.js';
 import { createProcessor, createModulatorFor, createLimiter, processorSignature, roleOf } from './component-factory.js';
 import { modulationRefs, amountOf, amountKey, controlValue } from './modulation.js';
-import { resolveAttr, resolveNumeric } from './resolve.js';
+import { resolveAttr, resolveNumeric, reachOrder, reachScope, isFirst } from './resolve.js';
 import { smoothSet } from './param.js';
 import { cancelAndHold } from './envelopes.js';
 import { ComponentRole, TRIGGER_SCHEMAS } from '../dsl/schemas.js';
@@ -413,9 +413,17 @@ export class AudioEngine {
         .find(name => [...this.chordTable[name]].sort((a, b) => a - b).join(' ') === combined);
       return named || combined;
     }
+    // A note section that says `first` wins over a held key (unless that
+    // key says first too)
+    const noteScopes = [`note_${noteName}`, `note_${noteName.replace(/-?\d+$/, '')}`];
+    const heldScopes = chordScopes ?? (keyScope ? [keyScope] : []);
+    if (!heldScopes.some(s => isFirst(this.store, s))) {
+      const first = noteScopes.find(s => isFirst(this.store, s) && set(get(s)));
+      if (first) return get(first);
+    }
     return held[0]
-      || get(`note_${noteName}`)
-      || get(`note_${noteName.replace(/-?\d+$/, '')}`)
+      || get(noteScopes[0])
+      || get(noteScopes[1])
       || get('master')
       || 'none';
   }
@@ -470,7 +478,7 @@ export class AudioEngine {
       strum: Math.max(0, num('strum', 30)) / 1000,
       direction: raw('direction') || 'up',
       rate: Math.max(1 / 64, num('rate', 0.125)),
-      octaves: Math.max(1, Math.min(4, Math.round(num('octaves', 1)))),
+      octaves: Math.max(1, Math.min(6, Math.round(num('octaves', 1)))),
       gate: Math.max(0.05, Math.min(1, num('gate', 80) / 100)),
       sync: raw('sync') !== 'off',
     };
@@ -493,10 +501,10 @@ export class AudioEngine {
     const noteScope = `note_${noteName}`;
     const { components } = this._componentsForNote(noteScope, keyScope, patch);
     const store = patch?.store ?? this.store;
-    const scope = patch?.scopeKey ?? keyScope ?? noteScope;
+    const scope = patch?.scopeKey ?? reachScope(store, keyScope, noteScope);
     const groups = new Set();
     for (const osc of Object.values(components.oscillators || {})) {
-      const plays = resolveAttr(store, osc.attributes.plays, scope).value || 'both';
+      const plays = resolveAttr(store, osc.attributes.part, scope).value || 'both';
       if (plays === 'bass') continue;
       groups.add(playGroupOf(store, osc, scope));
     }
@@ -567,19 +575,14 @@ export class AudioEngine {
     // Trigger-scoped components only (no global merge — global processors
     // are patched via master references, not per voice). `note c` (every
     // C) comes first, then `note c4`, which wins where both name one
-    const classScope = noteScope.replace(/-?\d+$/, '');
-    const classComponents = classScope !== noteScope ? this.store.getTriggerScopedComponents(classScope) : {};
-    components = merge(classComponents);
-    const noteComponents = this.store.getTriggerScopedComponents(noteScope);
-    components = merge(noteComponents);
-    let keyComponents = {};
-    if (keyScope) {
-      keyComponents = this.store.getTriggerScopedComponents(keyScope);
-      components = merge(keyComponents);
-    }
+    // The section that wins (reachOrder: a held key, then note c4, then
+    // note c, unless one says `first`) is merged last
+    const scopedSets = reachOrder(this.store, keyScope, noteScope).reverse()
+      .map(scope => this.store.getTriggerScopedComponents(scope));
+    for (const scoped of scopedSets) components = merge(scoped);
 
     const scopedProcessors = [];
-    for (const scoped of [classComponents, noteComponents, keyComponents]) {
+    for (const scoped of scopedSets) {
       for (const instances of Object.values(scoped)) {
         for (const component of Object.values(instances)) {
           if (roleOf(component.type) === ComponentRole.PROCESSOR) {
@@ -1125,7 +1128,7 @@ export class AudioEngine {
     const instrumentScope = patch?.name ? `instrument_${patch.name}` : null;
     const voice = synth?.makeVoice({
       store, components, noteScope, keyScope, instrumentScope, part, playGroup,
-      scopeKey: instrumentScope || keyScope || noteScope, env: options.env, when: t,
+      scopeKey: instrumentScope || reachScope(store, keyScope, noteScope), env: options.env, when: t,
     }, { ...options, store }) || new Voice(this.audioContext, store, options);
 
     if (!this._heldAt(t)) this._masterGate(true, t);

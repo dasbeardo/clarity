@@ -244,8 +244,8 @@ describe('The synth engine', () => {
 
   it('each sound gets its own slot: parts, plays, key sections and instruments', () => {
     const doc = lines(
-      'oscillator lead', '  wave sawtooth', '  plays chord',
-      'oscillator low', '  wave sine', '  plays bass',
+      'oscillator lead', '  wave sawtooth', '  part chord',
+      'oscillator low', '  wave sine', '  part bass',
       'bass', '  mode root',
       'key 1', '  chord minor', '  pitch 12',
       'instrument bright', '  oscillator bell', '    wave triangle',

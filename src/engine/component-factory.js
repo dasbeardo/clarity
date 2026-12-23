@@ -513,8 +513,9 @@ function buildCompressor(ctx, store, component, scopeKey) {
   comp.threshold.value = num('threshold');
   comp.ratio.value = num('ratio');
   comp.knee.value = num('knee');
-  comp.attack.value = num('attack');
-  comp.release.value = num('release');
+  // Written in milliseconds, like every other time
+  comp.attack.value = Math.min(1, Math.max(0, num('attack') / 1000));
+  comp.release.value = Math.min(1, Math.max(0, num('release') / 1000));
   return {
     input: comp,
     output: comp,
@@ -526,6 +527,7 @@ function buildCompressor(ctx, store, component, scopeKey) {
       attack: comp.attack,
       release: comp.release,
     },
+    paramScale: { attack: 1 / 1000, release: 1 / 1000 },
   };
 }
 
@@ -628,24 +630,36 @@ function isModulated(store, component, attr) {
   return liveModulationsOf(store, component).some(m => m.attr === attr);
 }
 
+/** Longest delay time, in seconds (the schema's hard range) */
+const MAX_DELAY = 10;
+
+/**
+ * Feedback stays below runaway (0.95) unless master's limiter is on; then
+ * it may reach 1, echoes that never fade, and the limiter guards the output
+ */
+function feedbackCap(store) {
+  return store.getTriggerAttribute?.('master', 'limiter') === 'on' ? 1 : 0.95;
+}
+
 function buildDelay(ctx, store, component, scopeKey) {
   const num = reader(store, component, scopeKey);
   const shell = wetDryShell(ctx, num('mix'));
-  const delay = ctx.createDelay(2.0);
-  delay.delayTime.value = Math.min(2, Math.max(0.001, num('time') / 1000));
+  const delay = ctx.createDelay(MAX_DELAY);
+  delay.delayTime.value = Math.min(MAX_DELAY, Math.max(0.001, num('time') / 1000));
   const feedbackGain = ctx.createGain();
-  const feedback = Math.min(0.95, num('feedback') / 100);
+  const cap = feedbackCap(store);
+  const feedback = Math.min(cap, num('feedback') / 100);
   const nodes = [...shell.nodes, delay, feedbackGain];
   let feedbackParam = feedbackGain.gain;
   let feedbackSource = null;
   if (isModulated(store, component, 'feedback')) {
-    // A moving feedback must never pass 0.95 (the echoes would grow): the
+    // A moving feedback must never pass its cap (the echoes would grow): the
     // value and its modulation sum in a constant source, are clamped,
     // then set the feedback gain
     feedbackSource = ctx.createConstantSource();
     feedbackSource.offset.value = feedback;
     const clamp = ctx.createWaveShaper();
-    clamp.curve = clampCurve(0, 0.95);
+    clamp.curve = clampCurve(0, cap);
     feedbackGain.gain.value = 0;
     feedbackSource.connect(clamp);
     clamp.connect(feedbackGain.gain);
@@ -691,7 +705,7 @@ function buildDelay(ctx, store, component, scopeKey) {
     paramScale: { time: 1 / 1000, feedback: 1 / 100, mix: 1 / 100 },
     // Until the echoes fall below -60 dB
     tail() {
-      const time = Math.min(2, Math.max(0.001, num('time') / 1000));
+      const time = Math.min(MAX_DELAY, Math.max(0.001, num('time') / 1000));
       const feedback = Math.min(0.95, Math.max(0, num('feedback') / 100));
       const repeats = feedback > 0.001 ? Math.ceil(Math.log(0.001) / Math.log(feedback)) : 1;
       return Math.min(10, time * (repeats + 1));

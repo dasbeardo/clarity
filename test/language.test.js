@@ -82,8 +82,9 @@ describe('CL-5: trailing comments', () => {
     const md = syntaxMarkdown();
     const code = [...md.matchAll(/```\n([\s\S]*?)```/g)].flatMap(m => m[1].split('\n'));
     for (const line of code) {
-      // (a loop's bare "rest" is a whole step, the one line with no value)
-      if (/^\s+[a-z]/.test(line) && !line.trim().startsWith('#') && line.trim() !== 'rest') {
+      // (a loop's bare "rest" is a whole step, and a section's bare
+      // "first" turns it on: the lines with no value)
+      if (/^\s+[a-z]/.test(line) && !line.trim().startsWith('#') && !['rest', 'first'].includes(line.trim())) {
         expect(line.trim().split(/\s+/).length, line).toBeGreaterThan(1);
       }
     }
@@ -165,19 +166,20 @@ describe('CL-4: mistakes the language now reports', () => {
       'oscillator lead',   // 1
       '  volume loud',     // 2
       '  detune foo + 2',  // 3
-      '  attack 1s',       // 4
+      '  attack 1 parsec', // 4
       '  release 5 0',     // 5
-      '  sustain 50%',     // 6
+      '  sustain 50 hz',   // 6
       'lowpass f',         // 7
-      '  frequency 2k',    // 8
+      '  frequency 2 bars', // 8
       'master',            // 9
       '  filter f',        // 10
     ]);
     expect(lines(result.errors)).toEqual([2, 3, 4, 5, 6, 8]);
     expect(result.errors[0].message).toMatch(/Unknown name "loud"/);
     expect(result.errors[1].message).toMatch(/Unknown variable "foo"/);
-    expect(result.errors[2].message).toMatch(/without a unit/);
+    expect(result.errors[2].message).toMatch(/not a number/);
     expect(result.errors[3].message).toMatch(/one number per line/);
+    expect(result.errors[4].message).toMatch(/takes a percentage \(%\), not hz/);
     // A wrong value leaves the attribute at its default, not the bad text
     expect(value(store.getComponent('lead').attributes.volume)).toBeUndefined();
   });
@@ -277,12 +279,12 @@ describe('CL-4: mistakes the language now reports', () => {
   it('play and bass sections cannot contain components', () => {
     const result = parse(['play', '  oscillator x', 'bass', '  lowpass y']);
     expect(lines(result.errors)).toEqual([2, 4]);
-    expect(result.errors[1].message).toMatch(/plays bass/);
+    expect(result.errors[1].message).toMatch(/part bass/);
   });
 
-  it('an unknown attribute on bass points at "plays bass"', () => {
+  it('an unknown attribute on bass points at "part bass"', () => {
     const result = parse(['bass', '  volume 3']);
-    expect(result.warnings[0].message).toMatch(/plays bass/);
+    expect(result.warnings[0].message).toMatch(/part bass/);
   });
 
   it('a tab between a word and its value works', () => {
@@ -309,7 +311,8 @@ describe('CL-4: mistakes the language now reports', () => {
       '  bend 3',           // 14
     ]);
     expect(result.errors).toEqual([]);
-    expect(lines(result.warnings)).toEqual([2, 5, 8, 13]);
+    // (two modulation lines under one number are both heard: no warning)
+    expect(lines(result.warnings)).toEqual([2, 5, 13]);
     expect(store.getVariable('x')).toBe(2);
     expect(store.getTriggerAttribute('master', 'tempo')).toBe(90);
     expect(store.getTriggerAttribute('master', 'bend')).toBe(3);
@@ -322,10 +325,13 @@ describe('CL-4: mistakes the language now reports', () => {
       'master', '  effect d',
     ]);
     expect(result.errors).toEqual([]);
-    expect(lines(result.warnings)).toEqual([2, 3, 5]);
+    // The text may go past the slider (octave runs -6 to 6 when written);
+    // feedback past 95 needs master's limiter
+    expect(lines(result.warnings)).toEqual([2, 3, 5, 5]);
     expect(result.warnings[0].message).toMatch(/playing 100/);
+    expect(result.warnings[3].message).toMatch(/limiter on/);
     expect(value(store.getComponent('o').attributes.volume)).toBe(100);
-    expect(value(store.getComponent('o').attributes.octave)).toBe(2);
+    expect(value(store.getComponent('o').attributes.octave)).toBe(6);
     expect(value(store.getComponent('d').attributes.feedback)).toBe(95);
   });
 

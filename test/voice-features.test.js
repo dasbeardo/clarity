@@ -240,8 +240,11 @@ describe('tempo-synced values', () => {
   });
 
   it('a long length stays inside the delay\'s range', () => {
+    // (2 bars at 100 bpm is 4.8 s, inside the 10 s a delay can hold)
     const { store } = setup(lines('delay echo', '  time 2 bars'));
-    expect(resolveNumeric(store, store.getComponent('echo').attributes.time, null)).toBe(2000);
+    expect(resolveNumeric(store, store.getComponent('echo').attributes.time, null)).toBe(4800);
+    const long = setup(lines('delay echo', '  time 8 bars'));
+    expect(resolveNumeric(long.store, long.store.getComponent('echo').attributes.time, null)).toBe(10000);
   });
 
   it('elsewhere, bars are not a number', () => {

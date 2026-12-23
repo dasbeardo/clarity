@@ -75,6 +75,10 @@ Everything else reads the schemas rather than repeating them:
   (`src/ui/cheatsheet.js`, `syntaxMarkdown()`) are generated from them, and
   a test parses every block of that reference.
 
+A number's `min` and `max` are where the panel's slider runs; `hardMin`
+and `hardMax` (read through `textRange()`) say how far the text may go
+past it, and the parser, the engine's clamps and the panel all read that.
+
 An oscillator's `attack`, `decay`, `sustain` and `release` carry
 `inherits: 'master'` and no default: unset, the voice uses master's.
 Elements inherit unless set expressly.

@@ -1,6 +1,6 @@
 import {
   AttributeType, ComponentRole, COMPONENT_SCHEMAS, TRIGGER_SCHEMAS, SchemaUtils, IDENTIFIER, identifierRule,
-  BUILT_IN_SOURCES, MODULATOR_TYPES, VARIABLE_MODULATION,
+  BUILT_IN_SOURCES, MODULATOR_TYPES, VARIABLE_MODULATION, textRange,
 } from './schemas.js';
 import { instanceStore } from './instance-store.js';
 import { ExpressionEvaluator } from './expression.js';
@@ -32,6 +32,64 @@ const NUMERIC_TYPES = new Set([
 // A plain number: 50, -3, 0.5, .25
 const NUMBER = /^-?(\d+\.?\d*|\.\d+)$/;
 
+// A number with a unit: 300ms, 1.5 s, 2k, 2khz, 50%, 7st, -6db
+const WITH_UNIT = /^(-?(?:\d+\.?\d*|\.\d+))\s*(ms|s|hz|khz|k|cents?|st|db|%|bpm)$/i;
+const UNIT_WORDS = {
+  time: 'milliseconds (ms) or seconds (s)',
+  frequency: 'Hz (hz, khz or k)',
+  cents: 'cents (or st for semitones)',
+  semitones: 'semitones (st)',
+  percent: 'a percentage (%)',
+  db: 'decibels (db)',
+  bpm: 'beats per minute (bpm)',
+};
+/** What units an attribute takes, by its schema: null if none */
+function unitKind(schema) {
+  if (!schema) return null;
+  if (schema.type === AttributeType.TIME_MS) return 'time';
+  if (schema.type === AttributeType.FREQUENCY || schema.unit === 'Hz') return 'frequency';
+  if (schema.unit === 'cents') return 'cents';
+  if (schema.unit === 'semitones') return 'semitones';
+  if (schema.type === AttributeType.PERCENTAGE) return 'percent';
+  if (schema.unit === 'dB') return 'db';
+  if (schema.unit === 'bpm') return 'bpm';
+  return null;
+}
+/**
+ * A number written with a unit, in the attribute's own unit: { n } or
+ * { error }. null when the text has no unit.
+ */
+function withUnit(text, schema) {
+  const m = WITH_UNIT.exec(text);
+  if (!m) return null;
+  const n = parseFloat(m[1]);
+  const unit = m[2].toLowerCase();
+  const kind = unitKind(schema);
+  const factor = {
+    time: { ms: 1, s: 1000 },
+    frequency: { hz: 1, khz: 1000, k: 1000 },
+    cents: { cent: 1, cents: 1, st: 100 },
+    semitones: { st: 1 },
+    percent: { '%': 1 },
+    db: { db: 1 },
+    bpm: { bpm: 1 },
+  }[kind]?.[unit];
+  if (factor === undefined) {
+    return { error: kind ? `takes ${UNIT_WORDS[kind]}, not ${unit}` : 'is a plain number: write it without a unit' };
+  }
+  return { n: n * factor };
+}
+
+// A note name where a frequency goes: c5, f#3, bb2
+const NOTE_FOR_FREQUENCY = /^([a-g])([#b]?)(-?\d)$/i;
+function noteFrequency(text) {
+  const m = NOTE_FOR_FREQUENCY.exec(text);
+  if (!m) return null;
+  const pc = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[m[1].toLowerCase()] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+  const midi = (parseInt(m[3], 10) + 1) * 12 + pc;
+  return Math.round(440 * Math.pow(2, (midi - 69) / 12) * 100) / 100;
+}
+
 /**
  * A value read from variables carries the attribute's range, so the
  * engine keeps it inside while playing (src/engine/resolve.js): a variable
@@ -39,8 +97,7 @@ const NUMBER = /^-?(\d+\.?\d*|\.\d+)$/;
  * comparisons and serialised copies.
  */
 function withRange(ref, schema) {
-  const min = typeof schema?.min === 'number' ? schema.min : -Infinity;
-  const max = typeof schema?.max === 'number' && !schema.openAbove ? schema.max : Infinity;
+  const { min, max } = textRange(schema);
   if (min !== -Infinity || max !== Infinity) {
     Object.defineProperty(ref, 'range', { value: { min, max }, enumerable: false });
   }
@@ -292,6 +349,7 @@ class Parser {
     this._checkPlayReferences();
     this._checkUnusedComponents();
     this._checkPairedAttributes();
+    this._checkFeedback();
     this._checkInstruments(loop);
     if (song) attachSong(song, loop, this.context.errors);
 
@@ -315,11 +373,12 @@ class Parser {
       const spec = TRIGGER_SCHEMAS.master.attributes.tempo;
       const raw = this.store.getTriggerAttribute('master', 'tempo');
       loopTempo = raw == null ? spec.default : resolveNumeric(this.store, raw, null, NaN);
-      if (!Number.isFinite(loopTempo) || loopTempo < spec.min || loopTempo > spec.max) {
+      const { min: tempoMin, max: tempoMax } = textRange(spec);
+      if (!Number.isFinite(loopTempo) || loopTempo < tempoMin || loopTempo > tempoMax) {
         const line = sourceMap.nodeToLine({
           kind: 'attribute', owner: { kind: 'trigger', scopeKey: 'master' }, attribute: 'tempo',
         });
-        this.context.errors.push({ line: line ?? loop.line, message: `Set tempo between ${spec.min} and ${spec.max} bpm.` });
+        this.context.errors.push({ line: line ?? loop.line, message: `Set tempo between ${tempoMin} and ${tempoMax} bpm.` });
       }
     }
 
@@ -547,15 +606,27 @@ class Parser {
       }
     }
 
-    const value = this._constantNumber(valueStr);
+    let value = this._constantNumber(valueStr);
+    // A variable made from others: `variable b = a * 2` (worked out as
+    // they move; the names are checked in pass 2)
+    let formula = null;
     if (value === null) {
-      ctx.addError(`Variable "${name}" needs a number${valueStr ? `, not "${valueStr}"` : ''}`);
-      return;
+      const check = valueStr ? ExpressionEvaluator.check(valueStr) : { ok: false };
+      if (check.ok && check.variables.length) {
+        formula = { text: valueStr, variables: check.variables };
+      } else {
+        ctx.addError(`Variable "${name}" needs a number${valueStr ? `, not "${valueStr}"` : ''}`);
+        return;
+      }
     }
 
     const currentScope = ctx.getCurrentScope();
     const isGlobal = currentScope.type === 'global';
     const info = this.store.getNameInfo(name);
+    if (formula && !isGlobal && info && info.type === 'variable') {
+      ctx.addError(`A section sets "${name}" to a number; write "${valueStr}" where "${name}" is declared`);
+      return;
+    }
 
     if (!isGlobal && info && info.type === 'variable') {
       // An override of a variable inside a section
@@ -587,6 +658,10 @@ class Parser {
     if (!success) {
       ctx.addError(`Name "${name}" is already in use`);
       return;
+    }
+    if (formula) {
+      this.store.setVariableFormula(name, formula.text);
+      ctx.pending.push({ kind: 'formula', line: ctx.lineNumber, name, text: formula.text, variables: formula.variables });
     }
     if (isGlobal) ctx.variableLines.set(name, ctx.lineNumber);
     this._recordSource({ kind: 'variable', name });
@@ -697,7 +772,7 @@ class Parser {
       const triggerSchema = this.schemas.SchemaUtils.getTriggerSchema(currentScope.type);
       if (triggerSchema && !triggerSchema.canContainComponents) {
         const hint = currentScope.type === 'bass'
-          ? 'the bass part is played by oscillators with "plays bass"'
+          ? 'the bass part is played by oscillators with "part bass"'
           : `declare "${componentType} ${componentName}" at the left margin`;
         ctx.addError(`A ${currentScope.type} section can't contain components: ${hint}`);
         ctx.skipIndent = indent;
@@ -780,9 +855,16 @@ class Parser {
    */
   _parseAttribute(words, indent) {
     const ctx = this.context;
-    const attributeName = words[0];
-    const valueStr = words.slice(1).join(' ');
+    let attributeName = words[0];
+    let valueStr = words.slice(1).join(' ');
     const owner = this._currentOwner();
+
+    // `plays` was renamed `part` (Dec 22); the old word still works
+    if (attributeName === 'plays' && owner?.kind === 'component' &&
+        this.schemas.SchemaUtils.getAttributeSchema(owner.type, 'part')) {
+      ctx.addWarning(`"plays" is now "part": write "part ${valueStr || 'both'}"`);
+      attributeName = 'part';
+    }
 
     if (!owner) {
       ctx.addError(`Attribute "${attributeName}" must be indented inside a component or section`);
@@ -802,6 +884,9 @@ class Parser {
     }
 
     this._recordSource(this._ownerNode('attribute', attributeName));
+
+    // A word written on its own (`first`) is turned on
+    if (!valueStr && attrSchema?.flag) valueStr = 'on';
 
     if (!valueStr) {
       ctx.addError(`Attribute "${attributeName}" requires a value`);
@@ -841,6 +926,11 @@ class Parser {
     const value = this._readValue(valueStr, attrSchema, attributeName, owner);
     if (value !== undefined) {
       this._setValue(owner, attributeName, value);
+    }
+    // Compressor times were seconds until Dec 22; now milliseconds
+    if (owner.type === 'compressor' && ['attack', 'release'].includes(attributeName) &&
+        typeof value === 'number' && value > 0 && value < 1) {
+      ctx.addWarning(`Compressor times are in milliseconds: ${attributeName} ${valueStr} is ${valueStr} ms; for ${valueStr} seconds write ${+(value * 1000).toFixed(3)}`);
     }
 
     // Set as current attribute for potential modulation
@@ -931,17 +1021,35 @@ class Parser {
       return this._clamp(parseFloat(valueStr), attrSchema, attributeName, valueStr);
     }
 
+    // A number with a unit: 300ms, 1.5s, 2k, 50%, 7st
+    const unitValue = withUnit(valueStr, attrSchema);
+    if (unitValue) {
+      if (unitValue.error) {
+        ctx.addError(`"${attributeName}" ${unitValue.error}`);
+        return undefined;
+      }
+      return this._clamp(unitValue.n, attrSchema, attributeName, valueStr);
+    }
+
     const canReference = !!attrSchema.canReference?.includes(T.VARIABLE_REF);
 
+    // A sharp note (a#5) can't be a variable's name: it is the note
+    if (unitKind(attrSchema) === 'frequency' && !IDENTIFIER.test(valueStr) && noteFrequency(valueStr) !== null) {
+      return this._clamp(noteFrequency(valueStr), attrSchema, attributeName, valueStr);
+    }
+
     if (IDENTIFIER.test(valueStr)) {
-      ctx.pending.push({ ...pending, kind: 'name', name: valueStr, canReference });
+      // A note name where a frequency goes (c5), unless a variable has
+      // that name (pass 2 decides)
+      const noteHz = unitKind(attrSchema) === 'frequency' ? noteFrequency(valueStr) : null;
+      ctx.pending.push({ ...pending, kind: 'name', name: valueStr, canReference, noteHz });
       return valueStr; // replaced by a reference in pass 2
     }
 
     const check = ExpressionEvaluator.check(valueStr);
     if (!check.ok) {
       let hint = '';
-      if (/^-?\d*\.?\d+\s*[a-z%]+$/i.test(valueStr)) hint = ': write the number alone, without a unit';
+      if (/^-?\d*\.?\d+\s*[a-z%]+$/i.test(valueStr)) hint = ': the units are ms, s, hz, khz (or k), st, cents, db and %';
       else if (/^-?[\d.]+(\s+-?[\d.]+)+$/.test(valueStr)) hint = ': one number per line';
       ctx.addError(`"${valueStr}" is not a number${hint}`);
       return undefined;
@@ -969,15 +1077,17 @@ class Parser {
   /**
    * Out-of-range numbers are clamped, with a warning on the line
    */
-  _clamp(n, schema, attributeName, text) {
-    const { min, max } = schema;
-    if (typeof min === 'number' && n < min) {
-      this.context.addWarning(`${attributeName} ${text} is below the range ${min} to ${max}; playing ${min}`);
+  _clamp(n, schema, attributeName, text, line = this.context.lineNumber) {
+    // The slider's range is only where the panel's control runs; the text
+    // may go as far as the attribute's hard range (textRange)
+    const { min, max } = textRange(schema);
+    const span = `${min === -Infinity ? 'any' : min} to ${max === Infinity ? 'any' : max}`;
+    if (n < min) {
+      this.context.addWarning(`${attributeName} ${text} is below the range ${span}; playing ${min}`, line);
       return min;
     }
-    // openAbove: the maximum is only where the slider ends
-    if (typeof max === 'number' && n > max && !schema.openAbove) {
-      this.context.addWarning(`${attributeName} ${text} is above the range ${min} to ${max}; playing ${max}`);
+    if (n > max) {
+      this.context.addWarning(`${attributeName} ${text} is above the range ${span}; playing ${max}`, line);
       return max;
     }
     return n;
@@ -988,9 +1098,9 @@ class Parser {
    * (its variables can still move, so it is not rewritten)
    */
   _warnRange(n, schema, attributeName, text, line) {
-    const { min, max } = schema;
+    const { min, max } = textRange(schema);
     if (typeof n !== 'number' || !Number.isFinite(n)) return;
-    if ((typeof min === 'number' && n < min) || (typeof max === 'number' && n > max && !schema.openAbove)) {
+    if (n < min || n > max) {
       this.context.addWarning(`${attributeName} ${text} is ${n}, outside the range ${min} to ${max}`, line);
     }
   }
@@ -1039,9 +1149,6 @@ class Parser {
       return;
     }
 
-    if (attr.modulationLine) {
-      ctx.addWarning(`"${attr.name}" already has a modulation on line ${attr.modulationLine}; only one is used, and this one replaces it`);
-    }
     attr.modulationLine = ctx.lineNumber;
 
     const amount = this._readAmount(match[2]);
@@ -1053,7 +1160,11 @@ class Parser {
       componentType: null,  // resolved in pass 2
       amount,
     };
-    this._setModulation(attr.owner, attr.name, modulationRef);
+    // Several modulation lines under one number are all heard, summed:
+    // one is stored as a reference, several as a list (modulationRefs
+    // reads both)
+    attr.modulations = [...(attr.modulations || []), modulationRef];
+    this._setModulation(attr.owner, attr.name, attr.modulations.length > 1 ? attr.modulations.slice() : modulationRef);
     ctx.pending.push({
       kind: 'modulation', line: ctx.lineNumber, owner: attr.owner, attributeName: attr.name,
       schema: attr.schema, name: match[1], ref: modulationRef,
@@ -1091,6 +1202,7 @@ class Parser {
    */
   _resolvePending() {
     const ctx = this.context;
+    this._checkFormulas();
     for (const p of ctx.pending) {
       const info = this.store.getNameInfo(p.name || '') || null;
       const err = (message) => ctx.addError(message, p.line);
@@ -1151,6 +1263,8 @@ class Parser {
           } else if (info) {
             err(`"${p.name}" is ${article(info.type)}, not a number${p.canReference ? ' or a variable' : ''}`);
             this._setValue(p.owner, p.attributeName, undefined);
+          } else if (p.noteHz !== null && p.noteHz !== undefined) {
+            this._setValue(p.owner, p.attributeName, this._clamp(p.noteHz, p.schema, p.attributeName, p.text, p.line));
           } else {
             err(`Unknown name "${p.name}": "${p.attributeName}" needs a number${p.canReference ? ' or a variable' : ''}`);
             this._setValue(p.owner, p.attributeName, undefined);
@@ -1196,6 +1310,48 @@ class Parser {
   }
 
   /**
+   * Variables made from others: every name must be a variable, and none
+   * may be made from itself, however far round
+   */
+  _checkFormulas() {
+    const ctx = this.context;
+    const formulas = new Map(ctx.pending.filter(p => p.kind === 'formula').map(p => [p.name, p]));
+    const broken = new Set();
+    for (const p of formulas.values()) {
+      const unknown = p.variables.filter(v => this.store.getNameInfo(v)?.type !== 'variable');
+      if (unknown.length) {
+        ctx.addError(`Unknown variable${unknown.length > 1 ? 's' : ''} ${unknown.map(v => `"${v}"`).join(', ')} in "${p.text}"`, p.line);
+        broken.add(p.name);
+      }
+    }
+    const reaches = (from, target, seen = new Set()) => {
+      const f = formulas.get(from);
+      if (!f || seen.has(from)) return false;
+      seen.add(from);
+      return f.variables.some(v => v === target || reaches(v, target, seen));
+    };
+    for (const p of formulas.values()) {
+      if (broken.has(p.name)) continue;
+      if (reaches(p.name, p.name)) {
+        ctx.addError(p.variables.includes(p.name)
+          ? `"${p.name}" can't be made from itself`
+          : `"${p.name}" is made from variables that are made from it: take one out`, p.line);
+        broken.add(p.name);
+      }
+    }
+    for (const name of broken) this.store.setVariableFormula(name, null);
+    // The number it gives now, for the panel and the range checks
+    for (const p of formulas.values()) {
+      const info = this.store.getNameInfo(p.name);
+      const data = info?.scopeKey
+        ? this.store.variables.triggers[info.scopeKey]?.[p.name]
+        : this.store.variables.global[p.name];
+      const n = broken.has(p.name) ? 0 : this.store.resolveVariable(p.name, info?.scopeKey ?? null);
+      if (data) data.value = typeof n === 'number' ? n : 0;
+    }
+  }
+
+  /**
    * After every name is known: modulation loops, velocity and key where no
    * note is, and a variable's modulation reaching uses that can't move
    */
@@ -1212,10 +1368,13 @@ class Parser {
       const found = [];
       for (const value of Object.values(component.attributes || {})) {
         if (!value || typeof value !== 'object' || value.type) continue;
-        if (value.modulation?.componentType) found.push(value.modulation.value);
-        for (const v of variablesIn(value.value)) {
-          const ref = store.getVariableModulation(v);
+        for (const ref of [value.modulation ?? []].flat()) {
           if (ref?.componentType) found.push(ref.value);
+        }
+        for (const v of variablesIn(value.value)) {
+          for (const ref of [store.getVariableModulation(v) ?? []].flat()) {
+            if (ref?.componentType) found.push(ref.value);
+          }
         }
       }
       return found;
@@ -1318,14 +1477,30 @@ class Parser {
       }
       names.add(name);
       const { oscillators } = this.store.getTriggerScopedComponents(node.scopeKey);
-      if (!Object.values(oscillators ?? {}).some(osc => osc.attributes.plays?.value !== 'bass' && osc.attributes.plays !== 'bass')) {
-        error(line, `Add an oscillator to instrument "${name}". A track needs at least one oscillator that plays chord or both.`);
+      if (!Object.values(oscillators ?? {}).some(osc => osc.attributes.part?.value !== 'bass' && osc.attributes.part !== 'bass')) {
+        error(line, `Add an oscillator to instrument "${name}". A track needs at least one oscillator with part chord or both.`);
       }
     }
     for (const track of loop?.tracks ?? []) {
       if (track.instrument && !names.has(track.instrument)) {
         error(track.instrumentLine, `Unknown instrument "${track.instrument}". Define "instrument ${track.instrument}" at the left margin or remove this line to use the main sound.`);
       }
+    }
+  }
+
+  /**
+   * A delay's feedback past 95 grows into a runaway unless master's
+   * limiter guards the output: without it, 95 is played
+   */
+  _checkFeedback() {
+    if (this.store.getTriggerAttribute('master', 'limiter') === 'on') return;
+    for (const component of Object.values(this.store.components.global.delays || {})) {
+      const raw = component.attributes?.feedback;
+      const n = raw && typeof raw === 'object' && 'value' in raw ? raw.value : raw;
+      if (typeof n !== 'number' || n <= 95) continue;
+      this.store.updateComponentAttribute(component.name, 'feedback', 95);
+      this.context.addWarning(`feedback ${n} only with "limiter on" under master (the echoes would grow without end); playing 95`,
+        this.context.attributeLines.get(`c:${component.name}|feedback`) ?? null);
     }
   }
 
