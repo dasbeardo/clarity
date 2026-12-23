@@ -281,6 +281,37 @@ fn typed_edits_glide_while_notes_sound() {
 }
 
 #[test]
+fn an_instant_glide_changes_the_phase_step_between_control_updates() {
+    // The voice prepares pitch every eight samples. The standalone
+    // oscillator is the per-sample reference, even at off-grid events.
+    let mut s = Synth::new(SR, 1);
+    let mut layer = osc(Wave::Pulse);
+    layer.duty = 23.0;
+    layer.envelope = Adsr { attack: 0.003, decay: 0.003, sustain: 1.0, release: 0.01 };
+    s.set_patch(0, patch(vec![layer]));
+    s.note_on(1, 0, 3521.0, 1.0, 100.0, 60.0, 0, Overrides::none());
+    s.glide(1, 7043.0, 355, 0.0);
+    s.glide(1, 439.0, 511, 0.0);
+    s.glide(1, 13031.0, 769, 0.0);
+    let (left, right) = render(&mut s, 1025);
+    let mut reference = crate::Oscillator::new(SR, Wave::Pulse);
+    reference.set_duty(0.23);
+    for (i, &x) in left.iter().enumerate() {
+        let hz = match i {
+            0..355 => 3521.0,
+            355..511 => 7043.0,
+            511..769 => 439.0,
+            _ => 13031.0,
+        };
+        let expected = reference.tick(hz) as f32;
+        if i >= 288 {
+            assert_eq!(x, expected, "frame {i}");
+        }
+    }
+    assert_eq!(left, right);
+}
+
+#[test]
 fn glide_moves_the_pitch() {
     let mut s = Synth::new(SR, 1);
     let mut p = osc(Wave::Sine);

@@ -41,6 +41,14 @@ struct Tuning {
 }
 
 impl VoiceOsc {
+    fn prepare_steps(&mut self, freq: f64, sr: f64) {
+        if self.sample.is_none() {
+            for c in 0..self.unison {
+                self.copies[c].set_step(freq * self.ratios[c] / sr);
+            }
+        }
+    }
+
     pub(super) fn invalidate_tuning(&mut self) {
         self.tuning = None;
     }
@@ -350,6 +358,7 @@ impl Voice {
                 o.duty = (duty / 100.0).clamp(0.01, 0.99);
             }
             o.tune(detune, live.osc_spread(i), live.osc_width(i) / 100.0);
+            o.prepare_steps(self.freq, sr);
             o.tremolo_from = o.tremolo_to;
             o.tremolo_to = tremolo;
             if o.filter.is_some() {
@@ -373,6 +382,14 @@ impl Voice {
     ) {
         let n = out_l.len();
         let n_oscs = self.osc_count.min(patch.oscs.len());
+        // The scheduler splits render at events. An instant glide can
+        // change frequency inside a control span, without advancing any
+        // modulator. Refresh only the steps for the remaining samples.
+        if self.control_left != 0 {
+            for o in &mut self.oscs[..n_oscs] {
+                o.prepare_steps(self.freq, globals.sample_rate);
+            }
+        }
         for s in 0..n {
             if self.control_left == 0 {
                 self.control(patch, live, globals);
@@ -400,7 +417,7 @@ impl Voice {
                 let is_sample = o.sample.is_some();
                 let tick = |o: &mut VoiceOsc, c: usize| -> f64 {
                     if !is_sample {
-                        return o.copies[c].tick(o.wave, o.duty, freq * o.ratios[c] / sr);
+                        return o.copies[c].tick(o.wave, o.duty);
                     }
                     let Some((buf, looped)) = recording else { return 0.0 };
                     let x = read_sample(&buf.data, o.copies[c].position, looped);

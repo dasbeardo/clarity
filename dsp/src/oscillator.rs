@@ -96,7 +96,7 @@ fn wrap(p: f64) -> f64 {
 /// coefficients. Pulse width can still change between any two samples.
 #[derive(Clone, Copy, Default)]
 struct UpperEdge {
-    step: f64,
+    step: f64, // signed cycles per sample, also retained for ordinary waves
     reciprocal: f64,
     curvature: f32,
     blend: f32,
@@ -106,9 +106,13 @@ impl UpperEdge {
     const START: f64 = 1.0 / 22.0;
     const FULL: f64 = 1.0 / 16.0;
 
-    fn tune(&mut self, dt: f64) {
-        if self.step != dt {
-            self.step = dt;
+    fn tune(&mut self, step: f64) {
+        if self.step == step {
+            return;
+        }
+        self.step = step;
+        let dt = step.abs();
+        if dt > Self::START && dt < 0.5 {
             self.reciprocal = 1.0 / dt;
             // Match the original fundamental. Approximate
             // ((pi*dt / sin(pi*dt))^2 - 1) / z for z = (pi*dt)^2.
@@ -139,7 +143,7 @@ impl UpperEdge {
     fn at(&self, t: f64) -> f64 {
         let offset = t - (t + 0.5).floor();
         let distance = offset.abs();
-        let radius = self.step + self.step;
+        let radius = 2.0 * self.step.abs();
         if distance >= radius {
             return 0.0;
         }
@@ -163,14 +167,19 @@ pub(crate) struct OscillatorState {
 
 impl OscillatorState {
     #[inline]
-    pub(crate) fn tick(&mut self, wave: Wave, duty: f64, step: f64) -> f64 {
+    pub(crate) fn set_step(&mut self, step: f64) {
+        self.edge.tune(step);
+    }
+
+    #[inline]
+    pub(crate) fn tick(&mut self, wave: Wave, duty: f64) -> f64 {
+        let step = self.edge.step;
         let p = self.position;
         // Above Nyquist nothing can be heard but aliases: stay silent there
         let dt = step.abs();
         let y = if dt >= 0.5 {
             0.0
         } else if dt > UpperEdge::START && matches!(wave, Wave::Square | Wave::Pulse | Wave::Sawtooth) {
-            self.edge.tune(dt);
             if wave == Wave::Sawtooth {
                 let t = wrap(p + 0.5);
                 (2.0 * t - 1.0 - self.edge.at(t)) / GIBBS
@@ -239,7 +248,8 @@ impl Oscillator {
     /// One sample at `frequency` Hz
     #[inline]
     pub fn tick(&mut self, frequency: f64) -> f64 {
-        self.state.tick(self.wave, self.duty, frequency / self.sample_rate)
+        self.state.set_step(frequency / self.sample_rate);
+        self.state.tick(self.wave, self.duty)
     }
 }
 
