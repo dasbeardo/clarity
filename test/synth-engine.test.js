@@ -16,7 +16,7 @@ import { Voice } from '../src/engine/voice.js';
 import { SynthVoice } from '../src/engine/synth-voice.js';
 import { buildPatch } from '../src/engine/synth-patch.js';
 import { octavesToQ } from '../src/engine/band.js';
-import { encodePatch } from '../src/engine/dsp/patch-format.js';
+import { encodePatch, SYNTH_MAX_PATCHES } from '../src/engine/dsp/patch-format.js';
 import { _markLoaded, _setChosen, usesSynth, usesNewEngine } from '../src/engine/dsp/next.js';
 import { fakeContext, manualTransport, installFakeWorklet } from './helpers/fake-audio.js';
 
@@ -389,6 +389,65 @@ describe('The synth engine', () => {
     const components = engine._componentsForNote('note_c4', null).components;
     store.getComponent('a').attributes.filter = { value: 'grit', modulation: null };
     expect(buildPatch({ store, components, scopeKey: 'note_c4', env: { velocity: 127, midi: 60 } })).toBeNull();
+  });
+
+  it.each([
+    ['spread', lines('  unison 2', '  spread 0')],
+    ['width', lines('  unison 2', '  width 0')],
+    ['modulator attack', lines('  volume 40', '    modulation shape * -1', 'envelope shape', '  attack 50')],
+  ])('booking and cancelling a harder strike leaves the held %s alone', (_, attrs) => {
+    const { engine, result } = setup(lines('oscillator body', attrs, '    modulation velocity'));
+    expect(result.errors).toEqual([]);
+    const play = (midi, velocity, when) => {
+      const [v] = voicesOf(engine, engine.noteOn(midi, { velocity, when }));
+      expect(v).toBeInstanceOf(SynthVoice);
+      return v;
+    };
+    const held = play(69, 28);
+    const later = play(76, 127, 0.09);
+    expect(later.slot).not.toBe(held.slot);
+    later.cancel();
+    expect(play(72, 28).slot).toBe(held.slot);
+    expect(ofKind(engine, 'patch').map(c => c[1])).toEqual([held.slot, later.slot]);
+  });
+
+  it('retains the inputs to a variable under modulation across live edits, even when clamped', () => {
+    const doc = base => lines('variable space = ' + base + ' [0, 100]', '  modulation velocity',
+      'oscillator tone', '  unison 2', '  spread space');
+    const { engine, result, reparse } = setup(doc(100));
+    expect(result.errors).toEqual([]);
+    engine.noteOn(60, { velocity: 28 });
+    engine.noteOn(64, { velocity: 100 });
+    const spreads = () => ofKind(engine, 'patch').map(c => c[2][13]);
+    expect(spreads()).toEqual([100, 100]);
+    reparse(doc(0));
+    expect(spreads().slice(2).map(Math.round)).toEqual([22, 79]);
+  });
+
+  it('splits only for inputs that affect patch values outside the note overrides', () => {
+    const slots = attrs => {
+      const { engine, result } = setup(lines('oscillator body', '  unison 2', ...attrs));
+      expect(result.errors).toEqual([]);
+      engine.noteOn(60, { velocity: 28 });
+      engine.noteOn(60, { velocity: 127 });
+      engine.noteOn(72, { velocity: 127 });
+      return ofKind(engine, 'on').map(c => c[2]);
+    };
+    expect(slots(['  attack 40', '    modulation velocity'])).toEqual([0, 0, 0]);
+    expect(slots(['  volume 40', '    modulation velocity'])).toEqual([0, 0, 0]);
+    expect(slots(['  width 0', '    modulation key'])).toEqual([0, 0, 1]);
+    expect(slots(['  spread 0', '    modulation random', 'noise random'])).toEqual([0, 1, 2]);
+  });
+
+  it('keeps all active strike variants intact when slots are full and reuses a freed slot', () => {
+    const { engine } = setup(lines('oscillator body', '  unison 2', '  width 0', '    modulation velocity'));
+    const play = velocity => engine.voices.get(engine.voiceOn('a4', 440, { velocity }));
+    const busy = Array.from({ length: SYNTH_MAX_PATCHES }, (_, i) => play(i + 1));
+    expect(new Set(busy.map(v => v.slot)).size).toBe(SYNTH_MAX_PATCHES);
+    expect(play(127)).toBeInstanceOf(Voice);
+    expect(ofKind(engine, 'patch')).toHaveLength(SYNTH_MAX_PATCHES);
+    end(engine, busy[0].synthId);
+    expect(play(127).slot).toBe(busy[0].slot);
   });
 
   it('the patch builder reads oscillators, filters and routes from the document', () => {

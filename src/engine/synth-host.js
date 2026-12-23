@@ -119,7 +119,13 @@ export class SynthHost {
   makeVoice(note, opts) {
     const built = buildPatch(note);
     if (!built) return null;
-    const key = this.keyOf(note);
+    let key = this.keyOf(note);
+    const { variant } = built;
+    if (variant.individual) key += '|note:' + this._nextId;
+    else {
+      if (variant.velocity != null) key += '|v:' + variant.velocity;
+      if (variant.midi != null) key += '|k:' + variant.midi;
+    }
     let entry = this.slots.get(key);
     if (!entry) {
       if (!this.free.length) this._freeIdleSlot();

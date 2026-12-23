@@ -60,7 +60,7 @@ function filterOf(store, osc, scopeKey) {
  * The patch for one note, and its overrides.
  *
  * `note`: { store, components, scopeKey, keyScope, instrumentScope, part,
- * playGroup, env, when }, as voice.js has them. Returns { patch, overrides }
+ * playGroup, env, when }, as voice.js has them. Returns { patch, overrides, variant }
  * or null (see above).
  */
 export function buildPatch(note) {
@@ -68,6 +68,19 @@ export function buildPatch(note) {
   const oscs = oscillatorsFor(store, components, scopeKey, part, playGroup);
   if (oscs.length === 0 || oscs.length > LIMITS.oscillators) return null;
   const info = noteInfo(note.env || {}, note.when ?? 0);
+
+  // Spread, width and a modulator's ADSR live in the patch, outside
+  // the per-note overrides. Track their inputs so a later strike cannot
+  // change a held one, even if two values coincide until a slider moves.
+  const variant = {};
+  const trackInputs = (raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    for (const { value } of modulationRefs(store, raw)) {
+      if (value === 'velocity') variant.velocity = info.velocity;
+      else if (value === 'key') variant.midi = info.midi;
+      else variant.individual = true; // pressure, bend, time or seed may differ
+    }
+  };
 
   const modulators = [];
   const routes = [];
@@ -97,7 +110,10 @@ export function buildPatch(note) {
         entry = { kind: 'noise', rate: Math.max(0.01, num(component, 'rate')), depth: num(component, 'depth') };
       } else {
         // Its times are read as the note starts, with their modulations
-        const at = (attr) => noteValue(store, component, attr, scopeKey, info);
+        const at = (attr) => {
+          trackInputs(currentComponent(store, component).attributes[attr]);
+          return noteValue(store, component, attr, scopeKey, info);
+        };
         entry = {
           kind: 'envelope',
           attack: at('attack') / 1000,
@@ -161,6 +177,7 @@ export function buildPatch(note) {
     const unisonAttr = (attr) => {
       const schema = COMPONENT_SCHEMAS.oscillator.attributes[attr];
       const raw = now[attr];
+      if (attr !== 'unison') trackInputs(raw);
       const base = resolveNumeric(store, raw, scopeKey, schema.unset);
       const n = controlValue(store, raw, schema, scopeKey, base, info);
       const { min, max } = textRange(schema); // (unison may be written up to 16)
@@ -236,5 +253,6 @@ export function buildPatch(note) {
   return {
     patch: { drift: DRIFT_CENTS, bendRange: bend * 100, oscillators, modulators, routes },
     overrides,
+    variant,
   };
 }

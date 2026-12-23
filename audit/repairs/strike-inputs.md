@@ -1,0 +1,9 @@
+# Scheduled notes leave earlier strikes alone
+
+**Independent host fix for 1788b75.** Strike a quiet A4 with velocity controlling unison spread. Book a harder E5 for 90 ms later and cancel it. Updating the shared patch used to retune the A4 as soon as the E5 was booked. Width and a modulator envelope could leak in the same way.
+
+The host now distinguishes only the inputs those three settings sample at note start, including modulation through variables. When velocity is the only source, notes at the same velocity still share one patch. With key modulation, notes at different pitches need separate slots. Pressure, bend and named sources get a separate slot per strike because their values can depend on the individual note, clock or seed. This leaves the Rust event layout, oscillator overrides and live routes unchanged. Tracking inputs also keeps slider edits working when different velocities initially produce the same clamped value.
+
+**Tradeoff.** The existing 32 slots cover all simultaneous sounds and variants together. If all are busy, the next distinct variant plays on the existing browser graph fallback. Later notes can reuse freed slots. Rewriting a modulation source during a held chord cannot retroactively split a shared slot. Play the chord again to hear the new source independently on each note.
+
+**Check.** Run `npm test -- test/synth-engine.test.js`. Cases cover scheduling, cancellation, slider edits, unchanged sharing, fallback and slot reuse. In the original seeded 48 kHz audit on 718d366, the first 80 ms matched the control for spread, width and modulator attack. The held A4 also matched after cancellation. A live volume cut still measured 0.5000 of the previous level. Replaying both songs through the host with the Wasm synth and mocked browser nodes kept the original routing counts. First Light used one slot and started 78 synth and 572 graph voices. Night Ferry used six slots and started all 768 voices on the synth.
