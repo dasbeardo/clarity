@@ -111,6 +111,21 @@ describe('the Rust synth', () => {
     expect(peak(t.subarray(4800))).toBeCloseTo(1 + deltaFor('percentage', 100 * 0.5, 1), 2);
   });
 
+  it('applies poly pressure received before a scheduled strike from its first control step', () => {
+    const synth = new Synth(SR, 37);
+    synth.setPatch({
+      oscillators: [{ wave: 'sine', volume: 100 }],
+      modulators: [{ kind: 'pressure' }],
+      routes: [{ source: 0, target: { oscillator: 0, param: 'volume' }, unit: 'percentage', amount: -1 }],
+    });
+    synth.noteOn(42, 440, { frame: 257 });
+    synth.setNotePressure(42, 0.6);
+    const { l } = render(synth, 4800);
+    expect(peak(l.subarray(0, 257))).toBe(0);
+    expect(peak(l.subarray(2400))).toBeCloseTo(0.4, 3);
+    synth.free();
+  });
+
   it('spreads unison copies as voice.js does: cents apart, panned across', () => {
     const synth = new Synth(SR);
     synth.setPatch({ oscillators: [{ wave: 'sine', unison: 2, spread: 100, width: 100, envelope: { sustain: 1 } }] });

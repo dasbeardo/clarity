@@ -113,6 +113,28 @@ fn notes_start_on_their_sample_and_stop_fades_in_8_ms() {
 }
 
 #[test]
+fn pressure_waits_for_the_right_strike_and_leaves_with_a_cancelled_one() {
+    let mut s = Synth::new(SR, 1);
+    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
+    for id in 1..=3 {
+        s.note_on(id, 0, 440.0, 1.0, 100.0, 69.0, 257, Overrides::none());
+    }
+    s.set_note_pressure(1, 0.9);
+    s.set_note_pressure(1, 0.6);
+    s.set_note_pressure(2, 1.0);
+    s.unschedule(2, 1);
+    s.note_on(2, 0, 440.0, 1.0, 100.0, 69.0, 257, Overrides::none());
+    assert_eq!(peak(&render(&mut s, 257).0), 0.0);
+    render(&mut s, 1);
+    let pressure = |s: &Synth, id| s.voices.iter().find(|v| v.active && v.id == id).unwrap().pressure;
+    assert_eq!(pressure(&s, 1), 0.6);
+    assert_eq!(pressure(&s, 2), 0.0);
+    assert_eq!(pressure(&s, 3), 0.0);
+    s.set_note_pressure(1, 2.0);
+    assert_eq!(pressure(&s, 1), 1.0);
+}
+
+#[test]
 fn an_lfo_on_detune_is_cents_and_on_volume_a_percentage() {
     // vibrato: lfo depth 100 (cents), square, so the pitch sits a semitone
     // up for the first half cycle
