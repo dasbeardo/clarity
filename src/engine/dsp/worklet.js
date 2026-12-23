@@ -11,13 +11,14 @@
  *                   high-frequency damping and slow modulation of the lines
  *   hotmix-drive   the distortion curve run at 4x the sample rate, so
  *                   heavy settings stay free of aliasing
+ *   hotmix-limiter  stereo sample-peak ceiling with 5 ms lookahead
  *   hotmix-synth   every note the synth engine plays, in one node: the
  *                   crate's synth (dsp/src/synth), driven by messages
  *
  * This file is bundled with its imports (Vite in the web app, esbuild in
  * the iPhone app), so it loads as one module.
  */
-import { SVFilter, FDNReverb, Drive, Synth } from './kernel.js';
+import { SVFilter, FDNReverb, Drive, Limiter, Synth } from './kernel.js';
 
 if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 'function') {
   /** Per-channel state, grown when the input gains channels */
@@ -191,6 +192,54 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
     }
   }
 
+  const CEILING = 10 ** (-1 / 20); // -1 dBFS, sample peaks
+  class LimiterProcessor extends AudioWorkletProcessor {
+    constructor() {
+      super();
+      this.limiter = new Limiter(sampleRate);
+      this.active = false;
+      this.failed = false;
+      // Frames of input still inside the lookahead once the input goes away
+      this.pending = 0;
+      this.stopped = false;
+      this.port.onmessage = (e) => { if (e.data?.stop) this.stopped = true; };
+    }
+    process(inputs, outputs) {
+      if (this.stopped) {
+        this.limiter?.free();
+        this.limiter = null;
+        return false;
+      }
+      const input = inputs[0];
+      const output = outputs[0];
+      if (!output?.length) return true;
+      const connected = !!input?.length;
+      // Between notes, once what it was holding has left and its gain is
+      // back at rest, there is nothing to do until the next one. A quiet
+      // block does not show that: the lookahead can still hold sound.
+      if (!connected && !this.active) return true;
+      const inL = connected ? input[0] : null;
+      const inR = connected && input.length > 1 ? input[1] : null;
+      try {
+        this.limiter ??= new Limiter(sampleRate);
+        const activity = this.limiter.process(inL, inR, output[0], output.length > 1 ? output[1] : null, CEILING);
+        this.pending = connected ? this.limiter.latency : Math.max(0, this.pending - output[0].length);
+        this.active = connected || this.pending > 0 || activity > 1e-9;
+      } catch (error) {
+        // Silence is under any ceiling; what it was holding went with its state
+        this.active = false;
+        this.pending = 0;
+        for (const channel of output) channel.fill(0);
+        try { this.limiter?.free(); } catch { /* discard damaged state */ }
+        this.limiter = null;
+        if (!this.failed) this.port.postMessage({ error: String(error) });
+        this.failed = true;
+      }
+      return true;
+    }
+  }
+
+  registerProcessor('hotmix-limiter', LimiterProcessor);
   registerProcessor('hotmix-filter', FilterProcessor);
   registerProcessor('hotmix-reverb', ReverbProcessor);
   registerProcessor('hotmix-drive', DriveProcessor);

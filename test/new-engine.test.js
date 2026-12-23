@@ -142,6 +142,39 @@ describe('The new engine', () => {
     expect(kinds(ctx)).not.toContain('waveshaper');
   });
 
+  it('limiter on is the lookahead limiter, stereo and last, and follows the engine', () => {
+    const doc = lines('master', '  filter warm', '  limiter on', 'lowpass warm', 'oscillator tone');
+    const { ctx, engine } = setup(doc);
+    const limiter = ctx.created.find(n => n.kind === 'worklet:hotmix-limiter');
+    expect(limiter.options.outputChannelCount).toEqual([2]);
+    expect(ctx.nodesOf('compressor')).toEqual([]);
+    const last = engine.busProcessors.at(-1).processor;
+    expect(last.signature).toBe('limiter');
+    expect(last.input).toBe(limiter);
+    expect(last.latency).toBe(0.005);
+    expect(limiter.connections).toContain(engine._chain.out);
+
+    // Classic keeps its compressor; changing engine swaps one for the other
+    _setChosen('classic');
+    vi.useFakeTimers();
+    expect(engine.applySnapshot()).toBe(true);
+    vi.runAllTimers();
+    vi.useRealTimers();
+    expect(ctx.nodesOf('compressor')).toHaveLength(1);
+    expect(limiter.port.messages).toContainEqual({ stop: true });
+  });
+
+  it('a limiter alone on master is still rebuilt when the engine changes', () => {
+    const { ctx, engine } = setup(lines('master', '  limiter on', 'oscillator tone'), { engine: 'classic' });
+    expect(ctx.nodesOf('compressor')).toHaveLength(1);
+    _setChosen('new');
+    vi.useFakeTimers();
+    expect(engine.applySnapshot()).toBe(true);
+    vi.runAllTimers();
+    vi.useRealTimers();
+    expect(kinds(ctx)).toContain('worklet:hotmix-limiter');
+  });
+
   it('delay repeats darken in the new engine', () => {
     const doc = lines('master', '  effect echo', 'delay echo', '  time 250', 'oscillator tone');
     const { ctx } = setup(doc);

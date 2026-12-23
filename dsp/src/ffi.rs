@@ -7,6 +7,7 @@
 //! the module's memory with `hotmix_alloc`. A null input is silence.
 
 use crate::drive::{drive_curve, Drive};
+use crate::limiter::Limiter;
 use crate::filter::{resonance_to_q, soft_clip, Mode, SvFilter};
 use crate::oscillator::{Oscillator, Wave};
 use crate::reverb::FdnReverb;
@@ -431,4 +432,41 @@ pub unsafe extern "C" fn synth_take_ended(s: *mut Synth, out: *mut u32, max: u32
 pub unsafe extern "C" fn synth_render(s: *mut Synth, out_l: *mut f32, out_r: *mut f32, n: u32) {
     let (Some(l), Some(r)) = (output(out_l, n), output(out_r, n)) else { return };
     (*s).render(l, r);
+}
+
+// --- Limiter ----------------------------------------------------------------
+
+#[no_mangle]
+pub extern "C" fn limiter_new(sample_rate: f32) -> *mut Limiter {
+    Box::into_raw(Box::new(Limiter::new(sample_rate as f64)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn limiter_free(l: *mut Limiter) {
+    if !l.is_null() {
+        drop(Box::from_raw(l));
+    }
+}
+
+/// How late the limiter's output is, in samples
+#[no_mangle]
+pub unsafe extern "C" fn limiter_latency(l: *mut Limiter) -> u32 {
+    (*l).latency() as u32
+}
+
+/// `n` stereo samples; a null right input copies the left, a null right
+/// output is skipped. `ceiling` is linear. Returns how much is still going
+/// on: 0 once it is silent and at rest.
+#[no_mangle]
+pub unsafe extern "C" fn limiter_process(
+    l: *mut Limiter,
+    in_l: *const f32,
+    in_r: *const f32,
+    out_l: *mut f32,
+    out_r: *mut f32,
+    n: u32,
+    ceiling: f64,
+) -> f32 {
+    let Some(out_l) = output(out_l, n) else { return 0.0 };
+    (*l).process(input(in_l, n), input(in_r, n), out_l, output(out_r, n), ceiling)
 }

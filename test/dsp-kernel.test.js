@@ -121,7 +121,7 @@ describe('the worklet processors', () => {
   const block = (fill) => new Float32Array(128).fill(fill);
 
   it('registers the filter, the room, the drive and the synth', () => {
-    expect(Object.keys(registered).sort()).toEqual(['hotmix-drive', 'hotmix-filter', 'hotmix-reverb', 'hotmix-synth']);
+    expect(Object.keys(registered).sort()).toEqual(['hotmix-drive', 'hotmix-filter', 'hotmix-limiter', 'hotmix-reverb', 'hotmix-synth']);
   });
 
   it('the filter passes DC on both channels, idles without input, and ends when told to stop', () => {

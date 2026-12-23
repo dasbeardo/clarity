@@ -1004,11 +1004,35 @@ export function ringsOut(componentType) {
   return !!COMPONENT_SCHEMAS[componentType]?.ringsOut;
 }
 
-/**
- * The output limiter (`limiter on` under master): a fast, hard-kneed
- * compressor that only acts near full scale.
- */
+// Match dsp/src/limiter.rs. The engine pre-rolls a replacement chain.
+const LIMITER_LOOKAHEAD = 0.005;
+
+export function limiterSignature(ctx) {
+  return usesNewEngine(ctx) ? 'limiter|worklet' : 'limiter|classic';
+}
+
+/** Limit stereo sample peaks on a loaded worklet. The classic compressor
+ * remains available while loading and on browsers without AudioWorklet. */
 export function createLimiter(ctx) {
+  if (usesNewEngine(ctx)) {
+    const limiter = workletNode(ctx, 'hotmix-limiter', { outputChannelCount: [2] });
+    return {
+      input: limiter,
+      output: limiter,
+      params: {},
+      signature: 'limiter',
+      latency: LIMITER_LOOKAHEAD,
+      refresh() {},
+      retrigger() {},
+      release() {},
+      stop() {},
+      tail: () => 0,
+      dispose() {
+        limiter.stopProcessing();
+        try { limiter.disconnect(); } catch (e) { /* fine */ }
+      },
+    };
+  }
   const threshold = -2;
   const ratio = 20;
   const comp = ctx.createDynamicsCompressor();

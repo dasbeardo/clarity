@@ -427,3 +427,39 @@ export class Synth extends Native {
     }
   }
 }
+
+/**
+ * The output limiter: looks ahead, so nothing leaves above the ceiling.
+ * Its output is `latency` samples late.
+ */
+export class Limiter extends Native {
+  constructor(sampleRate) {
+    const k = kernel();
+    super(k.limiter_new(sampleRate), k.limiter_free,
+      [new Buffer(BLOCK), new Buffer(BLOCK), new Buffer(BLOCK), new Buffer(BLOCK)]);
+    this.latency = k.limiter_latency(this.ptr);
+  }
+  /**
+   * A block. A null input is silence; a null right input copies the left;
+   * a null right output is skipped. `ceiling` is linear (1 = full scale).
+   * Returns how much is still going on: 0 once silent and at rest.
+   */
+  process(inL, inR, outL, outR, ceiling) {
+    if ((inL && inL.length < outL.length) || (inR && inR.length < outL.length) ||
+        (outR && outR.length < outL.length)) throw new RangeError('Short limiter channel');
+    const k = kernel();
+    const [lIn, rIn, lOut, rOut] = this.buffers;
+    let activity = 0;
+    for (let start = 0; start < outL.length; start += BLOCK) {
+      const n = Math.min(BLOCK, outL.length - start);
+      if (inL) lIn.view.set(inL.subarray(start, start + n));
+      if (inR) rIn.view.set(inR.subarray(start, start + n));
+      const a = k.limiter_process(this.ptr, inL ? lIn.ptr : 0, inR ? rIn.ptr : 0,
+        lOut.ptr, outR ? rOut.ptr : 0, n, ceiling);
+      outL.set(lOut.view.subarray(0, n), start);
+      if (outR) outR.set(rOut.view.subarray(0, n), start);
+      if (a > activity) activity = a;
+    }
+    return activity;
+  }
+}

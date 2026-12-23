@@ -1,0 +1,9 @@
+# Optional stereo sample-peak limiter
+
+Take [the master order fix](order.md) first. This changes the sound of `limiter on` on the loaded synth and graph engines. The classic path and the fallback during startup keep the browser compressor. The default limiter-off path creates no extra audio node. The compiled module still includes the limiter code.
+
+The browser compressor let a 1 ms transient reach 1.454 at 48 kHz even after tremolo moved. The replacement looks ahead 5 ms, links the two channels and aims for a −1 dBFS sample peak (0.89125 linear). The existing compressor in these browsers delayed its output by 6 ms. The limiter’s release time constant is 120 ms. Quieter input passes unchanged when the gain is at rest. A peak can lower the gain of a nearby quiet note. This is a listening decision. Intersample peaks, playback hardware, switching from an unprotected chain, or a lossy encoder can still produce overshoots.
+
+The standalone Rust module uses fixed-size rings allocated at construction. A queue holds the minimum requested gain over the lookahead. The moving average of those minima already includes the arriving peak when its delayed sample reaches the output. Missing input must still drain the delay and let gain recover. A processing exception clears that block and discards the broken state. The next connected block can start fresh.
+
+Ported from the local `cbx/safety-all-eight` experiment, with Hot Mix names, a fixed ceiling, a guarded worklet and focused engine-switch tests. Keep Rust, JS and regenerated Wasm together. Run `npm run build:dsp`, `cargo test --manifest-path dsp/Cargo.toml` and `npm test -- test/limiter.test.js test/new-engine.test.js test/dsp-kernel.test.js`. Check quiet input, channel balance, short peaks, low bass, disconnection, release and processor replacement. Listen before adopting for old mixes.

@@ -24,7 +24,7 @@ import { Voice, playGroupOf } from './voice.js';
 import { onEngineChange, usesSynth } from './dsp/next.js';
 import { setDelayLimit } from './delay-limit.js';
 import { SynthHost } from './synth-host.js';
-import { createProcessor, createModulatorFor, createLimiter, processorSignature, roleOf } from './component-factory.js';
+import { createProcessor, createModulatorFor, createLimiter, limiterSignature, processorSignature, roleOf } from './component-factory.js';
 import { modulationRefs, amountOf, amountKey, controlValue } from './modulation.js';
 import { resolveAttr, resolveNumeric, reachOrder, reachScope, isFirst } from './resolve.js';
 import { smoothSet } from './param.js';
@@ -289,7 +289,7 @@ export class AudioEngine {
       if (component && roleOf(component.type) === ComponentRole.PROCESSOR) parts.push(processorSignature(component, this.store, this.audioContext));
     }
     for (const mod of this._masterVolumeModulations()) parts.push(`volume<${mod.value}*${amountKey(mod)}`);
-    if (this._masterSetting('limiter') === 'on') parts.push('limiter');
+    if (this._masterSetting('limiter') === 'on') parts.push(limiterSignature(this.audioContext));
     return parts.join(' > ');
   }
 
