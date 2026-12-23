@@ -73,8 +73,10 @@ async function run() {
   const twoParts = doc();
   track('Select track', 'main').click();
   report('new track writes independently of the original',
-    added && twoParts.endsWith('track part2\n    step 1/16\n    note e4') &&
-    loopControl('unit').value === '1/8' && loopControl('notes').children.length === 1);
+    // (the length dropdown is the next note's length: a finer one makes
+    // only this track's grid finer, and its note keeps its sound)
+    added && twoParts.endsWith('track part2\n    step 1/16\n    note e4 for 2') &&
+    twoParts.includes('step 1/8\n  track main\n    note c4 for 2') && loopControl('notes').children.length === 1);
   const sound = loopControl('instrument');
   sound.value = 'new:tines';
   sound.dispatchEvent(new win.Event('change'));
