@@ -21,6 +21,38 @@ export function recordingExtension(mimeType) {
 }
 
 /**
+ * Keep the browser recording until the requested file is ready. Its last
+ * chunk arrives before the stop event, including on an automatic stop.
+ */
+export function startTake(recorder) {
+  const chunks = [];
+  recorder.ondataavailable = (e) => {
+    if (e.data.size) chunks.push(e.data);
+  };
+  const stopped = new Promise(resolve => { recorder.onstop = resolve; });
+  recorder.start();
+  return {
+    get mimeType() { return recorder.mimeType; },
+    async stop(format, pcm) {
+      if (recorder.state !== 'inactive') recorder.stop();
+      try {
+        const captured = await pcm?.stop();
+        if (format === 'wav' && captured?.channels[0]?.length) {
+          const bytes = encodeWav(captured.channels, captured.sampleRate);
+          return new Blob([bytes], { type: 'audio/wav' });
+        }
+      } catch {
+        // A failed tap or an oversized WAV can still have a usable compressed take.
+      }
+      await stopped;
+      if (!chunks.length) return null;
+      const type = recorder.mimeType || chunks[0].type || 'audio/webm';
+      return new Blob(chunks, { type });
+    },
+  };
+}
+
+/**
  * A 16-bit PCM WAV file from channel data. `channels` is an array of
  * Float32Arrays (all the same length), `sampleRate` in Hz. Returns a
  * Uint8Array of the whole file.

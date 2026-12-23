@@ -31,7 +31,7 @@ import { makeIncrementKeymap } from './editor/increment.js';
 import { mergeUpdate } from './editor/doc-merge.js';
 import { buildCommands, setupPalette, openPalette, askInPalette, chooseInPalette, setSectionColorSource } from './editor/palette.js';
 import { setInstrumentStatus, flashStatus, holdStatus, clearHeldStatus, formatElapsed } from './ui/status.js';
-import { recordingExtension, encodeWav, startPcmCapture, downloadBlob, recordingStem } from './recording.js';
+import { recordingExtension, startTake, startPcmCapture, downloadBlob, recordingStem } from './recording.js';
 import { MIX_FILE_EXTENSION, OLD_FILE_EXTENSION, fileNameFor, nameFromFileName, readInstrumentFile } from './instrument-file.js';
 import { formatDocumentCommand } from './editor/format.js';
 import { hotmixDiagnostics } from './editor/diagnostics.js';
@@ -1259,7 +1259,7 @@ function focusVirtualKeyboard() {
 // RECORDING (master output -> compressed file or WAV, src/recording.js)
 // ============================================================================
 
-let recording = null; // { recorder, chunks, pcm, started, clock }
+let recording = null; // { take, pcm, started, clock }
 
 async function startRecording() {
   if (recording) {
@@ -1271,13 +1271,8 @@ async function startRecording() {
     return;
   }
   audioContext.resume?.().catch(() => {});
-  const chunks = [];
-  const recorder = new MediaRecorder(audioEngine.recordDestination.stream);
-  recorder.ondataavailable = (e) => {
-    if (e.data.size > 0) chunks.push(e.data);
-  };
-  recording = { recorder, chunks, pcm: null, started: performance.now(), clock: null };
-  recorder.start();
+  const take = startTake(new MediaRecorder(audioEngine.recordDestination.stream));
+  recording = { take, pcm: null, started: performance.now(), clock: null };
   const current = recording;
   startPcmCapture(audioContext, audioEngine.masterGain).then((pcm) => {
     if (recording === current) current.pcm = pcm;
@@ -1293,40 +1288,32 @@ async function startRecording() {
 /** The stop button: compressed or WAV (Esc keeps recording) */
 function askRecordingFormat() {
   if (!recording) return;
-  const ext = recordingExtension(recording.recorder.mimeType);
+  const ext = recordingExtension(recording.take.mimeType);
   chooseInPalette('Stop recording and save as', [
     { name: `Compressed (.${ext})`, description: 'A small file, for listening and sending', run: () => stopRecording('compressed') },
     { name: 'WAV', description: 'Full quality, for editing in another app (a larger file)', run: () => stopRecording('wav') },
   ]);
 }
 
-function stopRecording(format = 'compressed') {
+async function stopRecording(format = 'compressed') {
   if (!recording) {
     flashStatus('not recording');
     return;
   }
-  const { recorder, chunks, pcm, clock } = recording;
+  const { take, pcm, clock } = recording;
   recording = null;
   clearInterval(clock);
   clearHeldStatus();
-  const captured = pcm?.stop();
   const stem = recordingStem();
-  if (format === 'wav') {
-    if (recorder.state !== 'inactive') recorder.stop();
-    if (!captured || !captured.channels[0].length) {
-      flashStatus('no WAV: this browser couldn\'t capture it', 3500);
-      return;
-    }
-    downloadBlob(new Blob([encodeWav(captured.channels, captured.sampleRate)], { type: 'audio/wav' }), `${stem}.wav`);
-    flashStatus('recording saved');
+  const file = await take.stop(format, pcm);
+  if (!file) {
+    flashStatus('no audio captured', 3500);
     return;
   }
-  recorder.onstop = () => {
-    const type = recorder.mimeType || 'audio/webm';
-    downloadBlob(new Blob(chunks, { type }), `${stem}.${recordingExtension(type)}`);
-    flashStatus('recording saved');
-  };
-  if (recorder.state !== 'inactive') recorder.stop();
+  const ext = recordingExtension(file.type);
+  downloadBlob(file, `${stem}.${ext}`);
+  if (format === 'wav' && ext !== 'wav') flashStatus(`WAV unavailable · saved .${ext}`, 3500);
+  else flashStatus('recording saved');
 }
 
 // ============================================================================
