@@ -21,6 +21,7 @@ import workletUrl from './engine/dsp/worklet.js?worker&url';
 import { PRESETS } from './presets.js';
 import { initLayout } from './ui/layout.js';
 import { stepOctave, shiftedNote, octaveLabel, OCTAVE_KEYS } from './ui/octave.js';
+import { currentKey, keyModeNote, snapToKey } from './dsl/scales.js';
 import { createLibrary } from './instruments.js';
 import { encodeShare, decodeShare, sharePayload } from './share.js';
 import { showNotice, hideNotice } from './ui/notice.js';
@@ -421,20 +422,24 @@ function updateTopbarMeta() {
 
 // The keyboard plays the selected track's instrument. A re-voiced note
 // keeps the instrument it started with, and isn't written into the score
-function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope(), revoice = false, instrument } = {}) {
+function startNote(inputId, midiNote, { velocity = 127, keyScope = currentModifierScope(), revoice = false, instrument, chord = null } = {}) {
   if (!audioEngine) return;
   const chordScopes = [...activeModifierScopes];
   if (!revoice) {
     flushSync();
     instrument = sequencer?.instrument;
     stopNote(inputId);
+    // Key mode's `snap on`: a note outside the key plays the nearest one in it
+    if (!chord && instanceStore.getTriggerAttribute('master', 'snap') === 'on') {
+      midiNote = snapToKey(midiNote, activeMusicalKey());
+    }
   }
   // A chord change under a held note hands the old note to the new one:
   // shared tones and the bass keep sounding, an arpeggio keeps its place
   const from = revoice ? noteHandles.get(inputId) : null;
-  heldNotes.set(inputId, { midiNote, velocity, instrument });
-  noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope, chordScopes, instrument, from }));
-  if (!revoice) sequencer?.record(midiNote, keyScope, chordScopes);
+  heldNotes.set(inputId, { midiNote, velocity, instrument, chord });
+  noteHandles.set(inputId, audioEngine.noteOn(midiNote, { velocity, keyScope, chordScopes, chord, instrument, from }));
+  if (!revoice) sequencer?.record(midiNote, keyScope, chordScopes, chord);
   updateNoteDisplay();
 }
 
@@ -630,6 +635,8 @@ function holdModifier(scope, down) {
   // The variables it sets switch on (or back off) for what is sounding now
   instanceStore.setHeldScopes(activeModifierScopes);
   if (instanceStore.holdsSettings(scope)) audioEngine?.applySnapshot();
+  // A section that changes key relabels the number keys while it's held
+  if (instanceStore.getTriggerAttribute(scope, 'key')) markDefinedKeys();
 }
 
 function isChordScope(scope) {
@@ -846,12 +853,15 @@ function markDefinedKeys() {
     else el.style.removeProperty('--sec');
     const chord = instanceStore.getTriggerAttribute(scope, 'chord');
     const mode = instanceStore.getTriggerAttribute(scope, 'mode');
-    const tag = chord ? (CHORD_ABBR[chord] || chord) : (mode || '');
+    // In a key, number keys 1-8 show their step (i, ii°, III...)
+    const step = keyModeStep(el.dataset.key);
+    el.classList.toggle('has-definition', defined || !!step);
+    const tag = step ? step.numeral : chord ? (CHORD_ABBR[chord] || chord) : (mode || '');
     if (tag) el.dataset.chord = tag;
     else delete el.dataset.chord;
-    const midi = noteForKey(el.dataset.key);
+    const midi = step ? step.midi : noteForKey(el.dataset.key);
     if (midi !== undefined) el.dataset.note = midiName(midi);
-    el.title = chord ? `chord ${chord}` : (mode ? `mode ${mode}` : '');
+    el.title = step ? step.label : chord ? `chord ${chord}` : (mode ? `mode ${mode}` : '');
   }
   spreadChordKeys();
 }
@@ -867,6 +877,28 @@ function currentModifierScope() {
   return [...activeModifierScopes].at(-1);
 }
 
+// Key mode (master `key d minor`): the key in force is the last held
+// section that sets one (a key, pad or held note's section), else master's
+function activeMusicalKey() {
+  const held = [...activeModifierScopes];
+  for (const { midiNote } of heldNotes.values()) {
+    const name = midiName(midiNote);
+    held.push(`note_${name.replace(/-?\d+$/, '')}`, `note_${name}`);
+  }
+  return currentKey((scope, attr) => instanceStore.getTriggerAttribute(scope, attr), held);
+}
+
+// In a key, number keys 1-8 play the key's chords (8 is V7), unless their
+// own section sets a chord or a key; the section's other lines still apply
+function keyModeStep(key) {
+  const digit = Number(key);
+  if (!/^[1-8]$/.test(key)) return null;
+  const scope = `key_${key}`;
+  const own = (attr) => instanceStore.getTriggerAttribute(scope, attr);
+  if ((own('chord') && own('chord') !== 'none') || own('key')) return null;
+  return keyModeNote(activeMusicalKey(), digit, octaveShift);
+}
+
 // A chord key (key scope with chord or play) changes what held notes sound:
 // re-voice them so pressing it acts immediately, like a chord instrument
 // where one hand picks the chord and the other the root. Lifting it
@@ -876,8 +908,8 @@ function isChordKey(key) {
 }
 
 function revoiceHeldNotes() {
-  for (const [inputId, { midiNote, velocity, instrument }] of [...heldNotes]) {
-    startNote(inputId, midiNote, { velocity, instrument, revoice: true });
+  for (const [inputId, { midiNote, velocity, instrument, chord }] of [...heldNotes]) {
+    startNote(inputId, midiNote, { velocity, instrument, chord, revoice: true });
   }
 }
 
@@ -942,12 +974,19 @@ function pressKey(key) {
     keyElement.classList.add('active');
   }
 
+  const keyScope = `key_${key}`;
+  const step = keyModeStep(key);
+  if (step) {
+    const section = instanceStore.components.triggers[keyScope] ? keyScope : currentModifierScope();
+    startNote(`kb-${key}`, step.midi, { velocity: 127, chord: step.chord, keyScope: section });
+    return true;
+  }
+
   // A key with trigger definitions is a modifier: it plays no note but
   // its actions apply to notes played while it is held, and the variables
   // it sets apply to everything sounding until it is let go
-  const keyScope = `key_${key}`;
   const isModifier = instanceStore.collectActions(keyScope).length > 0 || isChordKey(key)
-    || instanceStore.holdsSettings(keyScope);
+    || instanceStore.holdsSettings(keyScope) || !!instanceStore.getTriggerAttribute(keyScope, 'key');
   if (isModifier) {
     holdModifier(keyScope, true);
     return true;

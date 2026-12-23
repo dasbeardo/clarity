@@ -32,6 +32,7 @@ const GENERAL = [
   ['note c\n  chord minor', 'every C in any octave, with its components and variables; note c4 is that one note'],
   ['key 1\n  chord minor\nkey 2\n  chord dominant7', 'hold both for one chord (minor7); a chord lasts as long as its note, and another chord key changes it'],
   ['key c1\n  chord minor', 'a MIDI keyboard key, by its note, held as a chord key'],
+  ['master\n  key d minor\n  snap on', 'key mode: 1-7 play the chord on each step of the key, 8 plays V7; snap on moves notes outside the key into it'],
   ['cc 20\n  chord minor7', 'a controller button (a CC) held as a chord key'],
   ['pad 1\n  variable vibrato_depth = 40', 'held, a pad or key sets the variable for everything sounding; let go, it goes back'],
   ['play\n  mode arp\n  sync off', 'arpeggios and bass lines step together on the beat of master tempo, from the next step; sync off starts them at the key press'],
@@ -55,7 +56,7 @@ export const LOOPS = [
 // One way of writing keys throughout (Cmd on a Mac, Ctrl elsewhere)
 export const KEYS = [
   ['Z X C … P', 'notes, chromatic from C3 on Z (click the keyboard strip first)'],
-  ['1 2 3 … 0', 'more notes, or chords where a key section gives them one (1-8 in the starting document)'],
+  ['1 2 3 … 0', 'more notes, or chords where a key section gives them one (1-8 in the starting document); with master key set, 1-8 play the key\'s chords'],
   ['- =', 'on the keyboard: every key down or up an octave (or ‹ › on the strip)'],
   ['Esc', 'from the keyboard back to the text; closes a dialog'],
   ['/', 'command palette, on an empty line'],
