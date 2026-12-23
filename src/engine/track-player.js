@@ -138,14 +138,15 @@ export class TrackPlayer {
       }
     }
     if (!score) {
-      // A parse error withdraws unsounded changes, including new tracks
-      // still waiting for their first beat. Let audible cycles continue.
+      // Both a parse error and a deferred arrangement withdraw unsounded
+      // changes. Only the latter has valid sound edits to apply.
       this._change = null;
       for (const [name, player] of this._parts) {
         // Named phrases can be between entrances, with no current note
         // or position but still scheduled to play later in the song.
-        if (this._song || player.position(now)) player.queue(null, undefined, { now });
-        else {
+        if (this._song || player.position(now)) {
+          player.queue(null, undefined, { now, songPending: this._songPending });
+        } else {
           player.stop();
           this._parts.delete(name);
         }

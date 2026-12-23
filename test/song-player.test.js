@@ -190,6 +190,35 @@ song
     expect(player.songPending).toBe(false);
   });
 
+  it('keeps sound edits live when a changed arrangement waits for the next play', () => {
+    const { player, engine, parse, tick, voices } = setup();
+    const doc = (bars, volume, note) => [
+      'instrument lead', '  oscillator body', '    volume ' + volume,
+      'loop test', '  track keys', '    instrument lead', '    phrase verse',
+      '      rest', '      note ' + note, 'song', '  ' + bars + ' bars verse: keys',
+    ].join('\n');
+    const draft = parse(doc(2, 50, 'd4'));
+    player.start(draft, 120);
+    tick(0.1);
+    const changed = parse(doc(3, 90, 'g4'));
+    engine.applySnapshot();
+    player.queue(changed, 120);
+    expect(player.songPending).toBe(true);
+    expect(player.songPosition().song).toBe(draft.song);
+    const check = onset => {
+      tick(onset - 0.04);
+      const voice = voices().at(-1);
+      expect(voice).toMatchObject({ startTime: onset, noteName: 'd4' });
+      expect(voice._liveOscs[0].levelGain.gain.value).toBe(0.9);
+    };
+    check(0.25);
+    // A parse error also withdraws pending notes. It must never accept
+    // whatever instrument data happens to be in the parser's store.
+    parse(doc(3, 10, 'f4'));
+    player.queue(null);
+    check(0.75);
+  });
+
   it('stops only song callbacks and voices, including an entrance booked in advance', () => {
     const { player, parse, tick, voices, engine, transport } = setup();
     const draft = parse(score);

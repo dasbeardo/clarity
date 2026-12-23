@@ -224,7 +224,7 @@ export class LoopPlayer {
 
   // Replace the pending cycle, or cancel it by queuing the current score again.
   // A shared tempo change can override the natural end of this track.
-  queue(loop, tempo, { at, now = this.clock.currentTime } = {}) {
+  queue(loop, tempo, { at, now = this.clock.currentTime, songPending = false } = {}) {
     if (!this.running) return;
     if (loop && !loop.length && !(this._spans && loop.phrases)) return this.stop();
     this._advance(now);
@@ -232,17 +232,19 @@ export class LoopPlayer {
     const plan = this._current;
     const previous = this._next;
     const edit = loop && compile(loop, tempo ?? plan.tempo, boundary, this.engine, this._spans);
-    if (!edit || edit.key === plan.key) {
+    const changing = edit && edit.key !== plan.key;
+    // Notes wait for the wrap, or the next play for a changed song.
+    // Both accept live edits to the current sound, even between notes.
+    // A parse error or deleted instrument leaves its last snapshot intact.
+    const patch = plan.patch;
+    if ((changing || songPending) && patch && this.engine.store.components.triggers[patch.scopeKey]) {
+      Object.assign(patch.store, this.engine.store);
+    }
+    if (!changing) {
       if (edit) this._current = { ...edit, origin: plan.origin };
       if (!previous) return;
       this._next = null;
     } else {
-      // Notes and instrument assignments wait for the wrap. Edits to the
-      // current sound apply immediately, including between notes. All
-      // phrases share this patch. Keep its last snapshot if it was deleted.
-      if (plan.patch && this.engine.store.components.triggers[plan.patch.scopeKey]) {
-        Object.assign(plan.patch.store, this.engine.store);
-      }
       if (boundary === previous?.origin) {
         if (edit.key === previous.key) {
           this._next = { ...edit, undoReleases: previous.undoReleases };
