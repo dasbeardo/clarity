@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SVFilter, FDNReverb, Drive, kernel } from '../src/engine/dsp/kernel.js';
 import { SOURCE_HASH } from '../src/engine/dsp/kernel.wasm.js';
@@ -18,6 +20,21 @@ function noise(n, seed = 7) {
 describe('the Rust kernel', () => {
   it('is built from the Rust sources as they are now (run npm run build:dsp)', () => {
     expect(SOURCE_HASH).toBe(dspSourceHash(join(__dirname, '..', 'dsp')));
+  });
+
+  it('includes changes in nested Rust modules in the build stamp', () => {
+    const crate = mkdtempSync(join(tmpdir(), 'hotmix-dsp-'));
+    try {
+      mkdirSync(join(crate, 'src', 'synth'), { recursive: true });
+      writeFileSync(join(crate, 'Cargo.toml'), '[package]');
+      const voice = join(crate, 'src', 'synth', 'voice.rs');
+      writeFileSync(voice, 'const VOICES: usize = 8;');
+      const before = dspSourceHash(crate);
+      writeFileSync(voice, 'const VOICES: usize = 16;');
+      expect(dspSourceHash(crate)).not.toBe(before);
+    } finally {
+      rmSync(crate, { recursive: true, force: true });
+    }
   });
 
   it('needs nothing from the page to run', () => {
