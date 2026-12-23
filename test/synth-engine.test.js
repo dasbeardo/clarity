@@ -151,6 +151,26 @@ describe('The synth engine', () => {
     expect(engine.voices.size).toBe(0);
   });
 
+  it('passes a held key’s poly pressure to later arpeggio strikes until reset', () => {
+    const { engine } = setup(lines(
+      'oscillator tone', '  volume 80', '    modulation pressure * -1',
+      'master', '  tempo 120', 'play', '  mode arp', '  sync off', '  rate 1/8',
+    ));
+    engine.noteOn(60);
+    engine.setPressure(0.7, 60);
+    engine.transport.fireNext();
+    const strikes = () => commands(engine).filter(c => c[0] === 'on' || c[0] === 'notePressure');
+    const [first, second] = ofKind(engine, 'on');
+    expect(second[7]).toBe(12000);
+    expect(strikes()).toEqual([
+      first, ['notePressure', first[1], 0.7], second, ['notePressure', second[1], 0.7],
+    ]);
+    engine.setPressure(0, 60);
+    engine.transport.fireNext();
+    expect(strikes().at(-1)[0]).toBe('on');
+    expect(ofKind(engine, 'on')).toHaveLength(3);
+  });
+
   it('a release can be shortened (arp tails)', () => {
     const { engine } = setup(SIMPLE);
     const handle = engine.noteOn(60);

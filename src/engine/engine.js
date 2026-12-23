@@ -1134,6 +1134,9 @@ export class AudioEngine {
 
     if (!this._heldAt(t)) this._masterGate(true, t);
     voice.start(this.busIn, t);
+    // A held key may already have aftertouch when the arpeggiator or
+    // bass books another strike. Send it after the new note has an ID.
+    if (voice.synthId && handle?.pressure) synth.setNotePressure(voice, handle.pressure);
     this.voices.set(voice.id, voice);
     return voice.id;
   }
