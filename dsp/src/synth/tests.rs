@@ -474,6 +474,97 @@ fn a_release_can_be_shortened_and_a_queued_start_taken_back() {
 }
 
 #[test]
+fn full_queue_keeps_off_and_stop_after_the_start() {
+    for hard in [false, true] {
+        let mut s = Synth::new(SR, 1);
+        s.set_patch(0, patch(vec![osc(Wave::Sine)]));
+        s.note_on(1, 0, 220.0, 0.1, 100.0, 60.0, 0, Overrides::none());
+        render(&mut s, 128);
+        s.note_on(2, 0, 220.0, 0.1, 100.0, 60.0, 512, Overrides::none());
+        for i in 1..super::MAX_EVENTS {
+            s.glide(1, 330.0, 640 + i as u64, 0.1);
+        }
+        s.note_off(1, 1800, f64::INFINITY);
+        if hard {
+            s.stop(2, 1801);
+        } else {
+            s.note_off(2, 1801, f64::INFINITY);
+        }
+        render(&mut s, 1800 - 128);
+        assert_eq!(s.active_voices(), 2);
+        assert!(s.voices.iter().filter(|v| v.active).all(|v| !v.released));
+        render(&mut s, 4096);
+        assert_eq!(s.active_voices(), 0);
+        let mut ended = [0; 3];
+        assert_eq!(s.take_ended(&mut ended), 2);
+        assert!(ended.contains(&1) && ended.contains(&2));
+    }
+}
+
+#[test]
+fn full_queue_keeps_the_pitch_of_a_start_with_glide() {
+    // SynthVoice starts at the previous pitch, then glides to the played
+    // note. Either command can be the one that fills the last slot.
+    for room in [1, 2] {
+        let mut s = Synth::new(SR, 1);
+        s.set_patch(0, patch(vec![osc(Wave::Sine)]));
+        s.note_on(1, 0, 330.0, 0.1, 100.0, 64.0, 0, Overrides::none());
+        render(&mut s, 128);
+        for i in room..super::MAX_EVENTS {
+            s.stop(3 + i as u32, 64000);
+        }
+        s.note_on(2, 0, 220.0, 0.1, 100.0, 69.0, 256, Overrides::none());
+        s.glide(2, 440.0, 256, 0.05);
+        s.note_off(1, 512, f64::INFINITY);
+        let (l, _) = render(&mut s, 12000);
+        assert_eq!(s.active_voices(), 1);
+        assert!((pitch(&l[6000..]) - 440.0).abs() < 0.1);
+    }
+}
+
+#[test]
+fn full_queue_keeps_the_last_pitch_of_a_legato_line() {
+    let mut s = Synth::new(SR, 1);
+    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
+    s.note_on(1, 0, 220.0, 0.1, 100.0, 57.0, 0, Overrides::none());
+    render(&mut s, 128);
+    for i in 2..super::MAX_EVENTS {
+        s.stop(3 + i as u32, 64000);
+    }
+    s.glide(1, 330.0, 256, 0.01);
+    s.glide(1, 440.0, 512, 0.01);
+    s.note_off(1, 12000, f64::INFINITY);
+    let (l, _) = render(&mut s, 11000);
+    assert!((pitch(&l[6000..]) - 440.0).abs() < 0.1);
+    render(&mut s, 4096);
+    assert_eq!(s.active_voices(), 0);
+}
+
+#[test]
+fn full_queue_without_glides_cancels_only_the_target_start() {
+    let mut s = Synth::new(SR, 1);
+    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
+    s.note_on(1, 0, 220.0, 0.1, 100.0, 60.0, 0, Overrides::none());
+    render(&mut s, 128);
+    s.note_on(2, 0, 220.0, 0.1, 100.0, 60.0, 512, Overrides::none());
+    // Fill the remaining slots with unrelated, non-replaceable events.
+    for id in 3..(super::MAX_EVENTS as u32 + 2) {
+        s.stop(id, 9000);
+    }
+    s.note_off(2, 1800, f64::INFINITY);
+    render(&mut s, 4096);
+    let mut ended = [0; 2];
+    assert_eq!(s.take_ended(&mut ended), 1);
+    assert_eq!(ended[0], 2);
+    assert_eq!(s.active_voices(), 1);
+    s.stop(1, s.frame());
+    render(&mut s, 1024);
+    assert_eq!(s.active_voices(), 0);
+    assert_eq!(s.take_ended(&mut ended), 1);
+    assert_eq!(ended[0], 1);
+}
+
+#[test]
 fn drift_differs_from_one_seed_to_the_next() {
     let play = |seed: u64| {
         let mut s = Synth::new(SR, seed);

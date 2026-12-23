@@ -275,12 +275,65 @@ impl Synth {
         slot.target = value;
     }
 
+    // The host sends a start at the previous pitch and a same-frame glide
+    // to the played note. Under overload keep the target, skipping the slide.
+    fn fold_glide(earlier: &mut Event, glide: &Event) -> bool {
+        let Action::Glide { freq, .. } = glide.action else { return false };
+        if earlier.id != glide.id || earlier.frame != glide.frame || !(freq > 0.0) {
+            return false;
+        }
+        match &mut earlier.action {
+            Action::On { freq: start, .. } => *start = freq,
+            Action::Glide { .. } => earlier.action = glide.action,
+            _ => return false,
+        }
+        true
+    }
+
+    // Only discard a glide if we can preserve its final destination.
+    fn make_room_for_release(&mut self) -> bool {
+        for i in (1..self.events.len()).rev() {
+            let (left, right) = self.events.split_at_mut(i);
+            let (a, b) = (&mut left[i - 1], &right[0]);
+            if a.id != b.id || !matches!(b.action, Action::Glide { .. }) {
+                continue;
+            }
+            if matches!(a.action, Action::Glide { .. }) {
+                self.events.remove(i - 1); // keep the later pitch in a legato line
+            } else if Self::fold_glide(a, b) {
+                self.events.remove(i);
+            } else {
+                continue;
+            }
+            return true;
+        }
+        false
+    }
+
     fn schedule(&mut self, frame: u64, id: u32, action: Action) {
         let event = Event { frame: frame.max(self.frame), id, action };
-        if self.events.len() == self.events.capacity() {
-            // Full: act now rather than grow on the audio thread
-            self.apply(event);
-            return;
+        if self.events.len() == MAX_EVENTS {
+            if matches!(action, Action::Glide { .. })
+                && self.events.iter_mut().rev().any(|e| Self::fold_glide(e, &event))
+            {
+                return;
+            }
+            if !matches!(action, Action::Off { .. } | Action::Stop) {
+                self.apply(event);
+                return;
+            }
+            if !self.make_room_for_release() {
+                // An early off cannot silence a start that is still queued.
+                // Cancel that start and return its ID to the host instead.
+                let pending = self.events.iter().position(|e| e.id == id && matches!(e.action, Action::On { .. }));
+                if let Some(i) = pending {
+                    self.events.remove(i);
+                    self.ended.push(id);
+                } else {
+                    self.apply(event);
+                }
+                return;
+            }
         }
         let at = self.events.iter().position(|e| e.frame > event.frame).unwrap_or(self.events.len());
         self.events.insert(at, event);
