@@ -46,7 +46,7 @@ export function content() {
     <p>Type <kbd>/</kbd> on an empty line, or press <kbd>Cmd/Ctrl + P</kbd> anywhere, for every command:
     new sections, starters, saving (to the browser or a <code>.mix</code> file), share links, recording.
     The top bar has the common ones, and beside the wordmark it shows the instrument's name, with a dot when it has unsaved changes.
-    Drop a <code>.mix</code> file on the page to open it. The column left of the text offers what can be written where the cursor is:
+    Drop a <code>.mix</code> file on the page to open it, or a sound file to add it as a <code>sample</code> (kept in this browser). The column left of the text offers what can be written where the cursor is:
     outside a section, each kind of component; in a section, the settings it hasn't written, the components it could name
     and, on a number, what could move it; after a setting's name, the variables or choices that fit.
     Click one to write it at the cursor, or drag it into place (a component onto master attaches it).</p>

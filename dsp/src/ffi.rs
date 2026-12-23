@@ -292,6 +292,20 @@ pub unsafe extern "C" fn synth_set_patch(s: *mut Synth, slot: u32, data: *const 
     }
 }
 
+/// A recording (mono, `rate` Hz, `len` samples, copied) into sample slot
+/// `slot` (0..64), for sample oscillators. Returns 1 if taken.
+#[no_mangle]
+pub unsafe extern "C" fn synth_set_sample(s: *mut Synth, slot: u32, data: *const f32, len: u32, rate: f64) -> u32 {
+    let data = input(data, len).unwrap_or(&[]);
+    (*s).set_sample(slot as usize, data, rate) as u32
+}
+
+/// Empty sample slot `slot`
+#[no_mangle]
+pub unsafe extern "C" fn synth_clear_sample(s: *mut Synth, slot: u32) {
+    (*s).clear_sample(slot as usize);
+}
+
 /// kind 0 oscillator (0 detune, 1 volume, 2 cutoff, 3 resonance, 4 spread,
 /// 5 width), 1 modulator (0 rate, 1 depth), 2 route amount (param ignored)
 #[no_mangle]

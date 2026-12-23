@@ -802,6 +802,73 @@ const COMPONENT_SCHEMAS = {
   }
 };
 
+// A recording played as an instrument (src/engine/samples.js): an
+// oscillator whose sound is a file dropped on the page, not a wave. Other
+// keys play it faster or slower, so its pitch and length move together, as
+// tape does. Stored with the oscillators, so it sounds wherever they do.
+const SAMPLE_NOTE = /^[a-g][#b]?-?\d$/i;
+const { wave: _wave, ...OSCILLATOR_LINES } = COMPONENT_SCHEMAS.oscillator.attributes;
+COMPONENT_SCHEMAS.sample = {
+  role: ComponentRole.SOURCE,
+  description: 'A sound file played as an instrument: drop a file on the page to add one',
+  attributes: {
+    file: {
+      type: AttributeType.ENUM,
+      values: [], // the sounds this browser keeps (panel)
+      default: undefined,
+      description: 'The sound: its file name and fingerprint, written when you drop the file on the page. The sound is kept in this browser; a shared link carries the name only',
+      ui: { control: 'select', options: 'samples' },
+      allowCustom: true,
+      example: 'bell.wav #3f9a2c1e',
+      validate: (value) => (value.trim() ? null : 'a sound file name'),
+    },
+    root: {
+      type: AttributeType.ENUM,
+      values: ['c3', 'c4', 'c5'],
+      default: 'c4',
+      description: 'The note that plays the sound as recorded; higher notes play it faster and shorter, lower ones slower and longer',
+      ui: { control: 'select' },
+      allowCustom: true,
+      validate: (value) => (SAMPLE_NOTE.test(value) ? null : 'a note such as c4 or f#3'),
+    },
+    start: {
+      type: AttributeType.TIME_MS,
+      min: 0,
+      max: 2000,
+      openAbove: true,
+      step: 10,
+      default: undefined,
+      unset: 0,
+      description: 'Where in the file the sound starts (0 unless set)',
+      ui: { control: 'slider', hideUnset: true },
+      canReference: [AttributeType.VARIABLE_REF],
+      noModulation: 'it is read as the sound is loaded',
+    },
+    end: {
+      type: AttributeType.TIME_MS,
+      min: 0,
+      max: 10000,
+      openAbove: true,
+      step: 10,
+      default: undefined,
+      unset: 0,
+      description: 'Where in the file the sound stops (the end of the file unless set, or 0)',
+      ui: { control: 'slider', hideUnset: true },
+      canReference: [AttributeType.VARIABLE_REF],
+      noModulation: 'it is read as the sound is loaded',
+    },
+    // (not `loop`: a line starting `loop` begins a loop)
+    repeat: {
+      type: AttributeType.ENUM,
+      values: ['off', 'on'],
+      default: 'off',
+      description: 'on: from the end back to the start for as long as the note is held',
+      ui: { control: 'select' },
+    },
+    ...OSCILLATOR_LINES,
+  },
+};
+
 /**
  * Define trigger schemas
  * Triggers create scopes and can contain components, attributes, and variable overrides

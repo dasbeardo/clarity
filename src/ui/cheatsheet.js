@@ -25,6 +25,7 @@ const GENERAL = [
   ['oscillator lead\n  filter tone', 'its own filter (a lowpass, highpass, bandpass or notch by name), one per note'],
   ['bandpass voice\n  low 300\n  high 3000', 'a bandpass or notch by its edges; or frequency (its centre) and width in octaves, which a modulation on frequency sweeps whole'],
   ['oscillator lead\n  release 2000', "attack, decay, sustain and release are master's unless set here"],
+  ['sample bell\n  file bell.wav #3f9a2c1e\n  root c4\n  repeat on', 'a sound file as an instrument: drop the file on the page to add it; c4 (its root) plays it as recorded, other keys faster or slower; kept in this browser, not in links'],
   ['oscillator lead\n  unison 5\n  spread 30', 'five copies, 30 cents from lowest to highest, across the stereo field (width 0 keeps them centred)'],
   ['master\n  voices mono\n  glide 120', 'one note at a time; a new key slides there over 120 ms, and played legato the note carries on'],
   ['master\n  velocity soft', 'velocity curve: soft makes light playing louder, hard needs a firmer touch, full plays every note at full'],
@@ -181,6 +182,7 @@ function componentSlots() {
  * names)
  */
 function exampleValue(attrName, attr) {
+  if (attr.example) return { value: attr.example, needs: [] };
   if (attr.type === 'component_ref') {
     const name = `my_${attrName}`;
     return { value: name, needs: [`${attr.acceptsComponents[0]} ${name}`, ''] };

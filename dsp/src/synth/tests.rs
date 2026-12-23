@@ -22,6 +22,7 @@ fn osc(wave: Wave) -> OscPatch {
         resonance: 0.0,
         envelope: Adsr { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.05 },
         duty: 50.0,
+        sample: None,
     }
 }
 
@@ -370,4 +371,80 @@ fn a_pulse_width_comes_through_the_flat_form() {
     assert_eq!(p.oscs[0].wave, Wave::Pulse);
     assert_eq!(p.oscs[0].duty, 30.0);
     assert_eq!(p.routes[0].target, Target::Osc(0, OscParam::Duty));
+}
+
+/// A recording of a sine at `hz`, `seconds` long, at `rate`
+fn sine_recording(hz: f64, seconds: f64, rate: f64) -> Vec<f32> {
+    (0..(seconds * rate) as usize).map(|i| (2.0 * std::f64::consts::PI * hz * i as f64 / rate).sin() as f32).collect()
+}
+
+fn sample_osc(slot: Option<usize>, looped: bool) -> OscPatch {
+    let mut p = osc(Wave::Sine);
+    p.envelope = Adsr { attack: 0.0, decay: 0.0, sustain: 1.0, release: 0.01 };
+    p.sample = Some(SampleSource { slot, looped });
+    p
+}
+
+#[test]
+fn a_sample_plays_at_its_recorded_pitch_on_c4_and_an_octave_up_on_c5() {
+    let mut s = Synth::new(SR, 1);
+    // Recorded at 44.1 kHz: the synth reads it at its own rate
+    assert!(s.set_sample(3, &sine_recording(300.0, 2.0, 44100.0), 44100.0));
+    s.set_patch(0, patch(vec![sample_osc(Some(3), false)]));
+    s.note_on(1, 0, SAMPLE_ROOT_HZ, 1.0, 100.0, 60.0, 0, Overrides::none());
+    let (l, _) = render(&mut s, 24000);
+    assert!((pitch(&l[1000..20000]) - 300.0).abs() < 1.0, "{}", pitch(&l[1000..20000]));
+    let mut s = Synth::new(SR, 1);
+    s.set_sample(3, &sine_recording(300.0, 2.0, 44100.0), 44100.0);
+    s.set_patch(0, patch(vec![sample_osc(Some(3), false)]));
+    s.note_on(1, 0, SAMPLE_ROOT_HZ * 2.0, 1.0, 100.0, 72.0, 0, Overrides::none());
+    let (l, _) = render(&mut s, 24000);
+    assert!((pitch(&l[1000..20000]) - 600.0).abs() < 2.0, "{}", pitch(&l[1000..20000]));
+}
+
+#[test]
+fn a_sample_ends_when_its_recording_does_unless_it_loops() {
+    let rec = sine_recording(300.0, 0.1, SR);
+    let mut s = Synth::new(SR, 1);
+    s.set_sample(0, &rec, SR);
+    s.set_patch(0, patch(vec![sample_osc(Some(0), false)]));
+    s.note_on(1, 0, SAMPLE_ROOT_HZ, 1.0, 100.0, 60.0, 0, Overrides::none());
+    let (l, _) = render(&mut s, 24000);
+    assert!(peak(&l[0..4000]) > 0.5);
+    assert_eq!(peak(&l[5000..24000]), 0.0);
+
+    let mut s = Synth::new(SR, 1);
+    s.set_sample(0, &rec, SR);
+    s.set_patch(0, patch(vec![sample_osc(Some(0), true)]));
+    s.note_on(1, 0, SAMPLE_ROOT_HZ, 1.0, 100.0, 60.0, 0, Overrides::none());
+    let (l, _) = render(&mut s, 24000);
+    assert!(peak(&l[20000..24000]) > 0.5);
+}
+
+#[test]
+fn a_sample_not_loaded_is_silent_not_a_sine() {
+    let mut s = Synth::new(SR, 1);
+    s.set_patch(0, patch(vec![sample_osc(None, false)]));
+    s.note_on(1, 0, 440.0, 1.0, 100.0, 69.0, 0, Overrides::none());
+    let (l, _) = render(&mut s, 4800);
+    assert_eq!(peak(&l), 0.0);
+    // An empty slot named by the patch: silent too
+    let mut s = Synth::new(SR, 1);
+    s.set_patch(0, patch(vec![sample_osc(Some(5), false)]));
+    s.note_on(1, 0, 440.0, 1.0, 100.0, 69.0, 0, Overrides::none());
+    let (l, _) = render(&mut s, 4800);
+    assert_eq!(peak(&l), 0.0);
+}
+
+#[test]
+fn the_flat_form_carries_a_sample_slot_and_loop() {
+    let mut data = vec![0.0f32; HEADER + OSC_FIELDS];
+    data[0] = VERSION;
+    data[1] = 1.0;
+    data[HEADER + 14] = 4.0; // slot 3
+    data[HEADER + 15] = 3.0; // a sample, looped
+    let p = Patch::decode(&data).unwrap();
+    assert_eq!(p.oscs[0].sample, Some(SampleSource { slot: Some(3), looped: true }));
+    data[HEADER + 15] = 0.0;
+    assert_eq!(Patch::decode(&data).unwrap().oscs[0].sample, None);
 }

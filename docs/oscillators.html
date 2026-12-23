@@ -122,6 +122,25 @@ bass
   octave -1
 </pre>
 
+  <h2 id="samples">Samples: a sound file as an instrument</h2>
+  <p>Drop a sound file (WAV, AIFF, MP3 and the like) anywhere on the page and it becomes a <code>sample</code>: an oscillator whose sound is the recording. It takes the same lines an oscillator does (<code>volume</code>, <code>octave</code>, <code>detune</code>, envelopes, <code>filter</code>, <code>plays</code>, modulation), plus these:</p>
+  <ul>
+    <li><code>file</code>: the file's name and a fingerprint of its contents, written for you when you drop it. The same file has the same fingerprint anywhere.</li>
+    <li><code>root</code>: the note that plays the recording as it was made (<code>c4</code> unless set). Higher notes play it faster and shorter, lower notes slower and longer, as tape does.</li>
+    <li><code>start</code> and <code>end</code>: where in the file to begin and stop, in milliseconds.</li>
+    <li><code>repeat on</code>: go round from the end to the start for as long as the key is held.</li>
+  </ul>
+
+  <pre class="hotmix">
+sample bell
+  file bell.wav #3f9a2c1e
+  root c4
+  volume 70
+  release 800
+</pre>
+
+  <p>The recording is kept in this browser, for good; nothing is uploaded. The text names it, so a share link or a <code>.mix</code> file carries the name but not the sound. Whoever opens it is told the sound isn't included, and hears it as soon as they drop the same file on the page.</p>
+
   <h2 id="more">More on oscillators</h2>
   <ul>
     <li>An oscillator's <code>attack</code>, <code>decay</code>, <code>sustain</code> and <code>release</code> are master's unless set. See <a href="./envelopes.html">envelopes</a>.</li>

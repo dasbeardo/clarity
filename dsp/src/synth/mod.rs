@@ -6,7 +6,7 @@ pub mod modulator;
 pub mod patch;
 pub mod voice;
 
-use patch::{Patch, MAX_MODS, MAX_OSCS, MAX_ROUTES};
+use patch::{Patch, MAX_MODS, MAX_OSCS, MAX_ROUTES, MAX_SAMPLES};
 use voice::{Globals, Voice};
 
 /// Notes at once: the engine's 64, plus room for the ones it steals to
@@ -162,8 +162,15 @@ struct Event {
     action: Action,
 }
 
+/// A recording, mono, at its own sample rate
+pub struct SampleBuf {
+    pub data: Vec<f32>,
+    pub rate: f64,
+}
+
 pub struct Synth {
     sample_rate: f64,
+    samples: Vec<Option<SampleBuf>>,
     frame: u64,
     patches: Vec<Patch>,
     lives: Vec<Live>,
@@ -180,6 +187,7 @@ impl Synth {
     pub fn new(sample_rate: f64, seed: u64) -> Synth {
         Synth {
             sample_rate,
+            samples: (0..MAX_SAMPLES).map(|_| None).collect(),
             frame: 0,
             patches: (0..MAX_PATCHES).map(|_| Patch::default()).collect(),
             lives: (0..MAX_PATCHES)
@@ -220,6 +228,23 @@ impl Synth {
         self.lives[slot].set(&patch, glide);
         // A note started under a patch with fewer parts reads only those
         self.patches[slot] = patch;
+    }
+
+    /// A recording into sample slot `slot` (mono, at `rate` Hz), for sample
+    /// oscillators to play. Allocates: send it before the notes that use it.
+    pub fn set_sample(&mut self, slot: usize, data: &[f32], rate: f64) -> bool {
+        if slot >= MAX_SAMPLES || !(rate > 0.0) {
+            return false;
+        }
+        self.samples[slot] = Some(SampleBuf { data: data.to_vec(), rate });
+        true
+    }
+
+    /// Empty sample slot `slot`; notes playing it fall silent
+    pub fn clear_sample(&mut self, slot: usize) {
+        if slot < MAX_SAMPLES {
+            self.samples[slot] = None;
+        }
     }
 
     /// One live value, gliding: kind 0 oscillator (OSC_*), 1 modulator
@@ -371,7 +396,7 @@ impl Synth {
             let end = next.max(pos + 1).min(n);
             for v in self.voices.iter_mut().filter(|v| v.active) {
                 let mut ended = false;
-                v.render(&self.patches[v.slot], &self.lives[v.slot], &globals, &mut out_l[pos..end], &mut out_r[pos..end], &mut ended);
+                v.render(&self.patches[v.slot], &self.lives[v.slot], &globals, &self.samples, &mut out_l[pos..end], &mut out_r[pos..end], &mut ended);
                 if ended && self.ended.len() < self.ended.capacity() {
                     self.ended.push(v.id);
                 }

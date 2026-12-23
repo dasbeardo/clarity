@@ -23,6 +23,8 @@ import { smoothSet } from './param.js';
 import { usesNewEngine } from './dsp/next.js';
 import { readWave, waveCoefficients } from '../dsl/wave-shape.js';
 import { oscillatorEffects, splitEffects, sharedChain } from './osc-effects.js';
+import { noteNameToMidi } from './voicing.js';
+import { findSample, sliceOf, SAMPLE_ROOT_HZ } from './samples.js';
 
 // The new engine tunes each oscillator of each note a hair apart, as
 // analog oscillators drift: chords beat gently instead of sitting frozen
@@ -67,6 +69,48 @@ export function playGroupOf(store, oscComponent, scopeKey) {
  * the attribute `inherits` from a section (or the component has no such
  * attribute at all), that section's line, then that section's default.
  */
+/**
+ * A sample component's recording, as both engines read it: the `file` it
+ * names, its root as cents to add to detune (a recording plays as recorded
+ * on c4, so a root of c3 is +1200), where it is cut (milliseconds) and
+ * whether it repeats
+ */
+export function sampleOf(store, component, scopeKey) {
+  const now = currentComponent(store, component).attributes;
+  const schema = COMPONENT_SCHEMAS.sample.attributes;
+  const file = resolveAttr(store, now.file, scopeKey).value;
+  const root = noteNameToMidi(String(resolveAttr(store, now.root, scopeKey).value || schema.root.default)) ?? 60;
+  return {
+    file: typeof file === 'string' ? file : '',
+    rootCents: (60 - root) * 100,
+    start: Math.max(0, resolveNumeric(store, now.start, scopeKey, schema.start.unset)),
+    end: Math.max(0, resolveNumeric(store, now.end, scopeKey, schema.end.unset)),
+    loop: resolveAttr(store, now.repeat, scopeKey).value === 'on',
+  };
+}
+
+// The classic engine's recordings, as AudioBuffers: the cut part, then a
+// short silence it can sit in (looping) once it has played, so the node
+// lives until the note ends
+const TAIL = 128;
+const sampleBuffers = new WeakMap(); // ctx -> Map(key -> buffer)
+
+function sampleBuffer(ctx, sample) {
+  const entry = findSample(sample.file);
+  const part = entry ? sliceOf(entry, sample.start, sample.end) : new Float32Array(0);
+  const rate = entry ? entry.rate : ctx.sampleRate;
+  const key = entry ? `${entry.id}|${sample.start}|${sample.end}` : '';
+  let cache = sampleBuffers.get(ctx);
+  if (!cache) sampleBuffers.set(ctx, cache = new Map());
+  let buffer = cache.get(key);
+  if (!buffer) {
+    buffer = ctx.createBuffer(1, part.length + TAIL, rate);
+    buffer.getChannelData(0).set(part);
+    cache.set(key, buffer);
+  }
+  return { buffer, length: part.length / rate, rate };
+}
+
 export function envelopeOf(store, component, scopeKey, info = null, instrumentScope = null) {
   const schema = COMPONENT_SCHEMAS[component.type]?.attributes || {};
   const result = {};
@@ -256,6 +300,9 @@ export class Voice {
       return Math.max(schema.min, Math.min(schema.max, n));
     };
     const count = Math.round(unisonAttr('unison'));
+    // A sample plays a recording: its speed is its pitch (1 on c4)
+    const sample = component.type === 'sample' ? sampleOf(store, component, this.scopeKey) : null;
+    const recording = sample ? sampleBuffer(ctx, sample) : null;
     // pulse, harmonics and shape play a PeriodicWave; a pulse's duty is
     // read as the note starts (with its modulations) and follows edits
     const read = readWave(wave);
@@ -266,18 +313,38 @@ export class Voice {
       const n = noteStart ? controlValue(store, raw, schema, this.scopeKey, base, info) : base;
       return Math.max(schema.min, Math.min(schema.max, n));
     };
-    const periodic = periodicWaveFor(ctx, read, read.kind === 'pulse' ? dutyOf(true) : 50);
+    const periodic = recording ? null : periodicWaveFor(ctx, read, read.kind === 'pulse' ? dutyOf(true) : 50);
     const copies = [];
     for (let i = 0; i < count; i++) {
-      const osc = ctx.createOscillator();
-      if (periodic) osc.setPeriodicWave(periodic);
-      else osc.type = read.kind === 'plain' ? read.type : 'sine';
+      let osc;
+      if (recording) {
+        osc = ctx.createBufferSource();
+        osc.buffer = recording.buffer;
+        osc.loop = true;
+        const total = recording.buffer.duration;
+        if (sample.loop && recording.length > 0) {
+          osc.loopStart = 0;
+          osc.loopEnd = recording.length;
+        } else {
+          // Played once, it then sits in the silent tail
+          osc.loopStart = recording.length;
+          osc.loopEnd = total;
+        }
+        // Read as a frequency by everything that moves pitch
+        osc.frequency = osc.playbackRate;
+      } else {
+        osc = ctx.createOscillator();
+        if (periodic) osc.setPeriodicWave(periodic);
+        else osc.type = read.kind === 'plain' ? read.type : 'sine';
+      }
       // Evenly placed: -1 for the lowest (and leftmost), 1 for the highest
       const place = count > 1 ? (i / (count - 1)) * 2 - 1 : 0;
       copies.push({ osc, place });
     }
     const osc = copies[0].osc;
-    for (const { osc: copy } of copies) this._setPitch(copy.frequency, baseFreq, when);
+    // (a recording's "frequency" is its speed: 1 at c4)
+    const pitchOf = (freq) => (recording ? freq / SAMPLE_ROOT_HZ : freq);
+    for (const { osc: copy } of copies) this._setPitch(copy.frequency, pitchOf(baseFreq), when);
 
     const mods = (attr) => modulationRefs(store, attrs[attr]).filter(ref => ref.componentType);
     const pitchMods = [...mods('pitch'), ...mods('detune')];
@@ -378,14 +445,15 @@ export class Voice {
       copies,
       // A pulse's width, re-read when the document changes (not moved by
       // modulation here: the synth engine moves it continuously)
-      pulse: read.kind === 'pulse' ? { duty: dutyOf(false), dutyOf: () => dutyOf(false), read } : null,
+      pulse: !recording && read.kind === 'pulse' ? { duty: dutyOf(false), dutyOf: () => dutyOf(false), read } : null,
       // Each copy's place in the spread, in cents (live: spread follows edits)
       offsetOf: (copy) => copy.place * unisonAttr('spread') / 2,
       panOf: (copy) => copy.place * unisonAttr('width') / 100,
       levelGain,
       detuneOf: () => drift + (Number(resolveAttr(store, now().detune, this.scopeKey).value) || 0)
         + (Number(resolveAttr(store, now().pitch, this.scopeKey).value) || 0)
-        + this._keyNumber('pitch', 0),
+        + this._keyNumber('pitch', 0)
+        + (sample ? sampleOf(store, component, this.scopeKey).rootCents : 0),
       levelOf: () => (resolveNumeric(store, now().volume, this.scopeKey,
         COMPONENT_SCHEMAS.oscillator.attributes.volume.default) / 100)
         * (this._keyNumber('volume', 100) / 100),
@@ -412,7 +480,7 @@ export class Voice {
 
     for (const copy of copies) copy.osc.start(when);
     if (detuneBus) detuneBus.start(when);
-    this.oscillators.push({ osc, copies, detuneBus, tracker, release: env.release, baseFreq });
+    this.oscillators.push({ osc, copies, detuneBus, tracker, release: env.release, baseFreq: pitchOf(baseFreq) });
   }
 
   /** Set a frequency param for a note starting at `when`, gliding in if asked */

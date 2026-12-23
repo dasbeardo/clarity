@@ -151,6 +151,8 @@ if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 
         case 'stop': s.stop(c[1], c[2]); break;
         case 'glide': s.glide(c[1], c[2], c[3], c[4]); break;
         case 'unschedule': s.unschedule(c[1], c[2]); break;
+        case 'sample': try { s.setSample(c[1], c[2], c[3]); } catch (e) { /* a bad slot or rate: it stays silent */ } break;
+        case 'clearSample': s.clearSample(c[1]); break;
         case 'bend': s.setBend(c[1]); break;
         case 'pressure': s.setPressure(c[1]); break;
         case 'notePressure': s.setNotePressure(c[1], c[2]); break;

@@ -11,7 +11,7 @@
 import { WASM_BASE64 } from './kernel.wasm.js';
 import { encodePatch, encodeOverrides, OSC_PARAMS, MOD_PARAMS, SYNTH_MAX_OSCS, OVERRIDE_FIELDS } from './patch-format.js';
 
-export { encodePatch, encodeOverrides, SYNTH_MAX_OSCS, SYNTH_MAX_PATCHES } from './patch-format.js';
+export { encodePatch, encodeOverrides, SYNTH_MAX_OSCS, SYNTH_MAX_PATCHES, SYNTH_MAX_SAMPLES } from './patch-format.js';
 
 /** Largest block passed in one call; longer ones go in pieces */
 const BLOCK = 128;
@@ -318,6 +318,23 @@ export class Synth extends Native {
     const ok = k.synth_set_patch(this.ptr, slot, buf.ptr, data.length);
     buf.free();
     if (!ok) throw new Error('the synth refused this patch');
+  }
+
+  /**
+   * A recording (mono Float32Array at `rate` Hz) into sample slot `slot`
+   * (0..63), for sample oscillators; throws if refused
+   */
+  setSample(slot, data, rate) {
+    const k = kernel();
+    const buf = new Buffer(Math.max(1, data.length));
+    buf.view.set(data);
+    const ok = k.synth_set_sample(this.ptr, slot, buf.ptr, data.length, rate);
+    buf.free();
+    if (!ok) throw new Error('the synth refused this sample');
+  }
+
+  clearSample(slot) {
+    kernel().synth_clear_sample(this.ptr, slot);
   }
 
   /** Set the clock to the host's frame (an AudioWorklet's currentFrame) */

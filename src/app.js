@@ -48,6 +48,8 @@ import { sectionColors } from './ui/section-colors.js';
 import { sectionColorHighlight, refreshSectionColors } from './editor/section-colors.js';
 import { initFilter, applyFilter } from './ui/filter.js';
 import { initTray } from './ui/tray.js';
+import { isAudioFile, importAudioFile, restoreSamples, missingSamples, usesSamples, sampleNameFor, sampleBlock } from './engine/samples.js';
+import { insertBlockAt } from './editor/component-drop.js';
 import { variableLinks, goToVariable, goToDefinitionCommand } from './editor/variable-links.js';
 import { createSequencer } from './ui/sequencer.js';
 import { setupController, toggleController, refreshController, controllerMIDI, controllerDevices } from './ui/controller-view.js';
@@ -128,7 +130,10 @@ async function copyShareLink() {
   const url = `${location.origin}${location.pathname}#doc=${await encodeShare(getDocumentText())}`;
   try {
     await navigator.clipboard.writeText(url);
-    flashStatus('link copied');
+    // A link carries the text; sound files stay in this browser
+    flashStatus(usesSamples(getDocumentText())
+      ? 'link copied: it carries the text, not the sound files' : 'link copied',
+    usesSamples(getDocumentText()) ? 5000 : undefined);
   } catch (e) {
     // Clipboard denied: show the link, selected, so it can be copied by hand
     askInPalette({
@@ -1442,6 +1447,7 @@ function switchTo(view, name, text, { opened = null } = {}) {
   library.setCurrent(name);
   fileName = null;
   replaceDocument(view, text);
+  sayMissingSamples(text);
   showInstrumentName();
   refreshInstrumentCommands();
 
@@ -1457,6 +1463,44 @@ function switchTo(view, name, text, { opened = null } = {}) {
     hideNotice();
   }
   return true;
+}
+
+// A document naming sounds this browser hasn't got (a shared link carries
+// the text only): say so, and how to hear them
+function sayMissingSamples(text) {
+  if (!usesSamples(text)) return;
+  restoreSamples().then(() => {
+    const missing = missingSamples(text);
+    if (!missing.length) return;
+    const names = missing.map(m => `"${m.replace(/\s*#[0-9a-f]+$/i, '')}"`).join(', ');
+    flashStatus(`the sound ${names} isn't included: drop the same file on the page to hear it`, 8000);
+  });
+}
+
+// A sound file dropped on the page: kept in this browser and written into
+// the document as a sample (or, if the document already names it, it can
+// now be heard)
+async function addSampleFile(file) {
+  if (!editorView) return;
+  const before = missingSamples(editorView.state.doc.toString()).length;
+  let added;
+  try {
+    added = await importAudioFile(file);
+  } catch (e) {
+    console.warn('Sample unreadable:', e);
+    flashStatus(`"${file.name}" couldn't be read as sound`, 4000);
+    return;
+  }
+  const text = editorView.state.doc.toString();
+  if (missingSamples(text).length < before) {
+    flashStatus(`"${added.name}" is in this browser now`, 4000);
+    return;
+  }
+  const taken = (n) => instanceStore.nameRegistry?.has?.(n) || new RegExp(`^\\S+[ \\t]+${n}[ \\t]*$`, 'm').test(text);
+  const name = sampleNameFor(added.name, taken);
+  const place = insertBlockAt(text, Infinity, sampleBlock(name, added.name, added.id));
+  editorView.dispatch({ changes: { from: place.from, insert: place.insert }, selection: { anchor: place.caret }, scrollIntoView: true });
+  flashStatus(`added "${added.name}" as sample ${name}: c4 plays it as recorded`, 5000);
 }
 
 // One click back to the work a switch replaced. The document it replaced
@@ -1594,7 +1638,9 @@ function wireFileDrop() {
     e.stopPropagation();
     depth = 0;
     root.classList.remove('file-over');
-    openFile(e.dataTransfer.files?.[0]);
+    const file = e.dataTransfer.files?.[0];
+    if (isAudioFile(file)) addSampleFile(file);
+    else openFile(file);
   }, true);
 }
 
@@ -1617,7 +1663,7 @@ function libraryCommands() {
     },
     {
       name: 'Open File…',
-      description: `Open a ${MIX_FILE_EXTENSION} file (or drop one on the page)`,
+      description: `Open a ${MIX_FILE_EXTENSION} file (or drop one on the page; drop a sound file to add it as a sample)`,
       run: () => chooseFile(),
     },
     ...PRESETS.map(preset => ({
@@ -1865,6 +1911,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // as its own instrument, keeping the saved work in the library
     const saved = loadSavedDocument();
     createAppEditor(saved !== null ? saved : SEED_DOCUMENT);
+    // The sounds this browser keeps, decoded for sample components
+    restoreSamples();
+    sayMissingSamples(getDocumentText());
     sequencer = createSequencer({
       engine: audioEngine, view: editorView, flush: flushSync, updateDisplay: updateNoteDisplay,
     });

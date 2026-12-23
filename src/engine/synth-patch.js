@@ -23,7 +23,7 @@ import { modulationRefs, amountOf, controlValue, isBuiltInSource } from './modul
 import {
   currentComponent, liveModulationsOf, noteInfo, noteValue, roleOf, schemaDefault,
 } from './component-factory.js';
-import { envelopeOf, playGroupOf } from './voice.js';
+import { envelopeOf, playGroupOf, sampleOf } from './voice.js';
 import { readWave } from '../dsl/wave-shape.js';
 
 /** What the synth holds (dsp/src/synth/patch.rs) */
@@ -201,6 +201,9 @@ export function buildPatch(note) {
 
     const octave = Math.round(noteValue(store, component, 'octave', scopeKey, info) || 0);
     const envelope = envelopeOf(store, component, scopeKey, info, instrumentScope);
+    // A sample: which recording, cut where, and its root folded into detune
+    // (the synth plays a recording as recorded on c4); the host gives it a slot
+    const sample = component.type === 'sample' ? sampleOf(store, component, scopeKey) : null;
     oscillators.push({
       wave: wave.kind === 'pulse' ? 'pulse' : (wave.type || 'sine'),
       // (its modulations are routes: the synth moves the width live)
@@ -208,7 +211,8 @@ export function buildPatch(note) {
       octave,
       detune: (Number(resolveAttr(store, now.detune, scopeKey).value) || 0)
         + (Number(resolveAttr(store, now.pitch, scopeKey).value) || 0)
-        + keyNumber('pitch', 0),
+        + keyNumber('pitch', 0)
+        + (sample ? sample.rootCents : 0),
       volume: resolveNumeric(store, now.volume, scopeKey, COMPONENT_SCHEMAS.oscillator.attributes.volume.default)
         * (keyNumber('volume', 100) / 100),
       unison: Math.max(1, Math.min(LIMITS.unison, unison)),
@@ -216,6 +220,7 @@ export function buildPatch(note) {
       width: unisonAttr('width'),
       filter,
       envelope,
+      ...(sample ? { sample: { file: sample.file, start: sample.start, end: sample.end, loop: sample.loop } } : {}),
     });
     overrides.push({ octave, unison: Math.max(1, Math.min(LIMITS.unison, unison)), ...envelope });
 
