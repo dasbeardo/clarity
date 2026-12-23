@@ -329,13 +329,32 @@ pub unsafe extern "C" fn synth_note_on(
     overrides: *const f32,
     len: u32,
 ) {
+    synth_try_note_on(s, id, slot, freq, gain, velocity, midi, frame, overrides, len);
+}
+
+/// As synth_note_on, returning 1 if accepted or 0 if capacity was exhausted.
+/// The host should retire refused IDs itself and drain synth_take_ended
+/// after each render.
+#[no_mangle]
+pub unsafe extern "C" fn synth_try_note_on(
+    s: *mut Synth,
+    id: u32,
+    slot: u32,
+    freq: f64,
+    gain: f64,
+    velocity: f64,
+    midi: f64,
+    frame: f64,
+    overrides: *const f32,
+    len: u32,
+) -> u32 {
     let mut own = Overrides::none();
     if let Some(values) = input(overrides, len) {
         for (i, v) in values.iter().enumerate().take(MAX_OSCS * OVERRIDE_FIELDS) {
             own.0[i / OVERRIDE_FIELDS][i % OVERRIDE_FIELDS] = *v;
         }
     }
-    (*s).note_on(id, slot as usize, freq, gain, velocity, midi, frame.max(0.0) as u64, own);
+    (*s).note_on(id, slot as usize, freq, gain, velocity, midi, frame.max(0.0) as u64, own) as u32
 }
 
 /// Set the synth's clock to the host's frame (an AudioWorklet's currentFrame)

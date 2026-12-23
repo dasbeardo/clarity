@@ -43,3 +43,26 @@ describe('worklet processors stay alive until told to stop', () => {
     });
   }
 });
+
+it('returns refused starts, steals and releases exactly once across a full queue', () => {
+  globalThis.currentFrame = 0;
+  const node = make('hotmix-synth');
+  const ended = [];
+  node.port.postMessage = message => ended.push(...message.ended);
+  node.synth.setPatch({ oscillators: [{ wave: 'sine' }] });
+  const send = data => node.port.onmessage({ data });
+  const render = () => {
+    node.process([], [[block(), block()]]);
+    globalThis.currentFrame += 128;
+  };
+  const ids = Array.from({ length: 1025 }, (_, i) => i + 1);
+  send(ids.map(id => ['on', id, 0, 440, 0.001, 127, 69, 0]));
+  expect(ended).toEqual([1025]);
+  render();
+  expect(ended).toHaveLength(1025 - 80); // drain every batch of stolen IDs
+  send(ids.slice(0, 1024).map(id => ['stop', id, 128]));
+  for (let i = 0; i < 4; i++) render();
+  expect(ended.sort((a, b) => a - b)).toEqual(ids);
+  send([['dispose']]);
+  delete globalThis.currentFrame;
+});

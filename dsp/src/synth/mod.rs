@@ -17,6 +17,8 @@ pub const MAX_PATCHES: usize = 32;
 /// Per-note values, per oscillator: octave, attack, decay, sustain, release, unison (NaN: the patch's)
 pub const OVERRIDE_FIELDS: usize = 6;
 const MAX_EVENTS: usize = 1024;
+/// One complete event queue of starts plus every slot already playing.
+const MAX_ENDS: usize = MAX_EVENTS + MAX_VOICES;
 /// Typed edits glide over about this long (param.js smoothSet)
 const SMOOTH_SECONDS: f64 = 0.02;
 
@@ -178,6 +180,8 @@ pub struct Synth {
     starts: u64,
     events: Vec<Event>,
     ended: Vec<u32>,
+    // One reserved ID per accepted start, including queued and unread ones.
+    reserved_ends: usize,
     bend: f64,
     pressure: f64,
 }
@@ -201,7 +205,8 @@ impl Synth {
             voices: (0..MAX_VOICES).map(|i| Voice::new(sample_rate, (seed ^ 0x9E37_79B9_7F4A_7C15).wrapping_mul(i as u64 + 1) | 1)).collect(),
             starts: 0,
             events: Vec::with_capacity(MAX_EVENTS),
-            ended: Vec::with_capacity(MAX_VOICES * 4),
+            ended: Vec::with_capacity(MAX_ENDS),
+            reserved_ends: 0,
             bend: 0.0,
             pressure: 0.0,
         }
@@ -283,11 +288,18 @@ impl Synth {
 
     /// Start note `id` at `frame`. `gain` is the note's level (velocity x
     /// balance, as the host reckons it); velocity (0..127) and midi feed
-    /// the velocity and key sources.
+    /// the velocity and key sources. Drain take_ended after rendering.
+    /// Returns false if the event queue or completion storage is full.
+    /// A refused note never starts and has no completion to wait for.
     #[allow(clippy::too_many_arguments)]
-    pub fn note_on(&mut self, id: u32, slot: usize, freq: f64, gain: f64, velocity: f64, midi: f64, frame: u64, overrides: Overrides) {
+    pub fn note_on(&mut self, id: u32, slot: usize, freq: f64, gain: f64, velocity: f64, midi: f64, frame: u64, overrides: Overrides) -> bool {
+        if self.events.len() == MAX_EVENTS || self.reserved_ends == MAX_ENDS {
+            return false;
+        }
+        self.reserved_ends += 1;
         let slot = slot.min(MAX_PATCHES - 1);
         self.schedule(frame, id, Action::On { slot, freq, gain, velocity, midi, pressure: 0.0, overrides });
+        true
     }
 
     /// Release note `id` at `frame`, its release taking at most
@@ -307,7 +319,13 @@ impl Synth {
                 Action::Stop => 4,
                 Action::Glide { .. } => 8,
             };
-            !(e.id == id && mask & bit != 0)
+            let remove = e.id == id && mask & bit != 0;
+            // The caller owns an explicitly cancelled start. It will never
+            // produce a completion on the audio thread.
+            if remove && bit == 1 {
+                self.reserved_ends -= 1;
+            }
+            !remove
         });
     }
 
@@ -355,6 +373,7 @@ impl Synth {
         let n = out.len().min(self.ended.len());
         out[..n].copy_from_slice(&self.ended[..n]);
         self.ended.drain(..n);
+        self.reserved_ends -= n;
         n
     }
 
@@ -420,7 +439,7 @@ impl Synth {
             for v in self.voices.iter_mut().filter(|v| v.active) {
                 let mut ended = false;
                 v.render(&self.patches[v.slot], &self.lives[v.slot], &globals, &self.samples, &mut out_l[pos..end], &mut out_r[pos..end], &mut ended);
-                if ended && self.ended.len() < self.ended.capacity() {
+                if ended {
                     self.ended.push(v.id);
                 }
             }

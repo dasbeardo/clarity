@@ -360,7 +360,8 @@ export class Synth extends Native {
   /**
    * Start note `id`. `slot` picks the patch; `overrides` (encodeOverrides,
    * or a list per oscillator of { octave, attack, decay, sustain, release,
-   * unison }) carries the note's own note-time values.
+   * unison }) carries the note's own note-time values. Returns false
+   * for a refused start. Drain takeEnded() after each render.
    */
   noteOn(id, frequency, { slot = 0, gain = 1, velocity = 127, midi = 60, frame = this.frame, overrides = null } = {}) {
     const k = kernel();
@@ -373,7 +374,7 @@ export class Synth extends Native {
       buf.view.set(data.subarray(0, len));
       ptr = buf.ptr;
     }
-    k.synth_note_on(this.ptr, id, slot, frequency, gain, velocity, midi, frame, ptr, len);
+    return !!k.synth_try_note_on(this.ptr, id, slot, frequency, gain, velocity, midi, frame, ptr, len);
   }
 
   /** Release note `id`; its release takes at most `maxRelease` seconds */
@@ -402,9 +403,15 @@ export class Synth extends Native {
   takeEnded() {
     const k = kernel();
     const buf = this.buffers[2];
-    const n = k.synth_take_ended(this.ptr, buf.ptr, 64);
-    if (n === 0) return NOTHING_ENDED;
-    return Array.from(new Uint32Array(k.memory.buffer, buf.ptr, n));
+    let ended = null;
+    for (;;) {
+      const n = k.synth_take_ended(this.ptr, buf.ptr, buf.n);
+      if (n === 0) return ended ?? NOTHING_ENDED;
+      const ids = new Uint32Array(k.memory.buffer, buf.ptr, n);
+      if (ended) ended.push(...ids);
+      else ended = Array.from(ids);
+      if (n < buf.n) return ended;
+    }
   }
 
   /** Render into two Float32Arrays of the same length */

@@ -287,6 +287,62 @@ fn typed_edits_glide_while_notes_sound() {
 }
 
 #[test]
+fn a_burst_returns_every_completion_without_growing_the_buffer() {
+    let mut s = Synth::new(SR, 1);
+    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
+    let capacity = s.ended.capacity();
+    for id in 1..=512 {
+        s.note_on(id, 0, 220.0, 0.001, 100.0, 60.0, 0, Overrides::none());
+    }
+    render(&mut s, 128);
+    for id in 1..=512 {
+        s.stop(id, 128);
+    }
+    render(&mut s, 512);
+    assert_eq!(s.active_voices(), 0);
+    assert_eq!(s.ended.capacity(), capacity);
+    let mut ended = [0; 512];
+    assert_eq!(s.take_ended(&mut ended), 512);
+    ended.sort_unstable();
+    assert_eq!(ended[..], (1..=512).collect::<Vec<_>>());
+}
+
+#[test]
+fn unread_completions_limit_admission_until_cancelled_or_drained() {
+    let mut s = Synth::new(SR, 1);
+    s.set_patch(0, patch(vec![osc(Wave::Sine)]));
+    let start = |s: &mut Synth, id| s.note_on(id, 0, 220.0, 0.001, 100.0, 60.0, s.frame(), Overrides::none());
+    let queue = super::MAX_EVENTS as u32;
+    let limit = super::MAX_ENDS as u32;
+    for id in 1..=queue {
+        assert!(start(&mut s, id));
+    }
+    assert!(!start(&mut s, queue + 1)); // full event queue
+    render(&mut s, 128);
+    for id in queue + 1..=limit {
+        assert!(start(&mut s, id));
+    }
+    assert!(!start(&mut s, limit + 1)); // queued, sounding and unread fill the buffer
+    s.unschedule(limit, 2); // removing a release cannot free a completion
+    assert!(!start(&mut s, limit + 1));
+    s.unschedule(limit, 1);
+    assert!(start(&mut s, limit + 1));
+    let mut ids = vec![0; limit as usize + 1];
+    assert_eq!(s.take_ended(&mut ids[..1]), 1);
+    assert!(start(&mut s, limit + 2));
+    assert!(!start(&mut s, limit + 3));
+    render(&mut s, 128);
+    for id in s.voices.iter().filter(|v| v.active).map(|v| v.id).collect::<Vec<_>>() {
+        s.stop(id, s.frame());
+    }
+    render(&mut s, 512);
+    assert_eq!(s.take_ended(&mut ids[1..]), limit as usize);
+    ids.sort_unstable();
+    assert_eq!(ids, (1..=limit + 2).filter(|&id| id != limit).collect::<Vec<_>>());
+    assert_eq!(s.reserved_ends, 0);
+}
+
+#[test]
 fn glide_moves_the_pitch() {
     let mut s = Synth::new(SR, 1);
     let mut p = osc(Wave::Sine);
