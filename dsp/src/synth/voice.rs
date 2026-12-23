@@ -26,11 +26,55 @@ pub struct VoiceOsc {
     positions: [f64; MAX_UNISON],
     filters: [SvFilter; 2],
     pub envelope: Envelope,
+    // Octave and copy count stay fixed between strikes.
+    tuning: Option<Tuning>,
     // per control step
     ratios: [f64; MAX_UNISON],
     pans: [(f64, f64); MAX_UNISON],
     tremolo_from: f64,
     tremolo_to: f64,
+}
+
+#[derive(Clone, Copy)]
+struct Tuning {
+    detune: f64,
+    spread: f64,
+    width: f64,
+}
+
+impl VoiceOsc {
+    pub(super) fn invalidate_tuning(&mut self) {
+        self.tuning = None;
+    }
+
+    /// Cache only the derived ratios and stereo gains. Re-evaluate all
+    /// routes each step, and keep the current glide frequency out of here.
+    fn tune(&mut self, detune: f64, spread: f64, width: f64) {
+        let count = self.unison;
+        let pitch = self.tuning.is_none_or(|t| t.detune != detune || (count > 1 && t.spread != spread));
+        let pan = count > 1 && self.tuning.is_none_or(|t| t.width != width);
+        if !pitch && !pan {
+            return;
+        }
+        self.tuning = Some(Tuning { detune, spread, width });
+        if count == 1 {
+            self.ratios[0] = self.octave_ratio * (detune / 1200.0).exp2();
+            return;
+        }
+        for c in 0..count {
+            // Evenly placed: -1 for the lowest (and leftmost), 1 for the highest
+            let place = (c as f64 / (count - 1) as f64) * 2.0 - 1.0;
+            if pitch {
+                let cents = detune + place * spread / 2.0;
+                self.ratios[c] = self.octave_ratio * (cents / 1200.0).exp2();
+            }
+            if pan {
+                // An equal-power pan, as StereoPannerNode places a mono input
+                let x = ((place * width).clamp(-1.0, 1.0) + 1.0) / 2.0;
+                self.pans[c] = ((x * FRAC_PI_2).cos(), (x * FRAC_PI_2).sin());
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -79,6 +123,7 @@ impl Voice {
                 positions: [0.0; MAX_UNISON],
                 filters: [SvFilter::new(sample_rate, Mode::Lowpass), SvFilter::new(sample_rate, Mode::Lowpass)],
                 envelope: Envelope::idle(),
+                tuning: None,
                 ratios: [1.0; MAX_UNISON],
                 pans: [(1.0, 1.0); MAX_UNISON],
                 tremolo_from: 1.0,
@@ -147,6 +192,7 @@ impl Voice {
             o.wave = p.wave;
             o.octave_ratio = 2f64.powi(or(0, p.octave as f64).round() as i32);
             o.unison = (or(5, p.unison as f64).round() as usize).clamp(1, MAX_UNISON);
+            o.invalidate_tuning();
             o.filter = p.filter;
             o.sample = p.sample;
             o.positions = [0.0; MAX_UNISON];
@@ -309,18 +355,7 @@ impl Voice {
                     c.set_duty(duty / 100.0);
                 }
             }
-            let count = o.unison;
-            let spread = live.osc_spread(i);
-            let width = live.osc_width(i) / 100.0;
-            for c in 0..count {
-                // Evenly placed: -1 for the lowest (and leftmost), 1 for the highest
-                let place = if count > 1 { (c as f64 / (count - 1) as f64) * 2.0 - 1.0 } else { 0.0 };
-                let cents = detune + if count > 1 { place * spread / 2.0 } else { 0.0 };
-                o.ratios[c] = o.octave_ratio * (cents / 1200.0).exp2();
-                // An equal-power pan, as StereoPannerNode places a mono input
-                let x = ((place * width).clamp(-1.0, 1.0) + 1.0) / 2.0;
-                o.pans[c] = ((x * FRAC_PI_2).cos(), (x * FRAC_PI_2).sin());
-            }
+            o.tune(detune, live.osc_spread(i), live.osc_width(i) / 100.0);
             o.tremolo_from = o.tremolo_to;
             o.tremolo_to = tremolo;
             if o.filter.is_some() {

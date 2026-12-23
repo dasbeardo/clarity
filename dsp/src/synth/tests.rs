@@ -84,6 +84,44 @@ fn envelope_ramps_as_scheduled_and_release_ends_the_note() {
 }
 
 #[test]
+fn unison_tuning_tracks_edits_and_resets_on_reuse() {
+    // Compare a cached voice with the same input after forcing recalculation
+    // at each control boundary, including a change of octave and copy count.
+    let run = |refresh| {
+        let mut s = Synth::new(SR, 1);
+        let mut layer = osc(Wave::Sawtooth);
+        layer.unison = 2;
+        let mut sound = patch(vec![layer]);
+        sound.bend_range = 200.0;
+        s.set_patch(0, sound);
+        let mut stereo = Vec::new();
+        for (id, count) in [(1, 1), (2, 8), (3, 2)] {
+            let mut own = Overrides::none();
+            own.0[0][0] = id as f32 - 2.0;
+            own.0[0][5] = count as f32;
+            s.note_on(id, 0, 323.0, 1.0, 100.0, 60.0, s.frame(), own);
+            for block in 0..160 {
+                match (id, block) {
+                    (2, 30) => s.set_param(0, 0, 0, super::OSC_WIDTH, 0.0),
+                    (2, 54) => s.set_param(0, 0, 0, super::OSC_SPREAD, 43.0),
+                    (2, 80) => s.set_bend(0.3),
+                    (2, 96) => s.set_param(0, 0, 0, super::OSC_DETUNE, 45.0),
+                    _ => {}
+                }
+                if refresh {
+                    s.voices[0].oscs[0].invalidate_tuning();
+                }
+                stereo.push(render(&mut s, 8));
+            }
+            s.stop(id, s.frame());
+            render(&mut s, 512);
+        }
+        stereo
+    };
+    assert_eq!(run(false), run(true));
+}
+
+#[test]
 fn stages_are_at_least_3_ms() {
     let mut s = Synth::new(SR, 1);
     let mut p = osc(Wave::Square);
