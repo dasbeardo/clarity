@@ -27,6 +27,34 @@ describe('the tone (one oscillator of a note, in Rust)', () => {
     }
   });
 
+  it('uses the synth’s half-width pulse in the standalone oscillator', () => {
+    const pulse = new Oscillator(SR, 'pulse');
+    const square = new Oscillator(SR, 'square');
+    try {
+      let error = 0;
+      for (let i = 0; i < 512; i++) {
+        error = Math.max(error, Math.abs(pulse.tick(1173) - square.tick(1173)));
+      }
+      expect(error).toBeLessThan(1e-9);
+    } finally {
+      pulse.free();
+      square.free();
+    }
+  });
+
+  it('uses the same default pulse in the offline tone', () => {
+    const pulse = new Tone(SR, 'pulse');
+    const square = new Tone(SR, 'square');
+    try {
+      const a = render(pulse, 4);
+      const b = render(square, 4);
+      expect(a.every((v, i) => Math.abs(v - b[i]) < 1e-6)).toBe(true);
+    } finally {
+      pulse.free();
+      square.free();
+    }
+  });
+
   it('multiplies envelope, tremolo and level', () => {
     const out = render(new Tone(SR, 'square'), 2, controls({ envelope: one(0.5), tremolo: one(0.5), level: one(0.8) }));
     expect(Math.abs(out[40])).toBeCloseTo(0.2 / 1.179, 3);

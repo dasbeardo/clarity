@@ -9,7 +9,7 @@
  * ends); anything forgotten is freed when it is garbage-collected.
  */
 import { WASM_BASE64 } from './kernel.wasm.js';
-import { encodePatch, encodeOverrides, OSC_PARAMS, MOD_PARAMS, SYNTH_MAX_OSCS, OVERRIDE_FIELDS } from './patch-format.js';
+import { encodePatch, encodeOverrides, OSC_WAVES, OSC_PARAMS, MOD_PARAMS, SYNTH_MAX_OSCS, OVERRIDE_FIELDS } from './patch-format.js';
 
 export { encodePatch, encodeOverrides, SYNTH_MAX_OSCS, SYNTH_MAX_PATCHES, SYNTH_MAX_SAMPLES } from './patch-format.js';
 
@@ -217,14 +217,13 @@ export class Drive extends Native {
   }
 }
 
-const WAVES = { sine: 0, square: 1, sawtooth: 2, triangle: 3 };
 const NO_FILTER = 99;
 
 /** A band-limited oscillator, sample by sample (for tests and offline use) */
 export class Oscillator extends Native {
   constructor(sampleRate, wave = 'sine') {
     const k = kernel();
-    super(k.oscillator_new(sampleRate, WAVES[wave] ?? 0), k.oscillator_free, []);
+    super(k.oscillator_new(sampleRate, OSC_WAVES[wave] ?? 0), k.oscillator_free, []);
   }
   tick(frequency) {
     return kernel().oscillator_tick(this.ptr, frequency);
@@ -249,7 +248,7 @@ export class Tone extends Native {
   constructor(sampleRate, wave = 'sine', filter = null) {
     const k = kernel();
     const count = TONE_CONTROLS.length;
-    super(k.tone_new(sampleRate, WAVES[wave] ?? 0, filter in MODES ? MODES[filter] : NO_FILTER), k.tone_free,
+    super(k.tone_new(sampleRate, OSC_WAVES[wave] ?? 0, filter in MODES ? MODES[filter] : NO_FILTER), k.tone_free,
       [new Buffer(BLOCK * count), new Buffer(count), new Buffer(BLOCK)]);
   }
   /**

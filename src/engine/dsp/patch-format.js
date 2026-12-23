@@ -3,7 +3,8 @@
  * note-time values. Plain JavaScript with no WebAssembly, so the page can
  * describe sounds without loading the synth itself.
  */
-const WAVES = { sine: 0, square: 1, sawtooth: 2, triangle: 3, pulse: 4 };
+// The Rust Wave enum, shared with the standalone Oscillator and Tone.
+export const OSC_WAVES = Object.freeze({ sine: 0, square: 1, sawtooth: 2, triangle: 3, pulse: 4 });
 const MODES = { lowpass: 0, highpass: 1, bandpass: 2, notch: 3 };
 const MOD_KINDS = { lfo: 0, noise: 1, envelope: 2, velocity: 3, key: 4, bend: 5, pressure: 6 };
 const LFO_WAVES = { sine: 0, square: 1, sawtooth: 2, triangle: 3 };
@@ -49,7 +50,7 @@ export function encodePatch(patch) {
   for (const o of oscs) {
     const f = o.filter;
     data.set([
-      WAVES[o.wave] ?? 0, o.octave ?? 0, o.detune ?? 0, o.volume ?? 100,
+      OSC_WAVES[o.wave] ?? 0, o.octave ?? 0, o.detune ?? 0, o.volume ?? 100,
       o.unison ?? 1, o.spread ?? 20, o.width ?? 100,
       f ? (MODES[f.mode] ?? 0) : -1, f?.cutoff ?? 20000, f?.resonance ?? 0,
       ...env(o.envelope),
