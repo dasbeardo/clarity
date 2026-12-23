@@ -81,10 +81,10 @@ struct Tuning {
 
 impl VoiceOsc {
     #[inline]
-    fn gain(&mut self, remaining: usize, level: f64) -> f64 {
+    fn gain(&self, remaining: usize, level: f64, envelope: f64) -> f64 {
         let t = 1.0 - remaining as f64 / CONTROL as f64;
         let tremolo = self.tremolo_from + (self.tremolo_to - self.tremolo_from) * t;
-        self.envelope.tick() * tremolo * level
+        envelope * tremolo * level
     }
 
     // Layer, copies and mixing all see the same slice of the control clock.
@@ -102,6 +102,8 @@ impl VoiceOsc {
             self.envelope.advance(length);
             return;
         }
+        let mut env = [0.0; CONTROL];
+        self.envelope.fill(&mut env[..length]);
         // A single unfiltered wave has identical left and right samples.
         // Compute its gain once and mix it directly into both channels.
         if self.unison == 1 && self.sample.is_none() && self.filter.is_none() {
@@ -109,7 +111,7 @@ impl VoiceOsc {
             render_wave(&mut self.positions[0], self.wave, self.duty,
                 frequency * self.ratios[0] / sample_rate, &mut mono[..length], |out, x| *out = x);
             for j in 0..length {
-                let g = self.gain(control_left - j, level);
+                let g = self.gain(control_left - j, level, env[j]);
                 let y = mono[j] * g;
                 mix[j].0 += y;
                 mix[j].1 += y;
@@ -146,7 +148,7 @@ impl VoiceOsc {
             }
         }
         for j in 0..length {
-            let g = self.gain(control_left - j, level);
+            let g = self.gain(control_left - j, level, env[j]);
             let mut l = layer[j].0 * norm;
             let mut r = layer[j].1 * norm;
             if self.filter.is_some() {
