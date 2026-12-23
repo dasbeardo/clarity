@@ -207,6 +207,22 @@ describe('The synth engine', () => {
     expect(sent.slice(-2)).toEqual([['unschedule', voice.synthId, 2], ['off', voice.synthId, 192000, Infinity]]);
   });
 
+  it('keeps key-based spread on the strike when a mono glide is followed by an edit', () => {
+    const doc = lines('master', '  voices mono', 'oscillator lead', '  volume 60',
+      '  unison 2', '  spread 0', '    modulation key');
+    const { engine, reparse } = setup(doc);
+    engine.noteOn(60);
+    engine.noteOn(72);
+    expect(ofKind(engine, 'on')).toHaveLength(1);
+    expect(ofKind(engine, 'glide').at(-1)[2]).toBeCloseTo(523.25, 1);
+    reparse(doc.replace('volume 60', 'volume 70'));
+    const later = engine.voiceOn('c4', 440 * 2 ** (-9 / 12), { when: 0.2 });
+    engine.voices.get(later).cancel();
+    const patches = ofKind(engine, 'patch').map(c => c[2]);
+    // The edit changes volume, then the cancelled C4 leaves the slot alone.
+    expect(patches.map(p => [p[11], p[13]])).toEqual([[60, 0], [70, 0]]);
+  });
+
   it('glides in, and glides a held note on', () => {
     const { engine } = setup(SIMPLE);
     const voice = engine.voices.get(engine.voiceOn('c4', 200, { glide: { from: 0.5, time: 0.1 } }));

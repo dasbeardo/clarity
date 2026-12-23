@@ -65,7 +65,9 @@ export class SynthVoice {
   glideTo(frequency, when, time = 0) {
     if (this._hardStopped || !(frequency > 0)) return;
     this.frequency = frequency;
-    if (this.env) this.env.midi = 69 + 12 * Math.log2(frequency / 440);
+    // The slot keeps the original key for settings sampled at the strike.
+    // Move the voice without changing that shared input on the next edit.
+    this.env = { ...this.env, midi: 69 + 12 * Math.log2(frequency / 440) };
     this.host.send(['glide', this.synthId, frequency, this._frame(when), time]);
   }
 
