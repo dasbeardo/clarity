@@ -220,6 +220,33 @@ describe('effects on an oscillator', () => {
     });
   }
 
+  it.each([true, false])('updates feedback on a ringing delay when limiter changes, modulated %s', moving => {
+    const doc = limiter => lines('oscillator a', '  effect echo', 'delay echo', '  feedback 100',
+      ...(moving ? ['    modulation l', 'lfo l', '  rate 2', '  depth 50'] : []),
+      'master', '  limiter ' + limiter);
+    const { engine, ctx, result, reparse } = setup(doc('on'));
+    expect(result.errors).toEqual([]);
+    const handle = engine.noteOn(60);
+    const [chain] = _sharedChains(ctx).values();
+    const [delay] = chain.processors;
+    const feedback = delay.params.feedback;
+    const curve = () => delay.nodes.find(n => n.kind === 'waveshaper').curve.at(-1);
+    expect(feedback.value).toBe(1);
+    if (moving) expect(curve()).toBe(1);
+    engine.noteOff(handle);
+    ctx.currentTime = 2;
+    reparse(doc('off'));
+    expect(feedback.lastTarget).toBe(0.95);
+    if (moving) expect(curve()).toBeCloseTo(0.95);
+    reparse(doc('on'));
+    expect(feedback.lastTarget).toBe(1);
+    if (moving) expect(curve()).toBe(1);
+    expect(ctx.nodesOf('delay')).toHaveLength(1);
+    delay.dispose();
+    reparse(doc('off'));
+    expect(feedback.lastTarget).toBe(1); // no stale subscription
+  });
+
   it('a delay on an oscillator is one, shared by every note', () => {
     const { engine, ctx, result } = setup(lines('oscillator a', '  effect echo', 'oscillator b', 'delay echo', '  time 250'));
     expect(result.errors).toEqual([]);

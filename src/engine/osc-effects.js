@@ -72,7 +72,7 @@ export function sharedChain(ctx, store, oscName, scope, components, destination)
 
   const processors = [];
   for (const component of components) {
-    const proc = createProcessor(ctx, store, component, scope, { when: ctx.currentTime, env: {} });
+    const proc = createProcessor(ctx, store, component, scope, { when: ctx.currentTime, bus: destination });
     if (proc) processors.push(proc);
   }
   if (!processors.length) return null;
